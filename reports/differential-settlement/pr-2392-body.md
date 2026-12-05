@@ -24,6 +24,10 @@ This pull request builds the approved design "Design units in Remit". Remit asks
 
 **The algorithm, as built**
 
+![Design units in Remit: system design, as built](https://raw.githubusercontent.com/lvlup-sw/remit/ec5fdfdb5acd633631465778909066814d398f43/reports/differential-settlement/design-units-system-design.svg)
+
+System design, as built. Models work only in the harness, and Remit makes no model call. The numbers are the steps below. The dashed line is a correction after settle, which starts a new workflow. Figure 1 of the Charter document shows the earlier proposal, and the table below names each difference.
+
 1. **Ask.** After the critique and before the approval, the plan skill lists at most 12 open points in one message. Each point has its options and a default. The reply "approve" alone takes each default and is the approval.
 2. **Record.** The `remit-plan-v1` block holds a typed `decisions` list. Each decision is `approved`, `answered` or `delegated`. The approval digest of the design file covers it.
 3. **Bind.** Prepare binds each approved and answered decision, with its digest, into each task that it reaches. A delegated point becomes a delegated choice of those tasks. In the same commit, prepare writes each unit of the design with its relations and the state `approved`.
