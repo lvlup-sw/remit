@@ -259,6 +259,9 @@ same day for one. Slice H moved below slice F, with no change of the final tree.
   independent review found no blocker, and the head 9718a374b passed the full verification. The maintainer
   drives the merge: no Buildkite run was requested for these commits.
 - The 17 older workflow skills still ship. Their removal is a separate task, proposed and not started.
+- The shipped skills have no measurement. The experiments ran the algorithm as prompts in workflow scripts,
+  with a scripted author and stand-ins for bind and settle. The spike lvlup-sw/remit#2395 measures the
+  decompose skill with the real verbs and carries the findings of the experiments into the skill design.
 - The place of the design of record. It is `reports/differential-settlement/ask-design.md` on the branch of
   pull request #2340 today. The move to the docs repository is the maintainer's step.
 - The merge of each pull request. The maintainer allowed the pushes and the pull requests of this stack.

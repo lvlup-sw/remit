@@ -85,6 +85,7 @@ Only a prepare row and a settlement row change the state of a unit. The lifecycl
 - The level `verified`. Settle will not run a check on the base commit. The worker will supply that outcome as evidence, and a later slice builds it.
 - Two new terms of the built-in authority for the revision rule. They put a receipt over its budget of 8000 tokens, and the present authority holds the rule.
 - Capture of a decision during execution, and reads by a worker. The spike #2389 gates them.
+- A measurement of the shipped skills. The experiments ran prompts and stand-ins, and no experiment loaded a skill or called Remit. The spike #2395 holds that work.
 
 ## Changes
 
