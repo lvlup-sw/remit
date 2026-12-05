@@ -1,0 +1,49 @@
+{
+  "revision": "fe8a88e8879d505041312dcf3fd4122aa1a8b54b",
+  "projects": [
+    {
+      "id": "remit-cli",
+      "owner": "Remit CLI maintainers",
+      "root": ".",
+      "tsconfig": "tsconfig.json",
+      "sources": [
+        "src"
+      ],
+      "typedSources": [
+        "src"
+      ],
+      "writable": [
+        "src"
+      ],
+      "excluded": [
+        "src/config/vendor",
+        "src/contract/capsule/generated"
+      ],
+      "triggers": [
+        "src",
+        "package-lock.json",
+        ".bun-version",
+        "tools/ci/pr-lane.json",
+        "scripts/ci/pr-lane.sh"
+      ],
+      "requiredChecks": [
+        "static",
+        "tests"
+      ],
+      "capabilities": [
+        "syntax",
+        "typed"
+      ],
+      "deferred": {
+        "format": "Adopt layout only after reviewing the existing source corpus."
+      },
+      "install": [
+        "npm",
+        "ci",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund"
+      ]
+    }
+  ]
+}
