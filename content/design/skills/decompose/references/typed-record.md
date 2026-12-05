@@ -29,12 +29,17 @@ Download a PDF with the selected invoice number, line items, and total. PDF libr
       "instructions": "Exercise the download with a known invoice and compare the parsed PDF with the fixture.",
       "parallelizable": false
     }
+  ],
+  "decisions": [
+    { "id": "D-1", "question": "Invoice PDF: which PDF library?", "default": "The PDF library that the project uses now.", "status": "delegated", "appliesTo": ["DR-1"], "round": 1 }
   ]
 }
 ```
 ````
 
 Use checkout-relative paths scoped to the task. Set `blockedBy` only when a task needs another task's output. Mark work parallel only when its file scopes are disjoint. High-risk tasks require test files. A new test path must fit the repository's test configuration.
+
+Each entry of `decisions` holds an `id` (`D-1`, `D-2`), the `question` as the user saw it, the `default`, the `status`, the `appliesTo` requirements or tasks, and `round` 1. An `answered` entry also holds the `answer`. With no open point, write `"decisions": []`. The approval digest covers the list. The format is `@skills/plan/references/spec-template.md`.
 
 Supply a `workflow` block only when the selected workflow needs extra facts. A oneshot can set `synthesisPolicy` to `always` for a PR or `never` for a direct commit. A debug plan names the `symptom` and its `track` (`hotfix` or `thorough`). For `thorough`, cite the existing `rcaPath` and `fixDesignPath`. A refactor plan names its `track` (`polish` or `overhaul`). For `polish`, include a brief `scopeAssessment`.
 
@@ -46,6 +51,10 @@ Set `approval.designDigest` to the lowercase SHA-256 of the exact approved file 
 
 ## Execution handoff
 
-Follow the prepared task packet. Use the repository's native checks by default. When generated cases would materially improve evidence for a pinned property or reviewed model, check the opted-in Testgen helper with `remit testgen describe --json`. If it is available and supports the project's framework, load `@skills/test-campaign/SKILL.md` directly and follow its generation guidance as part of the task. If the helper is absent or unsupported, use native tests without installing anything as part of the task.
+Follow the prepared task packet. Build each decision in `taskContext.boundKnowledge.decisions` as it is written. Make each choice in `taskContext.boundKnowledge.delegatedChoices` yourself. Use the repository's native checks by default. When generated cases would materially improve evidence for a pinned property or reviewed model, check the opted-in Testgen helper with `remit testgen describe --json`. If it is available and supports the project's framework, load `@skills/test-campaign/SKILL.md` directly and follow its generation guidance as part of the task. If the helper is absent or unsupported, use native tests without installing anything as part of the task.
 
-Review any generated patch and run the tests with the repository's normal command. Use the capsule's declared result fields and evidence kinds. Inspect `remit describe settle --json`, then submit the results with `remit settle --input <file> --json` for that capsule version. If the approved intent needs to change, get approval for the revised record and prepare it again.
+Review any generated patch and run the tests with the repository's normal command. Use the capsule's declared result fields and evidence kinds. Record each delegated choice in the claim as a `rationale` entry with the `delegatedDecision` `implementation-approach`. Each statement starts with the point id, for example `D-1: the existing PDF library renders the invoice`, and holds at most 280 characters. A claim holds at most four entries, so put several points in one statement when necessary. Inspect `remit describe settle --json`, then submit the results with `remit settle --input <file> --json` for that capsule version. If the approved intent needs to change, get approval for the revised record and prepare it again.
+
+After settle, report each delegated point with what was chosen, for example `D-1: Which PDF library? Chose: the existing PDF library.` A point with no recorded choice gets its default.
+
+A unit is never edited. Before settle, a correction is a deviation in the loop that exists: change the work, put the deviation on the batch, and settle again. After settle, a correction is a new workflow with a new feature ID. Its plan holds a decision with a `supersedes` that names the earlier unit as `<earlier featureId>#<decision id>`.
