@@ -16,11 +16,7 @@ Settlement checks that every accepted head is an ancestor of the integration tip
 
 ## Step 4: Review
 
-Run the review skill on the integration tip. It dispatches one fresh-context reviewer, and it returns one **critic claim**. It makes no Remit call.
-
-Use the critic instructions in `references/critic.md` for the feature ID.
-
-Put the critic claim that the review skill returns into the batch of Step 5. Its `stageId` is the `stageId` of the `critic` stage of the capsule, and its `reviewedTip` is the integration tip that the reviewer read.
+If the capsule includes a critic stage, give an independent reviewer the landed integration tip and the [critic instructions](critic.md). Include the resulting critic claim in the settlement batch. Set its `stageId` from the prepared critic stage and its `reviewedTip` to the commit the reviewer examined.
 
 Read the rules in `settlementContract.invariantPolicy`. A mandatory audit needs a local operator judgment at the reviewed tip. Use `critic.invariantAudit.results` with the rule ID, `satisfied`, `violated`, or `insufficient`, and an exact cited line from the rule's diff. Ask the operator to review the rubric, the cited line and the judgment. Copy the approval digest from the settlement diagnostic to `critic.invariantAudit.approvalDigest` after the operator approves it. Use a new batch ID for the correction.
 
@@ -83,7 +79,7 @@ For the overhaul track of refactor, the batch also holds the `documents` claim o
 
 The `batchId` is the settlement key. A retry with the same `batchId` and the identical request returns the recorded verdict. A correction takes a new `batchId`. A submitted batch carries at least one claim or a critic claim. Settlement orders the claimed tasks by the pinned DAG, so you can submit any eligible subset of the graph.
 
-**An interrupt does not stop the call.** The first call can still run to its end. Do not edit, commit or dispatch work in a task worktree until a verdict returns: settlement reverts the task source during its probe and then writes it back. To recover, send the same file again with the same `batchId`.
+**An interrupt does not stop the call.** The first call can still run to its end. Keep the claimed head available until the receipt arrives. To recover, send the same file again with the same `batchId`.
 
 ### Read the receipt
 
@@ -112,7 +108,7 @@ Settle records the phase move in the same commit as the receipt. Read `phaseMove
 
 **The critic and the boundary.** The receipt carries `critic` (the verdict at the reviewed tip) and `boundary` (whether the synthesis boundary holds):
 
-- **`critic.verdict: "APPROVED"` and the boundary holds.** Every task is accepted, every head is on the integration ref, the suite passed and the critic approved at that tip. The settle walked to `completed`. Use the harness to open the requested PR with the feature ID to open the pull request. A recovery read for a missing final receipt, or a prepare for new work after completion, is outside the completed workflow.
+- **`critic.verdict: "APPROVED"` and the boundary holds.** Every task is accepted, every head is on the integration ref, the suite passed and the critic approved at that tip. The settle walked to `completed`. Use the harness to open the requested PR and include the feature ID in its body. A recovery read for a missing final receipt, or a prepare for new work after completion, is outside the completed workflow.
 - **`critic.verdict: "NEEDS_FIXES"`.** The outcome is `corrective-capsule` with an unresolved entry for the critic stage (cause `critic-needs-fixes`). The phase stays at review. Fix the findings (Corrections, below).
 - **`critic.verdict: "BLOCKED"`.** The batch is held (`deviation-pending`) with no pending deviation. Report the blocked reason to a person. After the block is removed, settle a new batch with a new critic claim, or prepare again.
 - **A stale critic claim.** A claim for another tip than the observed integration tip gets no verdict. Review the current tip, and settle again.

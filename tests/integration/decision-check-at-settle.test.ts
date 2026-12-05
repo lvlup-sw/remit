@@ -3,6 +3,8 @@
  * A changed case leaves the task unresolved with a finding that names the decision. An unchanged emitted test gives no finding.
  * @oracle-sources: ../../src/verbs/settle/check-tables.ts, the testgen emitter for the bound request, a real settle over a prepared capsule
  */
+import { symlink } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RemitCapsuleV1 } from '../../src/contract/capsule/remit-capsule.js';
 import { dispatch as testgen } from '../../src/testgen/contract/operations.js';
@@ -51,13 +53,23 @@ function emittedTest(): string {
 }
 
 /** Commits the emitted test into the worktree of `task-verify` and lands it on the integration branch. */
-async function commitEmitted(text: string): Promise<void> {
-  await repository.commitIn('task-verify', { [EMITTED]: text });
+async function commitEmitted(text: string, limit = 99): Promise<void> {
+  await repository.commitIn('task-verify', {
+    [EMITTED]: text,
+    ".gitignore": "node_modules\n",
+    'package.json': JSON.stringify({ private: true, scripts: { 'test:files': 'vitest run' } }),
+    'src/badge-binding.ts': [
+      "export const isValid = (row: {input: string}) => /^\\d+$/.test(row.input);",
+      `export const observe = (row: {input: string}) => Number(row.input) > ${limit} ? '99+' : row.input;`,
+      'export const predicate = (row: {expected: string}, value: string) => row.expected === value;',
+    ].join('\n'),
+  });
   await repository.land('task-verify');
 }
 
 beforeEach(async () => {
   await openSeededStore();
+  await symlink(resolve(import.meta.dirname, '../../node_modules'), join(repository.checkout, 'node_modules'), 'dir');
   await seedPrepared(checkCapsule(), [], DECISIONS, { bindKnowledge: true });
 });
 
@@ -94,6 +106,12 @@ describe('a decision check at settle', () => {
     expect(receipt.findings).toEqual([expect.objectContaining({ kind: 'check-table-mismatch', subject: 'task-verify',
       at: 'claims[0].checks.D-badge', message: expect.stringContaining('No emitted test') })]);
     expect(receipt.acceptedTasks).toEqual([]);
+  });
+
+  it('Settle_ApprovedCasesWithBrokenBehavior_NamesTheFailedDecision', async () => {
+    await commitEmitted(emittedTest(), 100);
+    const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-red', claims: [passingClaim()] }));
+    expect(receipt.findings).toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('Decision D-badge failed') })]));
   });
 
   /** An emitted test that holds each approved case gives no finding, and the batch accepts the task. */

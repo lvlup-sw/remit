@@ -331,6 +331,18 @@ function selectFiles(files: readonly string[], feature: string | undefined, even
   return { read: 'context', as: 'units', units: distinct([...tasks, ...context]), emptyMessage: 'No live task touches these files.' };
 }
 
+/** The most recent verified results of live decisions on the named files, with their settlement sequence. */
+export function earlierCheckedDecisions(eventStore: EventStore, feature: string, paths: readonly string[]) {
+  const cache = new StoreCache(eventStore);
+  const units = selectFiles(paths, undefined, eventStore, cache).units;
+  return units.flatMap(unit => {
+    if (unit.kind !== 'decision' || unit.feature === feature || isTerminalState(cache.stateOf(unit.reference)?.state)) return [];
+    const latest = cache.resultsOf(unit).at(-1);
+    return latest?.result.kind === 'decision' && latest.result.level === 'verified'
+      ? [{ feature: unit.feature, id: unit.id, reference: unit.reference, sequence: latest.trigger.sequence }] : [];
+  });
+}
+
 /** The heads of the units whose title or text holds each term, best match first. */
 function selectFind(query: string, feature: string | undefined, limit: number, eventStore: EventStore, cache: StoreCache): Selection {
   const terms = query.split(/\s+/u).filter(term => term.length > 0);

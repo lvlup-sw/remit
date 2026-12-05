@@ -8,6 +8,7 @@
  * executor share content-addressed custody, canonical encoding, and the operation claim.
  */
 
+import { BaseDecisionRunsSchema } from '../../../contract/verification/decision-run.js';
 import { InvariantAuditReviewSchema } from '../../../contract/capsule/invariant-policy.js';
 import { z } from 'zod';
 import { withCappedShape } from '../../../output-schema-declaration.js';
@@ -141,6 +142,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
                 evidence: z
                   .array(z.object({ kind: z.string().min(1).refine(nonBlank, NOT_ONLY_WHITE_SPACE), ref: z.string().min(1).refine(nonBlank, NOT_ONLY_WHITE_SPACE) }).strict())
                   .optional(),
+                baseRuns: BaseDecisionRunsSchema.optional(),
                 rationale: z
                   .array(
                     z

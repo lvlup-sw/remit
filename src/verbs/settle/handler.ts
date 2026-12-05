@@ -137,6 +137,7 @@ import {
   type SettlementVerificationTrace,
 } from './types.js';
 import { HostedAdequacyPending, hostedPendingResult } from '../gates/gate-runner.js';
+import { decisionFileFailure } from './decision-file-checks.js';
 import { integrationAttemptIntact, integrationRefusal, runIntegrationAttempt, unresolvedIntegrationMessage } from './integration-attempts.js';
 import { observeDocumentTrees, observeIntegration, observeIntegrationDiff } from './integration-observation.js';
 import { runCriticSegment } from './critic-segment.js';
@@ -1115,6 +1116,7 @@ interface SettlementCall {
   integration?: IntegrationRecord | undefined;
   /** True after the integration ref moved once in this call. A second move refuses, so the call never loops without bound. */
   integrationMoved?: boolean;
+  checkedDecisions?: SettlementBundleV1['checkedDecisions'];
   /** The executor that the batch claims. It is recorded and not judged. */
   readonly executor?: SettlementExecutor;
 }
@@ -1489,6 +1491,7 @@ async function readAndJudge(call: SettlementCall): Promise<JudgedRead> {
 async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
   call.inputs = withoutIntegrationFailure(call.inputs);
   call.integration = undefined;
+  call.checkedDecisions = undefined;
   const first = await readAndJudge(call);
   if (first.judgement.revising.length > 0) checkRevisionRowsFold(first.rows);
   let judgement = first.judgement;
@@ -1627,6 +1630,12 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
         bound = { attemptId: binding.attemptId, request: binding.request, evidenceDigest: outcome.evidenceDigest };
         if (outcome.kind === 'failed') failure = { ref, message: outcome.message };
       }
+    }
+    if (bound !== undefined && stopped === undefined) {
+      const problem = await decisionFileFailure(call.ctx.eventStore, capsule, call.streamId, call.operationId,
+        judgement.verdict.acceptedTasks, call.inputs.claims, gitPath, first.tip);
+      if (typeof problem === 'string') failure = { ref, message: problem };
+      else call.checkedDecisions = problem;
     }
     const final = await observeIntegration(gitPath, scope, ref, heads);
     if (final.kind === 'refused') return { kind: 'refused', result: integrationRefusal(`The integration observation refused: ${final.reason}. Nothing was recorded.`) };
@@ -1928,6 +1937,7 @@ async function commitJudgement(
     : judgement.judgedStages.map((stage) => stage.kind === 'document' ? { ...stage, paths: [...stage.paths] } : { ...stage });
 
   const bytes = encodeSettlementBundle({
+    ...(call.checkedDecisions?.length && call.integration?.suiteEvidenceDigest ? { checkedDecisions: call.checkedDecisions } : {}),
     bundleVersion: SETTLEMENT_BUNDLE_VERSION,
     kind: SETTLEMENT_BUNDLE_KIND,
     operationId,

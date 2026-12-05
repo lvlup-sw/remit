@@ -10,6 +10,7 @@
  * always gives one digest.
  */
 
+import { CheckedDecisionSchema } from '../../contract/verification/decision-run.js';
 import { InvariantEvidenceSchema } from '../../contract/capsule/invariant-policy.js';
 import { z } from 'zod';
 import { TaskVerificationCoordinateSchema } from '../../contract/capsule/remit-capsule.js';
@@ -182,6 +183,7 @@ export const SettlementBundleV1Schema = z
      */
     verification: z.array(VerificationTraceSchema).optional(),
     /** Present only on a bundle whose adjudication judged the integration tip. */
+    checkedDecisions: z.array(CheckedDecisionSchema).optional(),
     integration: IntegrationRecordSchema.optional(),
     /** The critic claim of a batch, as adjudicated. The claim codec owns its shape. */
     criticClaim: CriticClaimTraceSchema.optional(),

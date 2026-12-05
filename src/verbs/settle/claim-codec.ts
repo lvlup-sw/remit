@@ -12,6 +12,7 @@
  * The critic claim and the document claims of a batch have their own normal form, request reader and stored trace here.
  */
 
+import { BaseDecisionRunsSchema } from '../../contract/verification/decision-run.js';
 import { InvariantAuditReviewSchema } from '../../contract/capsule/invariant-policy.js';
 import { z } from 'zod';
 import { MAX_CRITIC_DIMENSIONS } from '../../contract/capsule/remit-capsule.js';
@@ -70,6 +71,7 @@ export const ClaimTraceSchema = z
     reason: z.string().min(1).optional(),
     fields: z.record(z.string(), z.unknown()),
     evidence: z.array(EvidenceTraceSchema),
+    baseRuns: BaseDecisionRunsSchema.optional(),
     rationale: z.array(RationaleTraceSchema).min(1).optional(),
   })
   .strict();
@@ -192,6 +194,9 @@ export function claimOfRequest(entry: unknown, at: string): SettlementClaim | st
   const rationale = rationaleOfRequest(entry.rationale, `${at}.rationale`);
   if (typeof rationale === 'string') return rationale;
 
+  const runs = BaseDecisionRunsSchema.optional().safeParse(entry.baseRuns);
+  if (!runs.success) return `${at}.baseRuns must identify the base commit, runner and exact test blob of each decision`;
+  if (runs.data && new Set(runs.data.map(run => run.decisionId)).size !== runs.data.length) return `${at}.baseRuns repeats a decision`;
   const status = CLAIM_STATUSES.find((name) => name === entry.status);
   if (entry.status !== undefined && status === undefined) {
     return `${at}.status must be one of ${CLAIM_STATUSES.map((name) => `'${name}'`).join(', ')}`;
@@ -210,8 +215,9 @@ export function claimOfRequest(entry: unknown, at: string): SettlementClaim | st
         'A completed claim returns its result in `fields`'
       );
     }
-    return { taskId, fields, evidence, ...(rationale.length > 0 ? { rationale } : {}) };
+    return { taskId, fields, evidence, ...(runs.data ? { baseRuns: runs.data } : {}), ...(rationale.length > 0 ? { rationale } : {}) };
   }
+  if (runs.data) return `${at}.baseRuns belongs only on a completed claim`;
   if (reason === undefined) {
     return `${at}.reason is required with the status '${status}': say why the task is not completed`;
   }

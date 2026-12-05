@@ -14,7 +14,9 @@ Read the supplied artifact with the harness's tools. Use the same process for Ma
 
 Keep the source intact. Extract required outcomes and constraints, and preserve choices the source delegates. Group requirements into the fewest independently verifiable tasks that fit the work. For each requirement, show its source, task, and observable check. Reuse a focused native check when it can decide the outcome. Add detail only when it affects scope, task coordination, or the verdict.
 
-When `.remit.yml` registers `.remit/invariants.md` under `invariants.catalogs`, cite the applicable constraints from that catalog before asking about open design points.
+### Constraints
+
+When `.remit.yml` registers `.remit/invariants.md` under `invariants.catalogs`, cite the applicable constraints from that catalog before asking about open design points. For CLI design in Remit itself, check INV-5a and INV-5c when the registered catalog includes them.
 
 Write the checkout-local typed record using [the minimal example](references/typed-record.md). If generated cases could add value, describe the property or model in the task instructions. For a rule over inputs, show the proposed input and expected output on each side of the threshold and at the domain limits. Include the corrected table in the approved decision check.
 

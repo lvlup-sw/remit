@@ -11,6 +11,7 @@
  *
  * A stored settlement can hold blank text that the result contract refuses. The fold drops that text, so an old row never throws.
  */
+import { CheckedDecisionSchema, type CheckedDecision } from '../../../contract/verification/decision-run.js';
 import {
   DesignTaskClaimStatusV1Schema,
   DesignUnitResultV1Schema,
@@ -78,6 +79,7 @@ const SettledBundleSchema = z.object({
     rationale: z.array(z.object({ delegatedDecision: Text, statement: Text, decision: Text.optional() })).optional(),
   })),
   verification: z.array(z.object({ taskId: Text, outcome: DesignVerificationOutcomeV1Schema, failedLeaf: Text.optional() })).optional(),
+  checkedDecisions: z.array(CheckedDecisionSchema).optional(),
   integration: z.object({ tip: Text }).optional(),
 });
 
@@ -96,6 +98,7 @@ export interface SettledBatch {
   readonly unresolved: ReadonlySet<string>;
   readonly claims: ReadonlyMap<string, SettledClaim>;
   readonly verification: ReadonlyMap<string, readonly DesignVerificationV1[]>;
+  readonly checkedDecisions?: readonly CheckedDecision[];
   readonly integrationTip?: string;
 }
 
@@ -128,6 +131,7 @@ export function settledBatchOf(record: unknown, bundle: unknown): SettledBatch {
     unresolved: new Set(verifies ? (settled.unresolvedTasks ?? []).map(entry => entry.taskId) : []),
     claims: new Map(document.claims.map(claim => [claim.taskId, claim])),
     verification,
+    ...(verifies && document.checkedDecisions ? { checkedDecisions: document.checkedDecisions } : {}),
     ...(document.integration === undefined ? {} : { integrationTip: document.integration.tip }),
   };
 }
@@ -383,9 +387,19 @@ export function foldSettledUnits(
     const choices = distinct(named.get(decision.reference) ?? []);
     step.advance(decision.reference, settledFacts(tasks, reached, task => step.ownStateOf(task), choosers.get(decision.reference)));
     if (!tasks.some(task => accepted.has(task)) && choices.length === 0) continue;
-    step.addResult(decision.delegated && choices.length > 0
-      ? { kind: 'decision', reference: decision.reference, batchId: batch.batchId, level: 'chosen', choices }
-      : { kind: 'decision', reference: decision.reference, batchId: batch.batchId, level: 'settled-under', ...(choices.length === 0 ? {} : { choices }) });
+    const runs = batch.checkedDecisions?.filter(run => run.decisionId === decision.id && run.finalCommit === batch.integrationTip
+      && batch.accepted.has(run.taskId)) ?? [];
+    const result = { kind: 'decision' as const, reference: decision.reference, batchId: batch.batchId,
+      ...(choices.length ? { choices } : {}) };
+    const proof = runs.find(run => run.baseOutcome === 'failed');
+    if (proof && runs.every(run => run.baseCommit === proof.baseCommit && run.baseOutcome === 'failed')) {
+      step.addResult({ ...result, level: 'verified', baseCommit: proof.baseCommit, baseOutcome: 'failed',
+        finalCommit: proof.finalCommit, finalOutcome: 'passed' });
+    } else if (decision.delegated && choices.length > 0) {
+      step.addResult({ ...result, level: 'chosen', choices });
+    } else {
+      step.addResult({ ...result, level: 'settled-under', ...(runs.some(run => run.baseOutcome === 'passed') ? { checkNote: 'cannot-fail' as const } : {}) });
+    }
   }
   return { ...current, states: [...current.states, ...step.states], results: [...current.results, ...step.results],
     related: [...current.related, ...step.related] };

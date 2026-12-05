@@ -12,6 +12,7 @@
  * Adjudication returns every finding and does not stop at the first, so a caller can correct a rejected batch in one round trip.
  */
 
+import type { BaseDecisionRun } from '../../contract/verification/decision-run.js';
 import { SETTLEMENT_OUTCOME_VERIFIES, type SettlementOutcome } from '../../contract/settlement-outcomes.js';
 import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 import { criticShapeFindings, judgeCritic, type CriticClaim, type CriticJudgement } from './critic.js';
@@ -201,6 +202,7 @@ export interface SettlementClaim {
   readonly reason?: string | undefined;
   readonly fields: Readonly<Record<string, unknown>>;
   readonly evidence: readonly SettlementEvidence[];
+  readonly baseRuns?: readonly BaseDecisionRun[] | undefined;
   readonly rationale?: readonly ClaimRationale[] | undefined;
 }
 
