@@ -3,6 +3,7 @@
  * A missing row refuses with PREPARED_DETAIL_UNAVAILABLE, missing or changed bytes with CUSTODY_CORRUPT,
  * and bytes of another workflow with OUT_OF_SCOPE. A read never compiles again to fill a miss.
  */
+import { canonicalJson } from '../../contract/request-context.js';
 import { getDispatchContext } from '../../dispatch/dispatch-context.js';
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
 import type { ToolResult } from '../../format.js';
@@ -33,6 +34,15 @@ export async function handleReadPreparedCapsule(raw: Record<string, unknown>, _s
     }
     const authority = await loadPreparedCustody(selection, ctx.eventStore.bundleStore);
 
+    if (parsed.data.part === 'bytes') {
+      if (parsed.data.limit !== undefined) return refusal('INVALID_INPUT', 'The task count limit applies only to task pages.');
+      const bytes = Buffer.from(canonicalJson(authority.capsule), 'utf8');
+      if (offset >= bytes.length) return refusal('INVALID_INPUT', 'The byte offset exceeds the prepared capsule.');
+      const end = Math.min(offset + 3072, bytes.length);
+      return { success: true, data: { part: 'bytes', capsuleDigest: selection.record.capsuleDigest, offset,
+        totalBytes: bytes.length, base64: bytes.subarray(offset, end).toString('base64'),
+        ...(end < bytes.length ? { nextOffset: end } : {}) } };
+    }
     const items = preparedDetailItems(authority.capsule);
     if (offset > items.length) return refusal('INVALID_INPUT', 'The offset exceeds the number of prepared tasks.');
     const ref = selection.record.bundleRefs[0];

@@ -140,7 +140,7 @@ Use only the keys of the table. Prepare refuses a track that the workflow does n
 
 ## Earlier units
 
-A unit of an earlier workflow that this change replaces gets a `supersedes` reference, as `<feature>#<id>` or `<feature>#<id>@<version>`. The plan skill finds these units in the current design read of the files of the change, and it proposes each reference before the approval.
+A unit of an earlier workflow that this change replaces gets a `supersedes` reference, as `<feature>#<id>` or `<feature>#<id>@<version>`. The decompose skill finds these units in the current design read of the files of the change, and it proposes each reference before the approval.
 
 | Where | Form |
 | --- | --- |

@@ -74,7 +74,7 @@ export const PreparedCapsuleOutputSchema = EnvelopeSchema(PreparedCapsuleReceipt
  * Historical detail pages retain complete authored context and exact custody coordinates.
  * The staged read declaration will consume this schema when its public route is registered.
  */
-export const PreparedDetailOutputSchema = EnvelopeSchema(z.object({
+const PreparedTaskPageSchema = z.object({
   operationId: SharedStableIdSchema,
   capsule: CapsuleIdentitySchema.extend({ capsuleVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
   capsuleDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -91,11 +91,19 @@ export const PreparedDetailOutputSchema = EnvelopeSchema(z.object({
     arguments: z.object({ streamId: SharedStableIdSchema, capsuleVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
       offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), limit: z.number().int().min(1).max(10) }).strict(),
   }).strict().optional(),
-}).strict());
+}).strict();
+
+/** A byte page of the canonical capsule. Joining the decoded pages gives the exact prepared digest. */
+const PreparedBytesPageSchema = z.strictObject({
+  part: z.literal('bytes'), capsuleDigest: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().nonnegative(),
+  totalBytes: z.number().int().positive(), base64: z.string().min(1).max(4096), nextOffset: z.number().int().positive().optional(),
+});
+export const PreparedDetailOutputSchema = EnvelopeSchema(z.union([PreparedTaskPageSchema, PreparedBytesPageSchema]));
 
 /** Paging coordinates are closed and safe to serialize at their largest admitted values. */
 export const ReadPreparedCapsuleArguments = z.object({
   streamId: SharedStableIdSchema,
+  part: z.literal('bytes').optional(),
   capsuleVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   limit: z.number().int().min(1).max(10).optional(),

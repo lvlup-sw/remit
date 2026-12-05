@@ -21,6 +21,21 @@ it('FreshBuilder_ReopensApprovedDecisionsAndRecordsTheDelegatedChoice', async ()
     const featureId = 'fresh-builder';
     const prepared = await prepareApprovedFeature({ ...ws, planText, planDigest: createHash('sha256').update(planText).digest('hex') }, featureId);
     expect(prepared.result.status, prepared.result.stdout).toBe(0);
+    const chunks: Buffer[] = [];
+    let offset: number | undefined = 0;
+    let capsuleDigest = '';
+    while (offset !== undefined) {
+      const result = await runCli(ws, ['capsule', '--stream-id', featureId, '--capsule-version', '1', '--part', 'bytes', '--offset', String(offset), '--json']);
+      expect(result.status, result.stdout).toBe(0);
+      const bytes = result.json?.data as { nextOffset?: number; offset: number; base64: string; capsuleDigest: string };
+      expect(bytes.offset).toBe(offset);
+      chunks.push(Buffer.from(bytes.base64, 'base64'));
+      capsuleDigest = bytes.capsuleDigest;
+      offset = bytes.nextOffset;
+    }
+    const saved = Buffer.concat(chunks);
+    expect(createHash('sha256').update(saved).digest('hex')).toBe(capsuleDigest);
+    const capsule = JSON.parse(saved.toString('utf8'));
     const opened = await runCli(ws, ['capsule', '--stream-id', featureId, '--capsule-version', '1', '--json']);
     const page = opened.json?.data as { items: { taskId: string; context: { boundKnowledge: {
       decisions: { text: string }[]; fileChecks: { decisionId: string; path: string }[]; delegatedChoices: unknown[] } } }[] };
@@ -33,13 +48,14 @@ it('FreshBuilder_ReopensApprovedDecisionsAndRecordsTheDelegatedChoice', async ()
     expect(packet.context.boundKnowledge.fileChecks).toEqual([{ decisionId: 'D-answer', path: 'tests/answer.test.cjs' }]);
     expect(JSON.stringify(packet.context.boundKnowledge.delegatedChoices)).toContain('D-module');
     const check = packet.context.boundKnowledge.fileChecks[0]!;
-    const baseCommit = await runGit(ws.repo, ['rev-parse', 'HEAD']);
+    const baseCommit = capsule.settlementContract.taskVerification[packet.taskId].baseCommit as string;
+    expect(capsule.settlementContract.scope.checkout).toBe(ws.repo);
     const baseTree = path.join(ws.root, 'base');
     await runGit(ws.repo, ['worktree', 'add', '--detach', baseTree, baseCommit]);
     const testPath = path.join(baseTree, check.path);
     fs.mkdirSync(path.dirname(testPath), { recursive: true });
     fs.writeFileSync(testPath, "require('node:assert/strict').equal(require('../src/answer.cjs'), 42);\n");
-    const argv = ['node', 'checks.cjs', 'probe', check.path];
+    const argv: string[] = [...capsule.settlementContract.verificationProfile.tests.probe.command.argv, check.path];
     const baseRun = await spawnAsync('node', argv.slice(1), { cwd: baseTree });
     expect(baseRun.status).toBe(1);
     expect(baseRun.stderr).toContain('MODULE_NOT_FOUND');
@@ -47,7 +63,7 @@ it('FreshBuilder_ReopensApprovedDecisionsAndRecordsTheDelegatedChoice', async ()
       argv, exitCode: baseRun.status, output: baseRun.stderr.slice(0, 4096) }];
     const claim = { taskId: packet.taskId, fields: { worktreePath: path.join(ws.root, 'wt-alpha'), branch: 'task/alpha' },
       baseRuns, evidence: [], rationale: [{ delegatedDecision: 'implementation-approach', decision: 'D-module', statement: 'D-module: use CommonJS.' }] };
-    const settled = await implementAndSettleFeature(ws, featureId, 1, {}, `module.exports = ${Number(answer)};\n`, { claims: [claim] });
+    const settled = await implementAndSettleFeature(ws, featureId, 1, capsule, `module.exports = ${Number(answer)};\n`, { claims: [claim] });
     expect(settled.result.json, settled.result.stdout).toMatchObject({ success: true, data: { acceptedTasks: ['alpha'], critic: { verdict: 'APPROVED' } } });
     const verified = await runCli(ws, ['design', '--history', featureId + '#D-answer', '--json']);
     expect(verified.json, verified.stdout).toMatchObject({ data: { versions: [{ results: [{ result: {

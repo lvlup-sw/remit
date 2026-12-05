@@ -91,8 +91,9 @@ export const settleActions: readonly BuiltinToolAction[] = [
      * response budget of `describe`, which returns the output schema once.
      */
     description:
-      'Judge task claims against the pinned capsule, worktrees and admitted evidence. Every verdict is a successful call. ' +
-      'Passing tasks stay complete. Decide pending deviations on the same batchId. Retry a blocked critic with a new batchId.',
+      "Each in-scope completed claim's task-completion segment runs ladder gates, then task_complete. " +
+      'Failed gates or incomplete claims return corrective-capsule. Passing tasks stay complete. ' +
+      'A revision that names a claimed or unfinished required task gives recompile-required (prepare again). Every verdict is a successful call.',
     schema: z
       .object({
         capsuleVersion: z
@@ -100,11 +101,11 @@ export const settleActions: readonly BuiltinToolAction[] = [
           .int()
           .min(1)
           .optional()
-          .describe('The capsule version prepare returned. Required unless `capsule` is given'),
+          .describe('Prepared version unless capsule is supplied.'),
         capsule: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe('The compiled capsule, checked against the prepared record by digest'),
+          .describe('Prepared capsule, checked by digest.'),
         batchId: z
           .string()
           .min(1)
@@ -121,7 +122,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .enum(CLAIM_STATUSES)
                   .optional()
                   .describe(
-                    'Defaults to completed. Otherwise provide a reason.',
+                    '`failed`: attempted. `blocked`: waiting. `skipped`: unattempted. Default `completed`.',
                   ),
                 reason: z
                   .string()
@@ -129,7 +130,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .max(MAX_CLAIM_REASON_LENGTH)
                   .optional()
                   .describe(
-                    'Required for an incomplete claim. Omit result fields and evidence.',
+                    'Incomplete claims need a reason, no fields and no evidence.',
                   ),
                 fields: z.record(z.string(), z.unknown()).optional(),
                 evidence: z
@@ -154,7 +155,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .max(MAX_RATIONALE_ENTRIES_PER_CLAIM)
                   .optional()
                   .describe(
-                    'Choices for completed tasks. Name the delegated and plan decision IDs.',
+                    'Completed claims only: choices under `delegatedDecisions`.',
                   ),
               })
               .strict(),
@@ -180,7 +181,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
           .strict()
           .optional()
           .describe(
-            `Compiler 9 and 10: the critic stage verdict at the reviewed integration tip (at most ${MAX_CRITIC_DIMENSIONS} dimensions)`,
+            `Critic verdict at the reviewed tip.`,
           ),
         documents: z
           .array(
@@ -195,7 +196,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
           .min(1)
           .max(MAX_DOCUMENT_CLAIMS)
           .optional()
-          .describe('Compiler 10 only: one claim per document stage, with the commit that holds the produced paths'),
+          .describe('One claim per document stage at its commit.'),
         deviations: z
           .array(
             z
@@ -213,7 +214,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
           )
           .max(MAX_DEVIATIONS_PER_BATCH)
           .optional()
-          .describe('Proposed when a capsule assumption did not hold'),
+          .describe('Changed capsule assumptions.'),
         decisions: z
           .array(
             z
@@ -227,8 +228,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
           )
           .optional()
           .describe(
-            'The decision round of a held batch: one entry per deviation the held receipt named ' +
-              'in pendingDeviations, and no claims',
+            'One decision per pending deviation. Omit claims.',
           ),
         executor: SettlementExecutorSchema.optional(),
         /**
@@ -260,9 +260,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
     annotations: LOCAL_MUTATION,
   }, {
     requires: none(
-      'Settlement consumes no prior gate or approval floor. The verdict does read three facts of the current stream: ' +
-        'the plan standing of a task a deviation names, each design revision recorded after the capsule, ' +
-        'and the completion row of a required task the batch does not claim.',
+      'Reads named task standing, later design revisions and earlier task completions.',
     ),
     ensures: none('An idempotent replay returns the stored receipt without appending.'),
     /**
