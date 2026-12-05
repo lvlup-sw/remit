@@ -1,0 +1,137 @@
+<svg viewBox="0 0 1256 552" width="1256" height="552" role="img" aria-labelledby="du-title du-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="du-title">Design units in Remit: system design, as built</title>
+  <desc id="du-desc">The author gives the design sources to the plan skill in the harness. The skill asks at most 12 open points in one message, and the author answers. The skill records each answer as a typed decision in the plan. Remit prepare binds each decision to its tasks, compiles the capsule and writes each unit of the design. The harness builds from the capsule with no Remit call. Remit settle judges the evidence and writes the state of each unit. The lifecycle table of Strategos Contracts picks each state. A later builder reads the design record and asks nothing. After settle, a correction is a new workflow whose decision supersedes a unit.</desc>
+  <style>
+    .paper { fill: #fbf3e7; }
+    .zone { fill: none; stroke-width: 1; }
+    .zone-h { stroke: #6a5850; stroke-opacity: 0.55; stroke-dasharray: 4 4; }
+    .zone-e { stroke: #752b39; stroke-opacity: 0.7; stroke-dasharray: 4 4; }
+    .zone-o { stroke: #2e2320; stroke-opacity: 0.16; }
+    .mask { fill: #fbf3e7; }
+    .n { fill: #fffdf8; stroke: #2e2320; stroke-width: 1; }
+    .n-ext { fill: #fbf3e7; stroke: #2e2320; stroke-opacity: 0.45; stroke-width: 1; }
+    .n-store { fill: #f4e5cd; stroke: #6a5850; stroke-width: 1; }
+    .n-input { fill: #fbf3e7; stroke: #6a5850; stroke-width: 1; }
+    .tt { font: 600 16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #2e2320; }
+    .nm { font: 600 16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #2e2320; text-anchor: middle; }
+    .sb { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; text-anchor: middle; }
+    .lb { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; text-anchor: middle; letter-spacing: 0.06em; }
+    .zl { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; text-anchor: end; letter-spacing: 0.12em; }
+    .lg { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; }
+    .ar { fill: none; stroke: #6a5850; stroke-width: 1.2; }
+    .ar-d { stroke-dasharray: 5 4; }
+    .ah { fill: #6a5850; }
+    .hair { stroke: #2e2320; stroke-opacity: 0.16; stroke-width: 1; }
+  </style>
+  <defs>
+    <marker id="du-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="ah" points="0 0, 8 3, 0 6"/></marker>
+  </defs>
+  <rect class="paper" width="1256" height="552"/>
+  <text class="tt" x="16" y="34">Design units in Remit: system design, as built</text>
+
+  <rect class="zone zone-h" x="16" y="56" width="1224" height="128" rx="8"/>
+  <text class="zl" x="1224" y="76">HARNESS &#183; MODELS, UNTRUSTED</text>
+  <rect class="zone zone-e" x="16" y="208" width="1224" height="128" rx="8"/>
+  <text class="zl" x="1224" y="228">REMIT &#183; NO MODEL CALL</text>
+  <rect class="zone zone-o" x="16" y="360" width="1224" height="128" rx="8"/>
+  <text class="zl" x="1224" y="380">AUTHOR</text>
+
+  <path class="ar" d="M108,400 V88 Q108,80 116,80 H308 Q316,80 316,88 V96" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M316,160 V400" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M392,432 H412 Q420,432 420,424 V136 Q420,128 428,128 H448" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M524,160 V248" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M600,264 H620 Q628,264 628,256 V136 Q628,128 636,128 H656" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M732,160 V248" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M808,268 H864" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M524,312 V316 Q524,324 532,324 H828 Q836,324 836,316 V304 Q836,296 844,296 H864" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M940,248 V160" marker-end="url(#du-arrow)"/>
+  <path class="ar" d="M1072,280 H1016" marker-end="url(#du-arrow)"/>
+  <path class="ar ar-d" d="M940,464 V468 Q940,476 932,476 H224 Q216,476 216,468 V136 Q216,128 224,128 H240" marker-end="url(#du-arrow)"/>
+
+  <rect class="mask" x="176" y="72" width="72" height="16" rx="2"/>
+  <text class="lb" x="212" y="84">SOURCES</text>
+  <rect class="mask" x="272" y="340" width="88" height="16" rx="2"/>
+  <text class="lb" x="316" y="352">QUESTIONS</text>
+  <rect class="mask" x="384" y="340" width="72" height="16" rx="2"/>
+  <text class="lb" x="420" y="352">ANSWERS</text>
+  <rect class="mask" x="466" y="188" width="116" height="16" rx="2"/>
+  <text class="lb" x="524" y="200">APPROVED PLAN</text>
+  <rect class="mask" x="596" y="188" width="64" height="16" rx="2"/>
+  <text class="lb" x="628" y="200">CAPSULE</text>
+  <rect class="mask" x="694" y="188" width="76" height="16" rx="2"/>
+  <text class="lb" x="732" y="200">EVIDENCE</text>
+  <rect class="mask" x="810" y="244" width="52" height="16" rx="2"/>
+  <text class="lb" x="836" y="256">STATES</text>
+  <rect class="mask" x="604" y="316" width="48" height="16" rx="2"/>
+  <text class="lb" x="628" y="328">UNITS</text>
+  <rect class="mask" x="908" y="188" width="64" height="16" rx="2"/>
+  <text class="lb" x="940" y="200">6 READ</text>
+  <rect class="mask" x="1018" y="256" width="52" height="16" rx="2"/>
+  <text class="lb" x="1044" y="268">GUARDS</text>
+  <rect class="mask" x="508" y="468" width="264" height="16" rx="2"/>
+  <text class="lb" x="640" y="480">NEW WORKFLOW, SUPERSEDES A UNIT</text>
+
+  <rect class="mask" x="32" y="400" width="152" height="64" rx="6"/>
+  <rect class="n-input" x="32" y="400" width="152" height="64" rx="6"/>
+  <text class="nm" x="108" y="428">Design sources</text>
+  <text class="sb" x="108" y="446">before the approval</text>
+
+  <rect class="mask" x="240" y="400" width="152" height="64" rx="6"/>
+  <rect class="n-input" x="240" y="400" width="152" height="64" rx="6"/>
+  <text class="nm" x="316" y="428">Answer</text>
+  <text class="sb" x="316" y="446">at most 12 points</text>
+
+  <rect class="mask" x="864" y="400" width="152" height="64" rx="6"/>
+  <rect class="n-input" x="864" y="400" width="152" height="64" rx="6"/>
+  <text class="nm" x="940" y="428">7 Correct</text>
+  <text class="sb" x="940" y="446">after settle</text>
+
+  <rect class="mask" x="240" y="96" width="152" height="64" rx="6"/>
+  <rect class="n-ext" x="240" y="96" width="152" height="64" rx="6"/>
+  <text class="nm" x="316" y="124">1 Ask</text>
+  <text class="sb" x="316" y="142">plan skill, once</text>
+
+  <rect class="mask" x="448" y="96" width="152" height="64" rx="6"/>
+  <rect class="n-ext" x="448" y="96" width="152" height="64" rx="6"/>
+  <text class="nm" x="524" y="124">2 Record</text>
+  <text class="sb" x="524" y="142">typed decisions</text>
+
+  <rect class="mask" x="656" y="96" width="152" height="64" rx="6"/>
+  <rect class="n-ext" x="656" y="96" width="152" height="64" rx="6"/>
+  <text class="nm" x="732" y="124">4 Build</text>
+  <text class="sb" x="732" y="142">no Remit call</text>
+
+  <rect class="mask" x="864" y="96" width="152" height="64" rx="6"/>
+  <rect class="n-ext" x="864" y="96" width="152" height="64" rx="6"/>
+  <text class="nm" x="940" y="124">Later builder</text>
+  <text class="sb" x="940" y="142">reads, asks nothing</text>
+
+  <rect class="mask" x="448" y="248" width="152" height="64" rx="6"/>
+  <rect class="n" x="448" y="248" width="152" height="64" rx="6"/>
+  <text class="nm" x="524" y="276">3 Bind</text>
+  <text class="sb" x="524" y="294">decisions to tasks</text>
+
+  <rect class="mask" x="656" y="248" width="152" height="64" rx="6"/>
+  <rect class="n" x="656" y="248" width="152" height="64" rx="6"/>
+  <text class="nm" x="732" y="276">5 Settle</text>
+  <text class="sb" x="732" y="294">judges the evidence</text>
+
+  <rect class="mask" x="864" y="248" width="152" height="64" rx="6"/>
+  <rect class="n-store" x="864" y="248" width="152" height="64" rx="6"/>
+  <text class="nm" x="940" y="276">Design record</text>
+  <text class="sb" x="940" y="294">units and history</text>
+
+  <rect class="mask" x="1072" y="248" width="152" height="64" rx="6"/>
+  <rect class="n-store" x="1072" y="248" width="152" height="64" rx="6"/>
+  <text class="nm" x="1148" y="276">Lifecycle table</text>
+  <text class="sb" x="1148" y="294">Strategos Contracts</text>
+
+  <line class="hair" x1="16" y1="504" x2="1240" y2="504"/>
+  <text class="lg" x="16" y="532" letter-spacing="0.12em">LEGEND</text>
+  <rect class="n-store" x="112" y="520" width="16" height="16" rx="2"/>
+  <text class="lg" x="136" y="532">store</text>
+  <path class="ar ar-d" d="M216,528 H248"/>
+  <text class="lg" x="256" y="532">a correction after settle starts a new workflow</text>
+  <rect class="zone zone-e" x="872" y="520" width="16" height="16" rx="2"/>
+  <text class="lg" x="896" y="532">trust boundary: no model call inside</text>
+</svg>
