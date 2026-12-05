@@ -23,26 +23,7 @@ const RUNTIME_NAMES = [
   'cursor',
 ];
 
-const CANONICAL_SKILLS = [
-  'cleanup',
-  'debug',
-  'discover',
-  'dogfood',
-  'git-worktrees',
-  'invariants',
-  'decompose',
-  'test-campaign',
-  'onboard',
-  'oneshot',
-  'plan',
-  'rehydrate',
-  'review',
-  'shepherd',
-  'synthesize',
-  'delegate',
-  'ideate',
-  'refactor',
-];
+const CANONICAL_SKILLS = ['decompose', 'execute-capsule', 'test-campaign'];
 
 /**
  * Returns the absolute path of each `SKILL.md` file under `root`. It skips a path that holds one of

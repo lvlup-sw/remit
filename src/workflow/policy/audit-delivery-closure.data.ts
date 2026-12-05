@@ -101,7 +101,7 @@ export const AUDIT_DELIVERY_OBLIGATIONS: readonly AuditDeliveryObligation[] =
         declarationId: 'remit.settle',
         claimField: 'dimensionResults',
       },
-      readers: ['content/review/skills/review/SKILL.md'],
+      readers: ['content/delivery/skills/execute-capsule/references/critic.md'],
       expectation:
         'judge every id in reviewContext.auditInvariantIds against the diff and answer ' +
         'each one under its id in the dimensionResults of the critic claim that settle judges',

@@ -50,8 +50,8 @@ const REFUSED: readonly { readonly id: string; readonly pattern: RegExp; readonl
 const COMMAND = /(?:\{\{REMIT_CLI\}\}|(?<![\w@/.:-])(?:remit|remit))[ \t]+([a-z][a-z-]*)/g;
 
 /** The delegate skill and its worked example, as authored. `render:guard` pins `rendered/` to them. */
-const DELEGATE_SKILL = 'content/delivery/skills/delegate/SKILL.md';
-const DELEGATE_EXAMPLE = 'content/delivery/skills/delegate/references/worked-example.md';
+const DELEGATE_SKILL = 'content/delivery/skills/execute-capsule/references/settlement.md';
+const DELEGATE_EXAMPLE = 'content/delivery/skills/execute-capsule/SKILL.md';
 
 /** The fenced blocks of a Markdown text. */
 const FENCE = /^(```|~~~)[^\n]*\n([\s\S]*?)^\1/gm;
@@ -142,15 +142,16 @@ describe('the skill protocol guard', () => {
   /** The scan reads the authored and the rendered workflow skills, so an empty tree cannot pass. */
   it('SkillProtocolGuard_Scan_ReadsTheShippedSkills', () => {
     for (const file of [
-      'content/delivery/skills/delegate/SKILL.md',
-      'content/delivery/skills/oneshot/SKILL.md',
-      'content/remediation/skills/debug/SKILL.md',
-      'content/remediation/skills/refactor/SKILL.md',
-      'content/continuity/skills/rehydrate/SKILL.md',
-      'rendered/skills/standard/oneshot/SKILL.md',
-      'rendered/skills/standard/delegate/SKILL.md',
-      'rendered/commands/rehydrate.md',
-      'skills/rehydrate/SKILL.md',
+      'content/delivery/skills/execute-capsule/SKILL.md',
+      'content/design/skills/decompose/SKILL.md',
+      'content/review/skills/test-campaign/SKILL.md',
+      'rendered/commands/autocompact.md',
+      'rendered/skills/standard/execute-capsule/SKILL.md',
+      'rendered/skills/standard/decompose/SKILL.md',
+      'rendered/skills/standard/test-campaign/SKILL.md',
+      'skills/execute-capsule/SKILL.md',
+      'skills/decompose/SKILL.md',
+      'skills/test-campaign/SKILL.md',
     ]) {
       expect(FILES, file).toContain(file);
     }
@@ -194,7 +195,7 @@ describe('the delegate skill reads the phase move of the settle receipt', () => 
     expect(reviewAt).toBeGreaterThan(landAt);
     expect(settleAt).toBeGreaterThan(reviewAt);
     const example = read(DELEGATE_EXAMPLE);
-    expect(example.indexOf('## 3. Collect and land')).toBeGreaterThanOrEqual(0);
-    expect(example.indexOf('## 3. Collect and land')).toBeLessThan(example.indexOf('## 5. Settle'));
+    expect(example.indexOf('Land completed heads')).toBeGreaterThanOrEqual(0);
+    expect(example.indexOf('Land completed heads')).toBeLessThan(example.indexOf('Submit the [settlement batch]'));
   });
 });

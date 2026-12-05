@@ -5,7 +5,7 @@
  * It compares the digest of the case literals of that file with the digest of the approved table. No test runs.
  *
  * A file whose cases differ, or a tree that settle cannot read, gives a mismatch, so the check does not count.
- * A task that changed no file with the reference gets no mismatch here.
+ * A bound check without an emitted test cannot establish the approved decision.
  */
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import type { CapsuleScope, RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
@@ -65,13 +65,18 @@ export function compareCheckTables(
   const mismatches: CheckTableMismatch[] = [];
   for (const { decisionId, request } of checks) {
     const approved = checkCasesDigest(request.cases.map(canonicalCheckJson));
+    let found = false;
     for (const [path, text] of files) {
       if (!text.includes(JSON.stringify(request.propertyRef))) continue;
+      found = true;
       const emitted = emittedCheckCases(text);
       if (emitted !== undefined && checkCasesDigest(emitted) === approved) continue;
       mismatches.push({ decisionId, message: `the emitted test ${path} of decision ${JSON.stringify(decisionId)} ` +
         `holds ${emitted === undefined ? 'a case that does not parse' : `${emitted.length} case(s) that differ from the ${request.cases.length} approved case(s)`}, ` +
         'so its check does not count' });
+    }
+    if (!found) {
+      mismatches.push({ decisionId, message: `No emitted test for decision ${JSON.stringify(decisionId)} names ${request.propertyRef}.` });
     }
   }
   return mismatches;

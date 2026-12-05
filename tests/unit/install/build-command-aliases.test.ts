@@ -178,39 +178,20 @@ describe('buildCommandAliases — alias file shape', () => {
 
   it('lifts the description from the command frontmatter', () => {
     const aliasDir = emitOpencode();
-    const ideate = readFileSync(join(aliasDir, 'ideate.md'), 'utf8');
-    const cmdSrc = readFileSync(join(REPO_COMMANDS_DIR, 'ideate.md'), 'utf8');
+    const executeCapsule = readFileSync(join(aliasDir, 'execute-capsule.md'), 'utf8');
+    const cmdSrc = readFileSync(join(REPO_COMMANDS_DIR, 'execute-capsule.md'), 'utf8');
     const cmdDesc = cmdSrc.match(/^description:\s*(.+)$/m)?.[1].trim();
     expect(cmdDesc).toBeTruthy();
-    expect(ideate).toMatch(/^---\n/);
-    const aliasDesc = ideate.match(/^description:\s*(.+)$/m)?.[1].trim();
+    expect(executeCapsule).toMatch(/^---\n/);
+    const aliasDesc = executeCapsule.match(/^description:\s*(.+)$/m)?.[1].trim();
     expect(aliasDesc).toBe(cmdDesc);
   });
 
   it('body references the single mapped skill and passes $ARGUMENTS', () => {
     const aliasDir = emitOpencode();
-    const ideate = readFileSync(join(aliasDir, 'ideate.md'), 'utf8');
-    expect(ideate).toContain('`ideate`');
-    expect(ideate).toContain('$ARGUMENTS');
-  });
-
-  /** The search for the `review` skill includes the backticks, so the plain word in the command title and the description does not match. */
-  it('multi-skill commands name every mapped skill in order (review)', () => {
-    const aliasDir = emitOpencode();
-    const review = readFileSync(join(aliasDir, 'review.md'), 'utf8');
-    expect(review).toContain('`review`');
-    expect(review).not.toContain('`mutation-adequacy`');
-    expect(review).toContain('$ARGUMENTS');
-  });
-
-  it('multi-skill commands name every mapped skill in order (delegate)', () => {
-    const aliasDir = emitOpencode();
-    const delegate = readFileSync(join(aliasDir, 'delegate.md'), 'utf8');
-    expect(delegate).toContain('`delegate`');
-    expect(delegate).toContain('`git-worktrees`');
-    expect(delegate.indexOf('`delegate`')).toBeLessThan(
-      delegate.indexOf('`git-worktrees`'),
-    );
+    const executeCapsule = readFileSync(join(aliasDir, 'execute-capsule.md'), 'utf8');
+    expect(executeCapsule).toContain('`execute-capsule`');
+    expect(executeCapsule).toContain('$ARGUMENTS');
   });
 
   it('does NOT emit alias files for COMMAND_ONLY commands', () => {

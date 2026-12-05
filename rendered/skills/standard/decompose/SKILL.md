@@ -14,7 +14,7 @@ Read the supplied artifact with the harness's tools. Use the same process for Ma
 
 Keep the source intact. Extract required outcomes and constraints, and preserve choices the source delegates. Group requirements into the fewest independently verifiable tasks that fit the work. For each requirement, show its source, task, and observable check. Reuse a focused native check when it can decide the outcome. Add detail only when it affects scope, task coordination, or the verdict.
 
-Write the checkout-local typed record using [the minimal example](references/typed-record.md). If generated cases could add value, describe the property or model in the task instructions. Tell the assigned agent to load the execution handoff with `remit skills get decompose references/typed-record.md`.
+Write the checkout-local typed record using [the minimal example](references/typed-record.md). If generated cases could add value, describe the property or model in the task instructions. For a rule over inputs, show the proposed input and expected output on each side of the threshold and at the domain limits. Include the corrected table in the approved decision check.
 
 ## Ask about the open points
 
@@ -26,4 +26,4 @@ Write each point into the `decisions` list of the plan block before you take the
 
 ## Approve and hand off
 
-Show the source-to-check mapping with the questions. After any reply other than "approve" alone, get approval for the exact file. When authorized to start the workflow, use [the prepare handoff](references/typed-record.md#prepare-handoff) and give the harness the capsule's task packets. When the user also asks to implement and verify the work, continue through [execution and settlement](references/typed-record.md#execution-handoff).
+Show the source-to-check mapping with the questions. After any reply other than "approve" alone, get approval for the exact file. When authorized to start the workflow, pass the approved design reference, exact digest, checkout, workflow type and integration base to `@skills/execute-capsule/SKILL.md`.

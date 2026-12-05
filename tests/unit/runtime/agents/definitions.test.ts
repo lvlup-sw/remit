@@ -209,7 +209,7 @@ function completionReportExamples(prompt: string): Record<string, unknown>[] {
 /** The report of a worker whose own task rests on a wrong assumption, as the implementer task prompt gives it. */
 function ownTaskDeviationReport(): Record<string, unknown> {
   const taskPrompt = readFileSync(
-    path.resolve(import.meta.dirname, '../../../../content/delivery/skills/delegate/references/implementer-prompt.md'),
+    path.resolve(import.meta.dirname, '../../../../content/delivery/skills/execute-capsule/references/implementer-prompt.md'),
     'utf8',
   );
   const heading = '### If Your Own Task Rests on a Wrong Assumption';

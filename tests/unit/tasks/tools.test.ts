@@ -1203,7 +1203,7 @@ describe('handleTaskComplete names the cause and the recovery of a refusal', () 
     const store = new EventStore(tempDir);
     const refusal = await handleTaskComplete({ taskId: 'T-07', streamId: 'wf-gate-msg' }, tempDir, store);
     const guidance = getReservedEventAppendRegistration('gate.executed')?.guidance ?? '';
-    const delegateSkill = await readFile('content/delivery/skills/delegate/SKILL.md', 'utf-8');
+    const delegateSkill = await readFile('content/delivery/skills/execute-capsule/references/settlement.md', 'utf-8');
     const completion = findStepOrAction('task_complete')?.description ?? '';
     const taskIdField =
       findStepOrAction('check_static_analysis')?.schema.shape.taskId?.description ?? '';

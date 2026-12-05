@@ -45,7 +45,7 @@ export const AuditProjectionStatusSchema = z.enum([
 
 /**
  * The success payload of the gate. `auditPrompt` and `auditInvariantIds` are
- * required. The reader in `content/review/skills/review/SKILL.md` acts on the
+ * required. The reader in `content/delivery/skills/execute-capsule/references/critic.md` acts on the
  * prompt and uses the id list to know when it is done.
  * `audit-delivery-closure.ts` checks this pair, so a rename of either field
  * fails that guard.

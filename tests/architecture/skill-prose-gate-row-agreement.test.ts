@@ -2,7 +2,7 @@
  * The outcome table of the delegate skill names each settlement outcome, which outcomes verify, and the next call of each,
  * as the outcome rules state. No passage of `content/` gives a call of the retired kill probe.
  *
- * @oracle-sources: ../../content/delivery/skills/delegate/SKILL.md, ../../src/verbs/settle/adjudicate.ts
+ * @oracle-sources: ../../content/delivery/skills/execute-capsule/references/settlement.md, ../../src/verbs/settle/adjudicate.ts
  *
  * The model reads the prose, and the code checks the row. No generator joins them: the skills
  * renderer is in `src/install`, which must not import `src/verbs`. The outcome table has a
@@ -22,7 +22,7 @@ import { SETTLEMENT_OUTCOME_RULES, SETTLEMENT_OUTCOMES } from '../../src/verbs/s
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /** The skill whose outcome table the test compares with the outcome rules. */
-const DELEGATE_SKILL = 'content/delivery/skills/delegate/SKILL.md';
+const DELEGATE_SKILL = 'content/delivery/skills/execute-capsule/references/settlement.md';
 
 /** The root of the content source that the census of probe-call passages reads. */
 const CONTENT_ROOT = 'content';

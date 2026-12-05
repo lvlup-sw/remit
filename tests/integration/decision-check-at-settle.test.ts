@@ -87,6 +87,15 @@ describe('a decision check at settle', () => {
     expect(receipt.acceptedTasks).toEqual([]);
   });
 
+  /** A completed claim cannot omit its bound decision check. */
+  it('Settle_MissingBoundTest_LeavesTheTaskUnresolved', async () => {
+    await commitEmitted('export const unrelated = 1;');
+    const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-absent', claims: [passingClaim()] }));
+    expect(receipt.findings).toEqual([expect.objectContaining({ kind: 'check-table-mismatch', subject: 'task-verify',
+      at: 'claims[0].checks.D-badge', message: expect.stringContaining('No emitted test') })]);
+    expect(receipt.acceptedTasks).toEqual([]);
+  });
+
   /** An emitted test that holds each approved case gives no finding, and the batch accepts the task. */
   it('Settle_EmittedTestWithTheApprovedCases_GivesNoFinding', async () => {
     await commitEmitted(emittedTest());
