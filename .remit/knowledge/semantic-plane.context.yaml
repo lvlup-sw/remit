@@ -323,6 +323,9 @@ machines:
 # ─── decisions (append only) ─────────────────────────────────────────────────
 
 decisions:
+  - date: "2026-12-05"
+    source: "#2392"
+    decision: "Ship decompose, execute-capsule and test-campaign. Decompose records decisions before approval. The execution coordinator owns prepare, task packets, critic evidence and settle. Test-campaign consumes approved decision checks."
   - date: "2026-08-27"
     source: "#1875"
     decision: "Adopt the plane as the Interaction Economy endpoint. Amend #1599 rules 3 and 7. Re-charter #1856 M3-M5 and #1258 kernel-first. Close #1766/#1767 and #1318 as superseded. Promote #1745. Propose launcher deprecation (#1877)."
@@ -1876,6 +1879,3 @@ traps:
   - "A module that src/verbs/resolve-state.ts reaches must not import src/workflow/state-store.ts. state-store.ts imports ../registry.js with a dynamic import(), and that path reaches resolve-state.ts. depcruise counts the dynamic edge, so the import closes a runtime cycle and the cycle gate fails."
 
   - "S5 final review records two LOW defects without claiming a later-slice waiver. An authoritative empty valid-target result can receive stale document recovery guidance, although the request still refuses. New compound-exit historyUpdates are computed and kept in the transition claim but omitted from phase rows, so current-ledger synchronization omits that new diagnostic _history update. No current decision consumer was found. Pure-emitter parity does not prove durable history. These findings remain open and are not described as fixed by passing tests."
-
-# The shipped authoring and execution skills on 2026-12-05 are decompose,
-# execute-capsule and test-campaign. The coordinator owns prepare and settle.

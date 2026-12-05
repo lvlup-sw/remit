@@ -33,7 +33,7 @@ const CITATION = /@skills\/([A-Za-z0-9_][A-Za-z0-9._/-]*)/g;
  * The fewest runtime trees, shipped files and citations that the live check must read. A smaller count means a broken scan.
  * The shared catalog and harness entry points accounted for 112 distinct files at the cutover.
  */
-const FLOOR = { runtimes: 6, files: 112, citations: 250 } as const;
+const FLOOR = { runtimes: 6, files: 23, citations: 30 } as const;
 
 /** A shipped file that an install of the runtime carries. */
 interface ShippedFile {

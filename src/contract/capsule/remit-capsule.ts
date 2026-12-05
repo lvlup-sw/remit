@@ -140,6 +140,9 @@ const CapsuleBoundKnowledgeSchema = z.object({
   decisions: z.array(z.object({
     reference: CapsuleContextPathSchema, digest: KernelDigestSchema, text: z.string().min(1).max(4096),
   }).strict()).max(16),
+  fileChecks: z.array(z.object({
+    decisionId: SharedStableIdSchema, path: CapsuleContextPathSchema,
+  }).strict()).min(1).max(16).optional(),
   checks: z.array(z.object({
     decisionId: SharedStableIdSchema,
     request: z.object({

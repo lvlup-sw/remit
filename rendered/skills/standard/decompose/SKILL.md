@@ -14,11 +14,13 @@ Read the supplied artifact with the harness's tools. Use the same process for Ma
 
 Keep the source intact. Extract required outcomes and constraints, and preserve choices the source delegates. Group requirements into the fewest independently verifiable tasks that fit the work. For each requirement, show its source, task, and observable check. Reuse a focused native check when it can decide the outcome. Add detail only when it affects scope, task coordination, or the verdict.
 
+When `.remit.yml` registers `.remit/invariants.md` under `invariants.catalogs`, cite the applicable constraints from that catalog before asking about open design points.
+
 Write the checkout-local typed record using [the minimal example](references/typed-record.md). If generated cases could add value, describe the property or model in the task instructions. For a rule over inputs, show the proposed input and expected output on each side of the threshold and at the domain limits. Include the corrected table in the approved decision check.
 
 ## Ask about the open points
 
-Before you ask, read the live design units for the files of the change one time, with `remit design --files <file>,<file> --json`. When the answer holds `fileRead`, read the record at that path. An empty answer means that no earlier workflow reaches the files. A live decision is settled. State it as settled with its reference, and do not ask about its point again.
+Before you ask, read the live design units for the files of the change one time, with `remit design --files <file>,<file> --json`. When the answer holds `fileRead`, read the record at that path. An empty answer means that no earlier workflow reaches the files. When the change replaces a live decision, propose its unit reference in the new decision’s `supersedes` list and show the replacement before approval. A live decision is settled. State it as settled with its reference, and do not ask about its point again.
 
 Find the points that the source does not decide and that change what gets built. Ask about at most 12 of them in one message, the most important first. Each question stands alone, names the part, states the options and states your default. The user replies one time. `approved` means that the default is the decision, `answered` means that the user wrote another decision, and `delegated` means that the builder chooses. A point with no answer is `delegated`. A point that the source delegates is not a question: do not ask about it, and record it as `delegated`.
 

@@ -194,6 +194,25 @@ describe('buildCommandAliases — alias file shape', () => {
     expect(executeCapsule).toContain('$ARGUMENTS');
   });
 
+  it('preserves the configured order of multiple skills in an alias', () => {
+    const commandsDir = makeTempDir();
+    for (const command of [...COMMAND_KEYS, 'paired']) {
+      writeFileSync(join(commandsDir, command + '.md'), '---\ndescription: Alias fixture\n---\n');
+    }
+    Object.defineProperty(COMMAND_TO_SKILL, 'paired', {
+      configurable: true, enumerable: true, value: ['decompose', 'execute-capsule'],
+    });
+    try {
+      const outDir = makeTempDir();
+      const opencode = loadRuntime(join(REPO_RUNTIMES_DIR, 'opencode.yaml'));
+      buildCommandAliases({ runtimes: [opencode], commandsDir, outDir });
+      expect(readFileSync(join(outDir, 'opencode/paired.md'), 'utf8'))
+        .toContain('Invoke `decompose`, then `execute-capsule` skills to handle: $ARGUMENTS');
+    } finally {
+      Reflect.deleteProperty(COMMAND_TO_SKILL, 'paired');
+    }
+  });
+
   it('does NOT emit alias files for COMMAND_ONLY commands', () => {
     const aliasDir = emitOpencode();
     expect(COMMAND_ONLY.size).toBeGreaterThan(0);

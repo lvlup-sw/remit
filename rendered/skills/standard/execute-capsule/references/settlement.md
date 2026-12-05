@@ -174,3 +174,5 @@ If context compaction occurs during delegation:
 3. Do NOT create branches again or dispatch agents again until you confirm that they are lost.
 4. Send the saved request file of an interrupted settle again with the same `batchId`. The reply is its recorded verdict.
 
+
+For a bootstrap retry after STATE_SYNC_FAILED, resend the identical saved bootstrap request with its original approval and depth to recover the original receipt.

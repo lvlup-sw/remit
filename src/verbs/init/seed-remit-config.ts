@@ -38,7 +38,7 @@ const INVARIANTS_STANZA = `
 # \`remit doctor\` (invariants-catalog check).
 # invariants:
 #   # Register catalog files to load (paths relative to this file). A catalog
-#   # surfaces at /ideate and the check_invariant_conformance gate ONLY when it
+#   # surfaces during decompose and the check_invariant_conformance gate ONLY when it
 #   # is registered here. \`tier: dev\` marks a maintainer-authored catalog;
 #   # \`tier: user\` (the default) marks a consumer one. User ids must NOT reuse
 #   # the reserved INV-* / SDLC-* prefixes.

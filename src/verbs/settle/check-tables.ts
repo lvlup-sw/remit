@@ -120,7 +120,8 @@ export async function observeCheckTables(
       found.set(claim.taskId, unreadable(checks, before.kind === 'refused' ? before.reason : after.kind === 'refused' ? after.reason : 'no tree'));
       continue;
     }
-    const changed = [...after.value].filter(([path, objectId]) => EMITTED_EXTENSIONS.test(path) && before.value.get(path) !== objectId)
+    const declaredTests = new Set(capsule.graph.tasks.find(task => task.taskId === claim.taskId)?.taskContext?.testFiles);
+    const changed = [...after.value].filter(([path, objectId]) => EMITTED_EXTENSIONS.test(path) && (before.value.get(path) !== objectId || declaredTests.has(path)))
       .map(([path]) => path).sort();
     if (changed.length > MAX_CHANGED_FILES) {
       found.set(claim.taskId, unreadable(checks, `the task changed ${changed.length} source files, over the limit of ${MAX_CHANGED_FILES}`));

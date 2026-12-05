@@ -151,6 +151,7 @@ export async function bindTaskKnowledge(
         records.push(record);
       }
       const delegatedChoices = [...(authority?.delegatedDecisions ?? [])];
+      const fileChecks: { decisionId: string; path: string }[] = [];
       const checks: { decisionId: string; request: ReturnType<typeof checkTestgenRequest> }[] = [];
       for (const decision of snapshot.decisions ?? []) {
         if (!reaches(decision, source)) continue;
@@ -162,6 +163,9 @@ export async function bindTaskKnowledge(
           const text = decisionText(decision);
           if (records.length < MAX_BOUND_DECISIONS) records.push({ reference: snapshot.reference, digest: contentDigest(text), text });
           else unbound.push({ taskId: task.taskId, decisionId: decision.id });
+          if (decision.check?.kind === 'test') {
+            fileChecks.push({ decisionId: decision.id, path: decision.check.path });
+          }
           if (decision.check?.kind === 'testgen' && unitReference !== undefined) {
             if (checks.length >= MAX_BOUND_DECISIONS) throw new Error(`Decision '${decision.id}' exceeds ${MAX_BOUND_DECISIONS} bound checks.`);
             checks.push({ decisionId: decision.id, request: checkTestgenRequest(unitReference(decision.id), decision.check) });
@@ -171,6 +175,7 @@ export async function bindTaskKnowledge(
       tasks.push({ ...task, taskContext: { ...context, boundKnowledge: {
         mustPreserve, rationale, decisions: records, assumptions: [...(authority?.assumptions ?? [])],
         delegatedChoices, escalationTriggers: [...(authority?.escalationBoundaries ?? [])],
+        ...(fileChecks.length === 0 ? {} : { fileChecks }),
         ...(checks.length === 0 ? {} : { checks }),
       } } });
     } catch (error) {
