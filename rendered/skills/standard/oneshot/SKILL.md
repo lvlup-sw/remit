@@ -126,7 +126,7 @@ Land the task branch on the integration ref with git. Settlement checks that the
 git -C <integration checkout> merge --no-edit oneshot/<taskId>
 ```
 
-For the delegated points of the plan in `boundKnowledge.delegatedChoices` (each id is an id of the `decisions` list, such as `D-1`), add to the claim at most four `rationale` entries with the `delegatedDecision` `implementation-approach`. Each statement starts with the point id, for example `D-1: a hash set holds the seen ids`, and holds at most 280 characters. With more than four points, put several points in one statement.
+For the delegated points of the plan in `boundKnowledge.delegatedChoices` (each id is an id of the `decisions` list, such as `D-1`), add to the claim at most four `rationale` entries with the `delegatedDecision` `implementation-approach`. Name the point in `decision`, because settle links the choice to its decision only through that field: `{ "delegatedDecision": "implementation-approach", "decision": "D-1", "statement": "D-1: a hash set holds the seen ids" }`. Each statement starts with the point id and holds at most 280 characters. With more than four points, put several points in one statement, and name the first point in `decision`.
 
 Then write one claim for the task and settle it:
 

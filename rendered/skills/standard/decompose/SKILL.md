@@ -18,11 +18,11 @@ Write the checkout-local typed record using [the minimal example](references/typ
 
 ## Ask about the open points
 
-Before you ask, read the live design units for the files of the change one time, with `remit design --files <file>,<file> --json`. A live decision is settled. State it as settled with its reference, and do not ask about its point again.
+Before you ask, read the live design units for the files of the change one time, with `remit design --files <file>,<file> --json`. When the answer holds `fileRead`, read the record at that path. An empty answer means that no earlier workflow reaches the files. A live decision is settled. State it as settled with its reference, and do not ask about its point again.
 
-Find the points that the source does not decide and that change what gets built. Ask about at most 12 of them in one message, the most important first. Each question stands alone, names the part, states the options and states your default. The user replies one time. A point with no answer is `delegated`. A point that the source delegates is not a question: do not ask about it, and record it as `delegated`.
+Find the points that the source does not decide and that change what gets built. Ask about at most 12 of them in one message, the most important first. Each question stands alone, names the part, states the options and states your default. The user replies one time. `approved` means that the default is the decision, `answered` means that the user wrote another decision, and `delegated` means that the builder chooses. A point with no answer is `delegated`. A point that the source delegates is not a question: do not ask about it, and record it as `delegated`.
 
-Write each point into the `decisions` list of the plan block before you take the digest, with the status `approved`, `answered` or `delegated` ([the typed record](references/typed-record.md)). If the reply is "approve" alone, record each point that you asked about as `approved`. A point that the source delegates stays `delegated`. That reply is the approval of the file, so do not ask again. If no point is open, ask nothing, say so in one line, and keep the list empty.
+Write each point into the `decisions` list of the plan block before you take the digest, with the status `approved`, `answered` or `delegated` ([the typed record](references/typed-record.md)). If the reply is "approve" alone, record each point that you asked about as `approved`. A point that the source delegates stays `delegated`. That reply is the approval of the file, so do not ask again. If no point is open, ask nothing and say so in one line. The list then holds only the points that the source delegates, or `[]` when there are none.
 
 ## Approve and hand off
 
