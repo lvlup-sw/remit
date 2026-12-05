@@ -64,8 +64,8 @@
   <text class="lb" x="836" y="256">STATES</text>
   <rect class="mask" x="604" y="316" width="48" height="16" rx="2"/>
   <text class="lb" x="628" y="328">UNITS</text>
-  <rect class="mask" x="908" y="188" width="64" height="16" rx="2"/>
-  <text class="lb" x="940" y="200">6 READ</text>
+  <rect class="mask" x="916" y="188" width="48" height="16" rx="2"/>
+  <text class="lb" x="940" y="200">READ</text>
   <rect class="mask" x="1018" y="256" width="52" height="16" rx="2"/>
   <text class="lb" x="1044" y="268">GUARDS</text>
   <rect class="mask" x="508" y="468" width="264" height="16" rx="2"/>
@@ -83,22 +83,22 @@
 
   <rect class="mask" x="864" y="400" width="152" height="64" rx="6"/>
   <rect class="n-input" x="864" y="400" width="152" height="64" rx="6"/>
-  <text class="nm" x="940" y="428">7 Correct</text>
+  <text class="nm" x="940" y="428">Correct</text>
   <text class="sb" x="940" y="446">after settle</text>
 
   <rect class="mask" x="240" y="96" width="152" height="64" rx="6"/>
   <rect class="n-ext" x="240" y="96" width="152" height="64" rx="6"/>
-  <text class="nm" x="316" y="124">1 Ask</text>
+  <text class="nm" x="316" y="124">Ask</text>
   <text class="sb" x="316" y="142">plan skill, once</text>
 
   <rect class="mask" x="448" y="96" width="152" height="64" rx="6"/>
   <rect class="n-ext" x="448" y="96" width="152" height="64" rx="6"/>
-  <text class="nm" x="524" y="124">2 Record</text>
+  <text class="nm" x="524" y="124">Record</text>
   <text class="sb" x="524" y="142">typed decisions</text>
 
   <rect class="mask" x="656" y="96" width="152" height="64" rx="6"/>
   <rect class="n-ext" x="656" y="96" width="152" height="64" rx="6"/>
-  <text class="nm" x="732" y="124">4 Build</text>
+  <text class="nm" x="732" y="124">Build</text>
   <text class="sb" x="732" y="142">no Remit call</text>
 
   <rect class="mask" x="864" y="96" width="152" height="64" rx="6"/>
@@ -108,12 +108,12 @@
 
   <rect class="mask" x="448" y="248" width="152" height="64" rx="6"/>
   <rect class="n" x="448" y="248" width="152" height="64" rx="6"/>
-  <text class="nm" x="524" y="276">3 Bind</text>
+  <text class="nm" x="524" y="276">Bind</text>
   <text class="sb" x="524" y="294">decisions to tasks</text>
 
   <rect class="mask" x="656" y="248" width="152" height="64" rx="6"/>
   <rect class="n" x="656" y="248" width="152" height="64" rx="6"/>
-  <text class="nm" x="732" y="276">5 Settle</text>
+  <text class="nm" x="732" y="276">Settle</text>
   <text class="sb" x="732" y="294">judges the evidence</text>
 
   <rect class="mask" x="864" y="248" width="152" height="64" rx="6"/>
