@@ -71,6 +71,9 @@ Give your agent an existing design artifact, like an `.md` or `.html` file. Ask 
 
 For a fresh session, give the agent the feature ID and ask it to use the plugin’s `execute-capsule` skill. When you ask the agent to implement and verify the work, it follows the task packets and uses the repository’s own tests. If Testgen is enabled, supports the project, and would add evidence, the agent loads the test campaign during execution. It submits the task results and evidence to `remit settle` for that capsule version. The receipt records the verdict and findings at the delivered Git revision.
 
+For a checked decision, the worker records the test run on the pinned base. Settlement runs the approved check at the integration tip. A base failure followed by a final pass records `verified` with both commits. Two passes record `settled-under` with the `cannot-fail` note. Use `remit design --history <featureId>#<decisionId> --json` to read the result.
+
+
 For a CLI integration, inspect the request and response schemas for your installed version:
 
 ```sh

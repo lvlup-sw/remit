@@ -260,7 +260,9 @@ export const settleActions: readonly BuiltinToolAction[] = [
     annotations: LOCAL_MUTATION,
   }, {
     requires: none(
-      'Reads named task standing, later design revisions and earlier task completions.',
+      'Settlement consumes no prior gate or approval floor. The verdict does read three facts of the current stream: ' +
+        'the plan standing of a task a deviation names, each design revision recorded after the capsule, ' +
+        'and the completion row of a required task the batch does not claim.',
     ),
     ensures: none('An idempotent replay returns the stored receipt without appending.'),
     /**

@@ -325,7 +325,7 @@ machines:
 decisions:
   - date: "2026-12-05"
     source: "#2392"
-    decision: "Ship decompose, execute-capsule and test-campaign. Decompose records decisions before approval. The execution coordinator owns prepare, task packets, critic evidence and settle. Test-campaign consumes approved decision checks."
+    decision: "Ship decompose, execute-capsule and test-campaign. Decompose records decisions before approval. The execution coordinator owns prepare, task packets, critic evidence and settle. Test-campaign consumes approved decision checks. The worker supplies the base run, and settle runs the pinned probe on the integration tip. A failed base and passing final run record verified with both commits. A later workflow checks an earlier verified decision that reaches its files unless a new approved decision supersedes it."
   - date: "2026-08-27"
     source: "#1875"
     decision: "Adopt the plane as the Interaction Economy endpoint. Amend #1599 rules 3 and 7. Re-charter #1856 M3-M5 and #1258 kernel-first. Close #1766/#1767 and #1318 as superseded. Promote #1745. Propose launcher deprecation (#1877)."

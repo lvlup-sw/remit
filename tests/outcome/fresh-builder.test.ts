@@ -4,13 +4,18 @@ import { spawnAsync } from '../../tools/test-helpers/spawn.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { implementAndSettleFeature, prepareApprovedFeature, runCli, runGit, withOutcomeWorkspace } from './_helpers/cli-workflow.js';
+import { implementAndSettleFeature, prepareApprovedFeature, platformBinaryPath, writeInputJson, runCli, runGit, withOutcomeWorkspace } from './_helpers/cli-workflow.js';
 
 /** The builder reopens custody by pin and the later reader gets the choice from the settlement. */
-it('FreshBuilder_ReopensApprovedDecisionsAndRecordsTheDelegatedChoice', async () => {
+it.each([false, true])('Fresh builder recovers the approved decision (already passes on base: %s)', async (alreadyPassed) => {
   await withOutcomeWorkspace(async (ws) => {
     const runner = path.join(ws.repo, 'checks.cjs');
     fs.appendFileSync(runner, "if (process.argv[2] === 'probe') for (const file of process.argv.slice(3)) require('./' + file);\n");
+    if (alreadyPassed) {
+      fs.mkdirSync(path.join(ws.repo, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(ws.repo, 'src/answer.cjs'), 'module.exports = 42;\n');
+      await runGit(ws.repo, ['add', 'src/answer.cjs']);
+    }
     const decisions = [
       { id: 'D-answer', question: 'Which answer?', default: '41', answer: '42', check: { kind: 'test', path: 'tests/answer.test.cjs' }, status: 'answered', appliesTo: ['alpha'], round: 1 },
       { id: 'D-module', question: 'How is the answer exported?', default: 'Choose a module form.', status: 'delegated', appliesTo: ['alpha'], round: 1 },
@@ -21,59 +26,33 @@ it('FreshBuilder_ReopensApprovedDecisionsAndRecordsTheDelegatedChoice', async ()
     const featureId = 'fresh-builder';
     const prepared = await prepareApprovedFeature({ ...ws, planText, planDigest: createHash('sha256').update(planText).digest('hex') }, featureId);
     expect(prepared.result.status, prepared.result.stdout).toBe(0);
-    const chunks: Buffer[] = [];
-    let offset: number | undefined = 0;
-    let capsuleDigest = '';
-    while (offset !== undefined) {
-      const result = await runCli(ws, ['capsule', '--stream-id', featureId, '--capsule-version', '1', '--part', 'bytes', '--offset', String(offset), '--json']);
-      expect(result.status, result.stdout).toBe(0);
-      const bytes = result.json?.data as { nextOffset?: number; offset: number; base64: string; capsuleDigest: string };
-      expect(bytes.offset).toBe(offset);
-      chunks.push(Buffer.from(bytes.base64, 'base64'));
-      capsuleDigest = bytes.capsuleDigest;
-      offset = bytes.nextOffset;
-    }
-    const saved = Buffer.concat(chunks);
-    expect(createHash('sha256').update(saved).digest('hex')).toBe(capsuleDigest);
-    const capsule = JSON.parse(saved.toString('utf8'));
-    const opened = await runCli(ws, ['capsule', '--stream-id', featureId, '--capsule-version', '1', '--json']);
-    const page = opened.json?.data as { items: { taskId: string; context: { boundKnowledge: {
-      decisions: { text: string }[]; fileChecks: { decisionId: string; path: string }[]; delegatedChoices: unknown[] } } }[] };
-    expect(opened.status, opened.stdout).toBe(0);
-    const packet = page.items[0]!;
-    expect(packet.taskId).toBe('alpha');
-    const decision = packet.context.boundKnowledge.decisions.find(entry => entry.text.startsWith('D-answer:'));
-    const answer = decision?.text.split('\n')[1];
-    expect(answer).toBe('42');
-    expect(packet.context.boundKnowledge.fileChecks).toEqual([{ decisionId: 'D-answer', path: 'tests/answer.test.cjs' }]);
-    expect(JSON.stringify(packet.context.boundKnowledge.delegatedChoices)).toContain('D-module');
-    const check = packet.context.boundKnowledge.fileChecks[0]!;
-    const baseCommit = capsule.settlementContract.taskVerification[packet.taskId].baseCommit as string;
-    expect(capsule.settlementContract.scope.checkout).toBe(ws.repo);
-    const baseTree = path.join(ws.root, 'base');
-    await runGit(ws.repo, ['worktree', 'add', '--detach', baseTree, baseCommit]);
-    const testPath = path.join(baseTree, check.path);
-    fs.mkdirSync(path.dirname(testPath), { recursive: true });
-    fs.writeFileSync(testPath, "require('node:assert/strict').equal(require('../src/answer.cjs'), 42);\n");
-    const argv: string[] = [...capsule.settlementContract.verificationProfile.tests.probe.command.argv, check.path];
-    const baseRun = await spawnAsync('node', argv.slice(1), { cwd: baseTree });
-    expect(baseRun.status).toBe(1);
-    expect(baseRun.stderr).toContain('MODULE_NOT_FOUND');
-    const baseRuns = [{ decisionId: check.decisionId, baseCommit, testBlob: await runGit(baseTree, ['hash-object', check.path]),
-      argv, exitCode: baseRun.status, output: baseRun.stderr.slice(0, 4096) }];
-    const claim = { taskId: packet.taskId, fields: { worktreePath: path.join(ws.root, 'wt-alpha'), branch: 'task/alpha' },
-      baseRuns, evidence: [], rationale: [{ delegatedDecision: 'implementation-approach', decision: 'D-module', statement: 'D-module: use CommonJS.' }] };
-    const settled = await implementAndSettleFeature(ws, featureId, 1, capsule, `module.exports = ${Number(answer)};\n`, { claims: [claim] });
-    expect(settled.result.json, settled.result.stdout).toMatchObject({ success: true, data: { acceptedTasks: ['alpha'], critic: { verdict: 'APPROVED' } } });
+    const fixture = path.join(import.meta.dirname, '_helpers/fresh-builder.mjs');
+    const built = await spawnAsync(process.execPath, [fixture, platformBinaryPath(), featureId, '1'], { cwd: ws.repo, env: {
+      ...process.env, HOME: ws.home, USERPROFILE: ws.home, WORKFLOW_STATE_DIR: ws.stateDir,
+      REMIT_TELEMETRY: 'false', NON_INTERACTIVE: '1', GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test', GIT_COMMITTER_EMAIL: 'test@example.com',
+    } });
+    expect(built.status, built.stderr).toBe(0);
+    const { claim, critic, baseCommit, answer, head } = JSON.parse(built.stdout);
+    expect(answer).toBe(42);
+    expect(claim.baseRuns[0].exitCode).toBe(alreadyPassed ? 0 : 1);
+    if (!alreadyPassed) expect(claim.baseRuns[0].output).toContain('MODULE_NOT_FOUND');
+    await runGit(ws.repo, ['merge', '--no-edit', head]);
+    const tip = await runGit(ws.repo, ['rev-parse', 'HEAD']);
+    const settleFile = writeInputJson(ws, 'handoff-settle.json', { featureId, capsuleVersion: 1, batchId: 'handoff',
+      claims: [claim], critic: { stageId: critic.stepId, reviewedTip: tip, high: 0, medium: 0, low: 0, dimensionResults: {} } });
+    const receipt = await runCli(ws, ['settle', '--input', settleFile, '--json']);
+    expect(receipt.json, receipt.stdout).toMatchObject({ success: true, data: { acceptedTasks: ['alpha'], critic: { verdict: 'APPROVED' } } });
     const verified = await runCli(ws, ['design', '--history', featureId + '#D-answer', '--json']);
-    expect(verified.json, verified.stdout).toMatchObject({ data: { versions: [{ results: [{ result: {
-      kind: 'decision', level: 'verified', baseCommit, finalCommit: settled.tip, baseOutcome: 'failed', finalOutcome: 'passed',
-    } }] }] } });
+    const expected = alreadyPassed ? { level: 'settled-under', checkNote: 'cannot-fail' }
+      : { level: 'verified', baseCommit, finalCommit: tip, baseOutcome: 'failed', finalOutcome: 'passed' };
+    expect(verified.json, verified.stdout).toMatchObject({ data: { versions: [{ results: [{ result: expected }] }] } });
     const history = await runCli(ws, ['design', '--history', featureId + '#D-module', '--json']);
     expect(history.json, history.stdout).toMatchObject({ success: true, data: { versions: [{ results: [
       { result: { kind: 'decision', level: 'chosen', choices: [{ statement: 'D-module: use CommonJS.' }] } },
     ] }] } });
 
+    if (alreadyPassed) return;
     fs.writeFileSync(runner, fs.readFileSync(runner, 'utf8').replace("assert.equal(require('./src/answer.cjs'), 42)",
       "assert.equal(typeof require('./src/answer.cjs'), 'number')"));
     for (const supersedes of [false, true]) {
