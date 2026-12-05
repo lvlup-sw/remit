@@ -6,11 +6,12 @@
  * The two path forms follow `normalizeRepoPath` of `paths.ts`. The canonical form is the real path
  * in POSIX form, as `git rev-parse --show-toplevel` prints it. The lexical form reads no file, so it
  * serves a path that does not exist. The module spawns git with the async `execFile`, with a
- * timeout and an output cap. One constrained read writes exact blob IDs to the stdin of `cat-file --batch`, through `spawnCommand`.
+ * timeout and an output cap.
  * It imports nothing from `src/verbs`.
  *
  * It also keeps the process-wide Git path of the observational reads. A PATH search finds it with no process.
  */
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
@@ -18,7 +19,6 @@ import { delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { lexicalRepoPath, normalizeRepoPath } from './paths.js';
-import { spawnCommand } from './process.js';
 
 /**
  * The wall-clock budget of one git call. A call that runs longer gives an unobservable tree.
@@ -221,34 +221,6 @@ const LISTING_MAX_BYTES = 64 * 1024 * 1024;
 /** The output bound of a full diff of two commits. A review diff can be large. */
 const FULL_DIFF_MAX_BYTES = 256 * 1024 * 1024;
 
-/** The bytes of the header line of one `cat-file --batch` record, and of its closing newline, above the blob bytes. */
-const BLOB_RECORD_OVERHEAD_BYTES = 100;
-
-/**
- * Split the output of one `cat-file --batch` read into the blob of each requested ID.
- * Each record must name the requested ID, the `blob` type and a size inside the total bound. Trailing bytes refuse.
- */
-function blobRecords(output: Buffer, ids: readonly string[], maxBytes: number): ReadonlyMap<string, Buffer> {
-  const blobs = new Map<string, Buffer>();
-  let offset = 0;
-  let total = 0;
-  for (const id of ids) {
-    const newline = output.indexOf(0x0a, offset);
-    const [returned, kind, encodedSize, extra] = output.toString('ascii', offset, Math.max(offset, newline)).split(' ');
-    const length = Number(encodedSize);
-    if (newline < offset || newline - offset > BLOB_RECORD_OVERHEAD_BYTES || returned !== id || kind !== 'blob' || extra !== undefined
-      || encodedSize === undefined || !/^\d+$/.test(encodedSize) || !Number.isSafeInteger(length)
-      || total + length > maxBytes || output[newline + 1 + length] !== 0x0a) {
-      throw new Error('Malformed or oversized Git blob response');
-    }
-    blobs.set(id, output.subarray(newline + 1, newline + 1 + length));
-    offset = newline + 2 + length;
-    total += length;
-  }
-  if (offset !== output.length) throw new Error('Unexpected Git blob response bytes');
-  return blobs;
-}
-
 /** True when a full ref name has no revision syntax, no control character and no unsafe component. */
 function safeRefName(ref: string): boolean {
   return !/[\x00-\x20\x7f~^:?*\[\\]/.test(ref) && !ref.includes('..') && !ref.includes('@{') && !ref.endsWith('.')
@@ -285,7 +257,7 @@ export function constrainedCommitId(value: string): string {
  * Git accepts `/dev/null` on Windows too. Some builds refuse the Windows device name as a configuration path.
  *
  * The listings and the full diff return bytes up to their own bound. An output above a bound fails, so no read truncates.
- * The blob read writes exact blob IDs to the stdin of one `cat-file --batch` process, and its output stays inside its bound.
+ * The blob read verifies each object ID against its binary content and shares one output budget across objects.
  */
 export async function createConstrainedGitReads(executable: string) {
   if (!isAbsolute(executable)) throw new Error('Git executable must be an operator-selected absolute path');
@@ -324,35 +296,21 @@ export async function createConstrainedGitReads(executable: string) {
   }
 
   async function readBlobs(gitDir: string, checkout: string, ids: readonly string[], maxBytes: number): Promise<ReadonlyMap<string, Buffer>> {
-    const unique = [...new Set(ids.map(constrainedCommitId))];
-    if (unique.length === 0) return new Map();
-    const limit = maxBytes + unique.length * BLOB_RECORD_OVERHEAD_BYTES;
-    const output = await new Promise<Buffer>((resolve, reject) => {
-      const child = spawnCommand(git, argv(gitDir, checkout, ['cat-file', '--batch']), {
-        env, timeout: 120_000, killSignal: 'SIGKILL', windowsHide: true, cwd: checkout, stdio: ['pipe', 'pipe', 'ignore'],
+    const blobs = new Map<string, Buffer>();
+    const signal = AbortSignal.timeout(120_000);
+    let remaining = maxBytes;
+    for (const id of new Set(ids.map(constrainedCommitId))) {
+      const { stdout } = await execute(git, argv(gitDir, checkout, ['cat-file', 'blob', id]), {
+        env, encoding: 'buffer', maxBuffer: Math.max(1, remaining), signal, killSignal: 'SIGKILL', windowsHide: true, cwd: checkout,
       });
-      const chunks: Buffer[] = [];
-      let total = 0;
-      let overrun = false;
-      child.stdout?.on('data', (bytes: Buffer) => {
-        total += bytes.length;
-        if (total > limit) {
-          overrun = true;
-          child.kill('SIGKILL');
-        } else {
-          chunks.push(bytes);
-        }
-      });
-      child.once('error', reject);
-      child.once('close', (code, signal) => {
-        if (overrun) reject(new Error('The blob read output is above its bound'));
-        else if (code !== 0) reject(new Error(`The blob read ended with ${code === null ? `signal ${String(signal)}` : `exit code ${code}`}`));
-        else resolve(Buffer.concat(chunks));
-      });
-      child.stdin?.once('error', reject);
-      child.stdin?.end(unique.join('\n') + '\n');
-    });
-    return blobRecords(output, unique, maxBytes);
+      if (stdout.length > remaining) throw new Error('The blob read output is above its bound');
+      const hash = createHash(id.length === 40 ? 'sha1' : 'sha256');
+      hash.update(`blob ${stdout.length}\0`).update(stdout);
+      if (hash.digest('hex') !== id) throw new Error('Git blob content differs from the requested object ID');
+      blobs.set(id, stdout);
+      remaining -= stdout.length;
+    }
+    return blobs;
   }
 
   return {
