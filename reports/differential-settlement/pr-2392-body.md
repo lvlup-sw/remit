@@ -24,11 +24,11 @@ This pull request builds the approved design "Design units in Remit". Remit asks
 
 **The algorithm, as built**
 
-![Design units in Remit: system design, as built](https://raw.githubusercontent.com/lvlup-sw/remit/f0e9c38a118ca30eca1c5bd048243bb4f5e5c253/reports/differential-settlement/design-units-system-design.svg)
+![Design units in Remit: system design, as built](https://raw.githubusercontent.com/lvlup-sw/remit/5e049285771934eede3e7618ef1e3f358d8e4a81/reports/differential-settlement/design-units-system-design.svg)
 
 System design, as built. Models work only in the harness, and Remit makes no model call. The names of the boxes are the steps below. The dashed line is a correction after settle, which starts a new workflow. Figure 1 of the Charter document shows the earlier proposal, and the table below names each difference.
 
-1. **Ask.** After the critique and before the approval, the plan skill lists at most 12 open points in one message. Each point has its options and a default. The reply "approve" alone takes each default and is the approval.
+1. **Ask.** Before the approval, the skill lists at most 12 open points in one message. The decompose skill, the plan skill and the oneshot skill have this step. Each point has its options and a default. The reply "approve" alone takes each default and is the approval.
 2. **Record.** The `remit-plan-v1` block holds a typed `decisions` list. Each decision is `approved`, `answered` or `delegated`. The approval digest of the design file covers it.
 3. **Bind.** Prepare binds each approved and answered decision, with its digest, into each task that it reaches. A delegated point becomes a delegated choice of those tasks. In the same commit, prepare writes each unit of the design with its relations and the state `approved`.
 4. **Build.** The harness executes the capsule with no Remit call. A worker states each delegated point that it chose as a rationale entry.
@@ -65,7 +65,7 @@ Only a prepare row and a settlement row change the state of a unit. The lifecycl
 | One test for each answer, admitted when it fails on the tree before the change | A check on a decision is an option. It has an approved table of cases, and settle compares the emitted cases with the table | Four stages show no gain of a test for the build over the decisions as text. Remit runs no test on the base commit: that part of the design is open |
 | A second ask after the build, up to 24 questions for each run | One ask before the approval. The worker reports its delegated choices at settle | The load on the author |
 | Receipt rows `implemented`, `violated`, `not checkable` | The state of each unit and the level of each decision result. No result has the level `verified` yet | The level needs the run on the base commit |
-| A skill pack that evals keep | The ask is text of the plan skill | On real pull requests the guide moved 27 of 33 to 30 of 33, p = 0.25 |
+| A skill pack that evals keep | The ask is text of the decompose, plan and oneshot skills | On real pull requests the guide moved 27 of 33 to 30 of 33, p = 0.25 |
 
 **Other decisions**
 
@@ -88,7 +88,7 @@ Only a prepare row and a settlement row change the state of a unit. The lifecycl
 
 ## Changes
 
-- **Skills** (`content/`, `rendered/`) — the plan and oneshot skills ask and write the typed decisions. The delegate skill and the implementer prompt read them from the task context. The pull request skill writes Design Decisions from the decisions export.
+- **Skills** (`content/`, `rendered/`) — the decompose, plan and oneshot skills ask and write the typed decisions. The decompose skill is the one that the README names, and its typed record reference holds the format of a decision entry. The delegate skill and the implementer prompt read them from the task context. The pull request skill writes Design Decisions from the decisions export.
 - **Plan schema and plan check** — typed decisions, `supersedes` on a requirement, a task and a decision, and an optional `check`. Prepare refuses `PLAN_UNSOUND` and names the entry.
 - **Prepare** — binds the decisions, writes the units, marks revised and superseded units, keeps the text of the design record in the bundle, and binds a testgen request to the worker packet.
 - **Unit store** — a projection with rows for units, relations, states, results and history, a fold position for each stream, and a full-text table. A rebuild gives the same rows.
@@ -111,7 +111,8 @@ The diff is 102 files, +10807 and -189. `src/` has 40 files with +4141, and `tes
 - The first checks ran with a local build of the contract, and then with a package built from the merge commit 35f0f27d of the contract repository.
 - The contract is now on npm as 0.19.1, and `package.json` and the lockfile pin it. The published package has the same 1088 files as that build, apart from the version line.
 - The head 7fc69109b passed the same checks with the published package: 8922 tests passed, 0 failed, 44 skipped.
-- No Buildkite run was made.
+- The decompose skill got the ask in three later commits. One independent review read them and found no blocker, and each of its nine points is applied. The head 9718a374b passed the same checks: 8922 tests passed, 0 failed, 44 skipped.
+- A Buildkite run was requested for 7fc69109b. No run was requested for the later commits.
 - Limits of the evidence: the author in each benchmark run is a script, and no person validated a handoff, an answer or a grade.
 
 ## Post-Merge Operations

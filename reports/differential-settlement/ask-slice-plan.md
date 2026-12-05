@@ -252,6 +252,13 @@ same day for one. Slice H moved below slice F, with no change of the final tree.
   Contracts 0.19.0 is on NuGet only, because its npm half did not publish. Contracts 0.19.1 has the same wire
   format and is on npm. The branch pins 0.19.1 in commit 7fc69109b, and that commit passed the full
   verification with the published package.
+- The decompose skill. The README names it as the way to prepare a design, and slices A and F put the ask and
+  the reads only in the plan, oneshot and delegate skills. On 2026-12-05 the maintainer approved the change:
+  the decompose skill also asks, records the `decisions` list, reads the units before it asks, reports each
+  delegated point and states the correction rule. Commits 7c46c0e57, 95f38f828 and 52f3bbf27 hold it, one
+  independent review found no blocker, and the head 9718a374b passed the full verification. The maintainer
+  drives the merge: no Buildkite run was requested for these commits.
+- The 17 older workflow skills still ship. Their removal is a separate task, proposed and not started.
 - The place of the design of record. It is `reports/differential-settlement/ask-design.md` on the branch of
   pull request #2340 today. The move to the docs repository is the maintainer's step.
 - The merge of each pull request. The maintainer allowed the pushes and the pull requests of this stack.
