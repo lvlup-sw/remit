@@ -600,6 +600,8 @@ describe('settle — a claim that reports the status of its task', () => {
    * Its record names the choice, and the record of the held round names none.
    */
   it('Settle_AMaximalClaim_SurvivesTheRequestTheBundleAndTheDecisionRoundUnchanged', async () => {
+    const baseRuns = [{ decisionId: 'D-1', baseCommit: 'a'.repeat(40), testBlob: 'b'.repeat(40),
+      argv: ['node', 'test.js'], exitCode: 1, output: 'Assertion failed' }];
     const evidenceId = await seedGateEvidence(store, {
       streamId: STREAM,
       requirementId: ladderRequirementId('test'),
@@ -611,6 +613,7 @@ describe('settle — a claim that reports the status of its task', () => {
       status: 'completed',
       fields: { worktreePath: worktreeOf('task-verify'), passed: true },
       evidence: [{ kind: 'test', ref: evidenceId }],
+      baseRuns,
       rationale: [choice],
     };
     const blocked = { taskId: SECOND_TASK, status: 'blocked', reason: REASON, fields: {}, evidence: [], rationale: [] };
@@ -619,7 +622,8 @@ describe('settle — a claim that reports the status of its task', () => {
         taskId: 'task-verify',
         fields: { passed: true, worktreePath: worktreeOf('task-verify') },
         evidence: [{ kind: 'test', ref: evidenceId }],
-        rationale: [choice],
+        baseRuns,
+      rationale: [choice],
       },
       { taskId: SECOND_TASK, status: 'blocked', reason: REASON, fields: {}, evidence: [] },
     ];

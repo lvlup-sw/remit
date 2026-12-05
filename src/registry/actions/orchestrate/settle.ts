@@ -91,12 +91,8 @@ export const settleActions: readonly BuiltinToolAction[] = [
      * response budget of `describe`, which returns the output schema once.
      */
     description:
-      'Judge one batch against the prepared capsule named by capsuleVersion. Evidence must match admitted rows. ' +
-      "Use each in-scope completed claim's task-completion segment to run ladder gates, then task_complete, in its worktree. " +
-      'Failed gates or incomplete claims return corrective-capsule. ' +
-      'Passing tasks stay complete. A revision that names a claimed or unfinished required task gives recompile-required (prepare again). ' +
-      'Settle a held batch with the same batchId and its deviation decisions. Use a new batchId if a critic holds it with no deviations. ' +
-      'Every verdict is a successful call.',
+      'Judge task claims against the pinned capsule, worktrees and admitted evidence. Every verdict is a successful call. ' +
+      'Passing tasks stay complete. Decide pending deviations on the same batchId. Retry a blocked critic with a new batchId.',
     schema: z
       .object({
         capsuleVersion: z
@@ -114,8 +110,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
           .min(1)
           .refine(nonBlank, NOT_ONLY_WHITE_SPACE)
           .describe(
-            'Names this batch. With the capsule version it is the settlement key: a retry reuses ' +
-              'it and gets the recorded verdict, and a correction takes a new one',
+            'Reuse for identical retries. A correction needs a new batch ID.',
           ),
         claims: z
           .array(
@@ -126,8 +121,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .enum(CLAIM_STATUSES)
                   .optional()
                   .describe(
-                    '`failed`: attempted, no result to verify. `blocked`: waits for a change ' +
-                      'outside the task. `skipped`: not attempted in this run. Default `completed`',
+                    'Defaults to completed. Otherwise provide a reason.',
                   ),
                 reason: z
                   .string()
@@ -135,8 +129,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .max(MAX_CLAIM_REASON_LENGTH)
                   .optional()
                   .describe(
-                    'Required unless `completed`: why the task is not completed. A claim with a ' +
-                      'reason has no fields and no evidence',
+                    'Required for an incomplete claim. Omit result fields and evidence.',
                   ),
                 fields: z.record(z.string(), z.unknown()).optional(),
                 evidence: z
@@ -161,15 +154,14 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .max(MAX_RATIONALE_ENTRIES_PER_CLAIM)
                   .optional()
                   .describe(
-                    'Completed claims only: choices under a capsule `delegatedDecisions` id. `decision` is the plan decision it answers',
+                    'Choices for completed tasks. Name the delegated and plan decision IDs.',
                   ),
               })
               .strict(),
           )
           .optional()
           .describe(
-            'The batch: at least one entry, one per reported task. A required task ' +
-              'that the stream shows complete needs no claim',
+            'One claim per reported task. Omit completed tasks already recorded.',
           ),
         critic: z
           .object({

@@ -7,8 +7,37 @@ description: Implement and settle a Remit workflow from an approved typed plan o
 
 For an existing workflow, [recover state](references/resume.md) and open the pin from the prepare receipt with `remit capsule --stream-id <featureId> --capsule-version <version> --json`. Follow each page through its continuation. If only the feature ID is available, look up the pin with `remit find -f <featureId> -q <taskId> --json` when a task ID is known, or inspect the workflow with `remit describe -f <featureId> --json`. Recover the pinned version, integration checkout, outstanding stages and task packets. Reuse decisions already present. For a newly approved plan, use the [prepare handoff](references/prepare.md) and the approval for those exact bytes. If the prepare receipt requests a policy decision, present the terms to the operator.
 
-Use `remit skills get _shared references/verification.md` for the verification ladder (@skills/_shared/references/verification.md). Work through the task dependencies. Read the applicable design units with `remit design -f <featureId> -t <taskId> --json` and include them in the packet. Give each worker its packet, base commit, checkout and allowed files. An in-session builder can consume the same packet. Build the bound decisions as written. For delegated choices, include the decision ID in the rationale entry's `decision` field. Use the [worker prompt](references/implementer-prompt.md) for an isolated worker. If the packet binds a decision check, follow [approved checks](@skills/test-campaign/references/approved-checks.md). Use [testing patterns](references/testing-patterns.md) to identify the approved test probe and its command. Return the committed head, declared results and evidence references to the coordinator.
+Use `remit skills get _shared references/verification.md` for the verification ladder (@skills/_shared/references/verification.md). Work through the task dependencies. Read the design units for each task before dispatch. Give each worker its packet, base commit, checkout and allowed files. An in-session builder can consume the same packet. Build the bound decisions as written. For delegated choices, include the decision ID in the rationale entry's `decision` field. Use the [worker prompt](references/implementer-prompt.md) for an isolated worker. If the packet binds a decision check, follow [approved checks](@skills/test-campaign/references/approved-checks.md). Use [testing patterns](references/testing-patterns.md) to identify the approved test probe and its command. Return the committed head, declared results and evidence references to the coordinator.
 
 Land completed heads on the integration ref in dependency order. If the capsule has a critic stage, review the landed tip with the [critic instructions](references/critic.md) and attach the claim for that exact tip. Collect document claims for any required document stages. Submit the [settlement batch](references/settlement.md) and report the receipt, including unresolved tasks and the recorded decision results. Follow [recovery](references/troubleshooting.md) for a refusal.
 
+### Task extraction
+
+The capsule pins the terms **and** the context of each task. Copy `graph.tasks[].taskContext` and the referenced result contract into each packet. Do not parse the current plan text again, and do not shorten the acceptance obligations. Use `taskContext.source` as provenance only.
+
+Build the design part of each packet from the design units of the task. Read them one time for each task, before its dispatch:
+
+```bash
+remit design -f <featureId> -t <taskId> --json
+```
+
+The answer holds the task, the text of each requirement that the task implements and each decision that reaches the task. It holds no other task. Each unit has its reference and its digest. Put the unit texts and the decisions into the packet verbatim, with their references. The packet is the whole context of the worker, so the worker makes no call and reads no design file.
+
+- **`omitted` names a unit.** The budget left it out. Read again with a larger `--budget`, up to 14000 tokens.
+- **The answer holds `fileRead`.** The file read is cheaper than the units. Read the record at `fileRead.path`, check its SHA-256 digest against `fileRead.digest`, and copy the requirement sections of the task into the packet.
+- **`empty` is true.** The store holds no units for this capsule, for example a capsule from before the unit store. Use the task context alone.
+
+The task context carries the decisions of the design plan. `taskContext.boundKnowledge.decisions` holds the knowledge files of `adrRefs`, then each `approved` and `answered` decision that reaches the task, with its digest. `taskContext.boundKnowledge.delegatedChoices` holds each `delegated` point, after the delegated decisions of the authority. Do not copy decisions from the design file. The one exception is a decision that `decisions.unbound` of the receipt names for a task: the capsule holds no room for it, so copy its entry from the `decisions` list of the approved plan into the packet of that task. The worker states each delegated point that it chose as a rationale under `implementation-approach`, with a statement that starts with the point id, for example `D-3: a hash set holds the seen ids`.
+
+File paths in a packet are **relative to the worktree** (for example `src/foo.ts`). Never give an absolute path into the parent repository, and never give a `..` path that escapes the worktree root. Either one writes into the main worktree.
+
+
+## Corrections
+
 A correction before settlement goes in the deviations of the batch. A change to a settled decision starts a new workflow whose plan names the earlier unit in its supersedes list. A later reader can recover the result with `remit design --history <featureId>#<decisionId> --json`.
+
+## VCS Provider
+
+Remit reads no PR, CI or review state, and it does no VCS write. Read the PR with your own tools (`gh` on GitHub). When the user requests a PR, the coordinator creates the PR through its harness, outside governance. When the user requests it, the coordinator enables auto-merge on the PR through its harness, outside governance. See [provider handoff](references/provider.md) for retry and provider checks.
+
+For an existing workflow, follow the [stage and track instructions](references/tracks.md).

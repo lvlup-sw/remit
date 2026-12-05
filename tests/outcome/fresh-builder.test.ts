@@ -1,6 +1,6 @@
 /** Exercises the approved plan handoff through fresh CLI processes and the durable decision history. */
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawnAsync } from '../../tools/test-helpers/spawn.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -40,7 +40,7 @@ it('FreshBuilder_ReopensApprovedDecisionsAndRecordsTheDelegatedChoice', async ()
     fs.mkdirSync(path.dirname(testPath), { recursive: true });
     fs.writeFileSync(testPath, "require('node:assert/strict').equal(require('../src/answer.cjs'), 42);\n");
     const argv = ['node', 'checks.cjs', 'probe', check.path];
-    const baseRun = spawnSync('node', argv.slice(1), { cwd: baseTree, encoding: 'utf8' });
+    const baseRun = await spawnAsync('node', argv.slice(1), { cwd: baseTree });
     expect(baseRun.status).toBe(1);
     expect(baseRun.stderr).toContain('MODULE_NOT_FOUND');
     const baseRuns = [{ decisionId: check.decisionId, baseCommit, testBlob: await runGit(baseTree, ['hash-object', check.path]),

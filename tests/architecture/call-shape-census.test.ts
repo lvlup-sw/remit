@@ -17,7 +17,7 @@ import { BUILT_IN_WORKFLOW_TYPES } from '../../src/workflow/stages/template.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
-const AUTHORING_FILES = ['content/design/skills/ideate/SKILL.md', 'content/design/skills/plan/SKILL.md'];
+const AUTHORING_FILES = ['content/design/skills/decompose/SKILL.md'];
 
 const live = measureLiveCallShape(REPO_ROOT);
 
@@ -81,8 +81,8 @@ describe('static call-shape census', () => {
     const feature = live.census.workflows.find((entry) => entry.id === 'feature');
     const reads = feature?.normal.calls.filter((call) => call.role === 'read');
     expect(reads?.map((call) => `${call.call}/${call.per}/${call.source}`)).toEqual([
-      'remit.design/once/content/design/skills/plan/SKILL.md',
-      'remit.design/perTask/content/delivery/skills/delegate/SKILL.md',
+      'remit.design/once/content/design/skills/decompose/SKILL.md',
+      'remit.design/perTask/content/delivery/skills/execute-capsule/SKILL.md',
     ]);
     expect(feature?.normal.counts.read.formula).toBe('1 + 1*tasks');
     expect(feature?.normal.counts.workflow.atUnit).toBe(2);
@@ -91,15 +91,14 @@ describe('static call-shape census', () => {
   it('CallShapeCensus_AuthorsHaveNoWorkflowSitesAndOtherSourcesHaveCalls', () => {
     const sources = Object.entries(live.census.sites);
     expect(sources.map(([file]) => file).sort()).toEqual([
-      'content/delivery/skills/delegate/SKILL.md',
-      'content/delivery/skills/oneshot/SKILL.md',
-      'content/design/skills/discover/SKILL.md',
-      'content/design/skills/ideate/SKILL.md',
-      'content/design/skills/plan/SKILL.md',
-      'content/remediation/skills/debug/SKILL.md',
-      'content/remediation/skills/refactor/SKILL.md',
-      'content/review/skills/review/SKILL.md',
-      'content/synthesis/skills/synthesize/SKILL.md',
+      'content/delivery/skills/execute-capsule/SKILL.md',
+      'content/delivery/skills/execute-capsule/references/prepare.md',
+      'content/delivery/skills/execute-capsule/references/resume.md',
+      'content/delivery/skills/execute-capsule/references/settlement.md',
+      'content/delivery/skills/execute-capsule/references/tracks.md',
+      'content/design/skills/decompose/SKILL.md',
+      'content/review/skills/test-campaign/SKILL.md',
+      'content/review/skills/test-campaign/references/approved-checks.md',
     ]);
     for (const [file, sites] of sources) {
       if (AUTHORING_FILES.includes(file)) {

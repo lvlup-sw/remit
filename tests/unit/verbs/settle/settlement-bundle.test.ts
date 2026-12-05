@@ -212,7 +212,9 @@ describe('the claim codec', () => {
    * goes to bundle bytes and comes back as the same claim, key for key.
    */
   it('ClaimCodec_AMaximalClaim_SurvivesTheRequestTheBundleBytesAndTheReadBack', () => {
-    const claims = [claimOf(completedEntry()), claimOf(blockedEntry())];
+    const baseRuns = [{ decisionId: 'D-1', baseCommit: 'a'.repeat(40), testBlob: 'b'.repeat(40),
+      argv: ['node', 'test.js'], exitCode: 1, output: 'Assertion failed' }];
+    const claims = [claimOf({ ...completedEntry(), baseRuns }), claimOf(blockedEntry())];
     const keysSet = new Set(claims.flatMap((claim) => Object.keys(claim)));
     expect([...keysSet].sort()).toEqual(Object.keys(ClaimTraceSchema.shape).sort());
 
@@ -221,6 +223,7 @@ describe('the claim codec', () => {
     expect(readBack).toStrictEqual(claims);
     expect(readBack).toStrictEqual([
       {
+        baseRuns,
         taskId: 'task-verify',
         fields: { passed: true, worktreePath: '/work/task-verify', notes: { tries: 2, tags: ['a', 'b'] } },
         evidence: [

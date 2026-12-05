@@ -19,7 +19,7 @@ function readSkillFile(relativePath: string): string {
 describe('Skill coverage — track rules in skill text', () => {
   /** The debug skill selects hotfix only for critical or high urgency with a known root cause. */
   it('SkillCoverage_DebugSkill_StatesTheTrackRule', () => {
-    const content = readSkillFile('debug/SKILL.md');
+    const content = readSkillFile('execute-capsule/references/tracks.md');
     expect(content).toContain('| `critical` or `high` | yes | hotfix |');
     expect(content).toContain('| `medium` or `low` | either | thorough |');
     expect(content).not.toMatch(/action:\s*"runbook"/);
@@ -27,14 +27,14 @@ describe('Skill coverage — track rules in skill text', () => {
 
   /** The hotfix investigation has a time box of 15 minutes that the coordinator measures itself. */
   it('SkillCoverage_DebugSkill_StatesTheInvestigationTimeBox', () => {
-    const content = readSkillFile('debug/SKILL.md');
+    const content = readSkillFile('execute-capsule/references/tracks.md');
     expect(content).toMatch(/Note the start time of the investigation/);
     expect(content).toMatch(/At 15 minutes, stop/);
   });
 
   /** The refactor skill selects polish for 5 files or fewer in one top-level module. */
   it('SkillCoverage_RefactorSkill_StatesTheScopeRule', () => {
-    const content = readSkillFile('refactor/SKILL.md');
+    const content = readSkillFile('execute-capsule/references/tracks.md');
     expect(content).toContain('| Files affected | 5 or fewer | More than 5 |');
     expect(content).toContain('| Top-level modules affected | 1 | More than 1 |');
     expect(content).not.toMatch(/action:\s*"runbook"/);

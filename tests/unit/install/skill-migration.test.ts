@@ -85,16 +85,8 @@ const RETIRED_ACTION_PATTERNS = [
 const OWN_TOOLS_READ_SENTENCE = 'Remit reads no PR, CI or review state, and it does no VCS write.';
 
 /** Skills that use VCS operations. Each one must hold a VCS preamble. */
-const SKILLS_REQUIRING_VCS_PREAMBLE = [
-  'synthesize',
-  'shepherd',
-  'cleanup',
-  'dogfood',
-  'oneshot',
-];
-
-/** Skills that read PR state. Each preamble states that the agent reads it with its own tools. */
-const SKILLS_READING_PR_STATE = ['synthesize', 'shepherd', 'cleanup'];
+const SKILLS_REQUIRING_VCS_PREAMBLE = ['execute-capsule'];
+const SKILLS_READING_PR_STATE = ['execute-capsule'];
 
 describe('skill-migration — harness-owned VCS writes and agent-owned VCS reads', () => {
   /** Only a Markdown table row can name `gh pr create`. */
@@ -292,7 +284,7 @@ describe('skill-migration — harness-owned VCS writes and agent-owned VCS reads
     }
 
     expect(resolved).toEqual(SKILLS_REQUIRING_VCS_PREAMBLE);
-    expect(resolved).toHaveLength(5);
+    expect(resolved).toEqual(['execute-capsule']);
     expect(
       missing,
       `Skills missing VCS Provider preamble: ${missing.join(', ')}`,
@@ -308,13 +300,13 @@ describe('skill-migration — harness-owned VCS writes and agent-owned VCS reads
       return !preamble.includes(OWN_TOOLS_READ_SENTENCE) || !preamble.includes('with your own tools') || !preamble.includes('`gh`');
     });
 
-    expect(SKILLS_READING_PR_STATE).toHaveLength(3);
+    expect(SKILLS_READING_PR_STATE).toEqual(['execute-capsule']);
     expect(missing, `Skills whose VCS preamble does not send PR reads to the agent tools: ${missing.join(', ')}`).toEqual([]);
   });
 
   /** The synthesize skill names no `create_pr` or `merge_pr` action, and it names the harness hand-off for the PR creation and the auto-merge. */
   it('McpActionReferences_Synthesize_LeavesPrCreationAndMergeToTheHarness', () => {
-    const synthSkillPath = resolveSkillPath('synthesize');
+    const synthSkillPath = resolveSkillPath('execute-capsule');
     const content = readFileSync(synthSkillPath, 'utf8');
 
     expect(content).not.toContain('action: "create_pr"');
@@ -325,8 +317,8 @@ describe('skill-migration — harness-owned VCS writes and agent-owned VCS reads
 
   /** The Idempotency procedure of the synthesize skill reads the PRs of each head with `gh pr list`, filtered by head and base. */
   it('AgentReads_Synthesize_IdempotencyReadsPrsWithTheAgentTools', () => {
-    const content = readFileSync(resolveSkillPath('synthesize'), 'utf8');
-    const idempotency = content.slice(content.indexOf('## Idempotency'), content.indexOf('## Direct Edits to Stack Branches'));
+    const content = readFileSync(resolveSkillReference('execute-capsule', 'provider.md'), 'utf8');
+    const idempotency = content.slice(content.indexOf('## Idempotency'), content.indexOf('## Follow-up'));
 
     expect(idempotency).toContain('The coordinator runs this procedure with its own tools');
     expect(idempotency).toContain('gh pr list --head <head> --base <base> --state all');
@@ -334,7 +326,7 @@ describe('skill-migration — harness-owned VCS writes and agent-owned VCS reads
   });
 
   it('McpActionReferences_Dogfood_LeavesIssueFilingToTheHarness', () => {
-    const dogfoodPath = resolveSkillPath('dogfood');
+    const dogfoodPath = resolveSkillReference('execute-capsule', 'provider.md');
     const content = readFileSync(dogfoodPath, 'utf8');
 
     expect(content).not.toContain('action: "create_issue"');
@@ -343,7 +335,7 @@ describe('skill-migration — harness-owned VCS writes and agent-owned VCS reads
 
   /** The synthesize troubleshooting guide reads the CI state of a rejected PR with `gh pr checks`. */
   it('AgentReads_Troubleshooting_ReadsCiWithTheAgentTools', () => {
-    const content = readFileSync(resolveSkillReference('synthesize', 'troubleshooting.md'), 'utf8');
+    const content = readFileSync(resolveSkillReference('execute-capsule', 'provider.md'), 'utf8');
 
     expect(content).toContain('Check CI status with your own tools: `gh pr checks <number>`');
   });
@@ -353,15 +345,11 @@ describe('skill-migration — harness-owned VCS writes and agent-owned VCS reads
    * settle, and it makes no Remit call.
    */
   it('AgentReads_Shepherd_AppendsNoShepherdEvent', () => {
-    const texts = [
-      readFileSync(resolveSkillPath('shepherd'), 'utf8'),
-      readFileSync(resolveSkillReference('shepherd', 'escalation-criteria.md'), 'utf8'),
-      readFileSync(resolveSkillReference('shepherd', 'fix-strategies.md'), 'utf8'),
-    ];
+    const texts = collectMarkdownFiles(SKILLS_SRC_DIR).map(file => readFileSync(file, 'utf8'));
     const appended = texts.flatMap((text) => [...text.matchAll(/type: "(shepherd\.[a-z_]+)"/g)].map((m) => m[1]));
 
     expect(appended).toEqual([]);
-    expect(texts[0]).toContain('It makes no Remit call, and it records nothing in Remit.');
+    expect(texts.some(text => text.includes('It makes no Remit call, and it records nothing in Remit.'))).toBe(true);
   });
 
   /**

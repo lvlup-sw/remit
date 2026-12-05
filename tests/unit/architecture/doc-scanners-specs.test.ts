@@ -33,8 +33,7 @@ describe('doc scanners include docs/specs/ (DR-9, task 019)', () => {
    */
   it('LiveSurfaces_NoStalePlanPathRefs', () => {
     const liveSurfaces: ReadonlyArray<{ command: string; skill: string }> = [
-      { command: 'rendered/commands/ideate.md', skill: 'content/design/skills/ideate/SKILL.md' },
-      { command: 'rendered/commands/plan.md', skill: 'content/design/skills/plan/SKILL.md' },
+      { command: 'rendered/commands/execute-capsule.md', skill: 'content/delivery/skills/execute-capsule/references/prepare.md' },
     ];
     for (const { command, skill } of liveSurfaces) {
       const cmdBody = readFileSync(join(REPO_ROOT, command), 'utf8');

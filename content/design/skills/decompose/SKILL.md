@@ -18,7 +18,7 @@ Keep the source intact. Extract required outcomes and constraints, and preserve 
 
 When `.remit.yml` registers `.remit/invariants.md` under `invariants.catalogs`, cite the applicable constraints from that catalog before asking about open design points. For CLI design in Remit itself, check INV-5a and INV-5c when the registered catalog includes them.
 
-Write the checkout-local typed record using [the minimal example](references/typed-record.md). If generated cases could add value, describe the property or model in the task instructions. For a rule over inputs, show the proposed input and expected output on each side of the threshold and at the domain limits. Include the corrected table in the approved decision check.
+Write the checkout-local typed record using [the minimal example](references/typed-record.md) or the [full plan template](references/spec-template.md) with its [task examples](references/task-template.md). If generated cases could add value, describe the property or model in the task instructions. For a rule over inputs, show the proposed input and expected output on each side of the threshold and at the domain limits. Include the corrected table in the approved decision check.
 
 ## Ask about the open points
 
@@ -30,4 +30,4 @@ Write each point into the `decisions` list of the plan block before you take the
 
 ## Approve and hand off
 
-Show the source-to-check mapping with the questions. After any reply other than "approve" alone, get approval for the exact file. When authorized to start the workflow, pass the approved design reference, exact digest, checkout, workflow type and integration base to `@skills/execute-capsule/SKILL.md`.
+Show the source-to-check mapping with the questions. After any reply other than "approve" alone, get approval for the exact file. When authorized to start the workflow, pass the approved design reference, exact digest, checkout, workflow type and integration base to the execute-capsule skill.
