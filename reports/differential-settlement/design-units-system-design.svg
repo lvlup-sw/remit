@@ -1,6 +1,6 @@
 <svg viewBox="0 0 1256 552" width="1256" height="552" role="img" aria-labelledby="du-title du-desc" xmlns="http://www.w3.org/2000/svg">
   <title id="du-title">Design units in Remit: system design, as built</title>
-  <desc id="du-desc">The author gives the design sources to the plan skill in the harness. The skill asks at most 12 open points in one message, and the author answers. The skill records each answer as a typed decision in the plan. Remit prepare binds each decision to its tasks, compiles the capsule and writes each unit of the design. The harness builds from the capsule with no Remit call. Remit settle judges the evidence and writes the state of each unit. The lifecycle table of Strategos Contracts picks each state. A later builder reads the design record and asks nothing. After settle, a correction is a new workflow whose decision supersedes a unit.</desc>
+  <desc id="du-desc">The author gives the design sources to the agent in the harness. The agent asks about at most 12 open points in one message, and the author answers. The agent records each answer as a typed decision in the plan. Remit prepare binds each decision to its tasks, compiles the capsule and writes each unit of the design. The harness builds from the capsule with no Remit call. Remit settle judges the evidence and writes the state of each unit. The lifecycle table of Strategos Contracts picks each state. A later builder reads the design record and asks nothing. After settle, a correction is a new workflow whose decision supersedes a unit.</desc>
   <style>
     .paper { fill: #fbf3e7; }
     .zone { fill: none; stroke-width: 1; }
@@ -89,7 +89,7 @@
   <rect class="mask" x="240" y="96" width="152" height="64" rx="6"/>
   <rect class="n-ext" x="240" y="96" width="152" height="64" rx="6"/>
   <text class="nm" x="316" y="124">Ask</text>
-  <text class="sb" x="316" y="142">plan skill, once</text>
+  <text class="sb" x="316" y="142">one message</text>
 
   <rect class="mask" x="448" y="96" width="152" height="64" rx="6"/>
   <rect class="n-ext" x="448" y="96" width="152" height="64" rx="6"/>

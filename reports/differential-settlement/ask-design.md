@@ -148,6 +148,11 @@ and that change what it builds. Each question stands alone, names the part, stat
 the default. The person replies one time in plain words. The word "approve" alone takes each default and
 approves the design. The oneshot skill has the step in a shorter form.
 
+**Changed on 2026-12-05.** The decompose skill also has the step, in the shorter form. The README names
+that skill as the way to prepare a design, and the first build put the step only in the plan skill and the
+oneshot skill. The maintainer approved the change. The decompose skill also reads the current units before
+it asks, records the `decisions` list, reports each delegated choice and states the correction rule.
+
 **Acceptance criteria:**
 - Given a design with open points
   When the plan skill reaches the approval
@@ -398,7 +403,7 @@ The capsule pins the base commit and the integration tip. Settle runs each check
 
 | Part | Where | Change |
 |---|---|---|
-| Ask text and form | `content/design/skills/plan/SKILL.md`, its spec template, the oneshot skill | New step |
+| Ask text and form | `content/design/skills/plan/SKILL.md`, its spec template, the oneshot skill, the decompose skill and its typed record | New step |
 | Unit schemas | Strategos, `src/Strategos.Contracts/` | Four TypeSpec models, then a release of the package |
 | Plan schema | `src/workflow/design-record/schema.ts`, `validate.ts`, `plan-checks.ts` | `decisions`, `supersedes` and the `check` of a decision, with their validation |
 | Check runner | The settle handler, with the test commands that settle runs today | Each check on the base commit and on the final tree |
