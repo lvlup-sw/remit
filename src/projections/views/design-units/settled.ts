@@ -325,7 +325,7 @@ function foldRelatedRows(step: FoldStep, version: VersionUnits, related: readonl
  *
  * A task gets a result when the batch holds its claim or its verification. A requirement gets a result when the table admits `settled` for its facts.
  * A decision gets a result when the batch accepts a task that it reaches, or when an accepted claim names it.
- * The level is `chosen` for a delegated decision with a choice, and `settled-under` for each other decision.
+ * A matched base failure and final pass produce `verified`. A delegated choice produces `chosen`. Other accepted decisions are `settled-under`.
  *
  * The lifecycle table picks each state from the state of the unit before the row and its facts at the row.
  * The facts of the tasks come from the batch. The facts of a requirement and a decision come from the states of their tasks in this stream after the row.
