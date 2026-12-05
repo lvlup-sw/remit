@@ -73,6 +73,7 @@
     "docs:preview": "astro preview --root docs",
     "render:guard": "node dist/install/render-guard.js && npm run runtimes:guard && (npm run lint:inv6 || true) && bun run tools/release/build-plugin-stubs.ts --check",
     "build:binding": "node dist/install/build-binding.js",
+    "conventions:comments": "node tools/conventions/typescript/check-comments.mjs --enrollment tools/conventions/enrollment.json --project remit-cli",
     "conventions:check": "node tools/conventions/typescript/run.mjs check --project remit-cli",
     "conventions:fix": "node tools/conventions/typescript/run.mjs fix --project remit-cli"
   },
