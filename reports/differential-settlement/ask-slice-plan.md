@@ -248,9 +248,10 @@ same day for one. Slice H moved below slice F, with no change of the final tree.
   the base commit as evidence.
 - The code that agents wrote through the shell before the worktree rule was in the scripts is kept, on the
   same authorization. It passed each review and the full verification.
-- The release of the contract waits for the cutover of the Strategos repository. The publisher runs only in
-  `lvlup-sw/bifrost`, with the variable `BIFROST_UNIFIED_PUBLISH_ENABLED` set to true. On 2026-12-05 the
-  variable was false and the repository was still `lvlup-sw/strategos`.
+- The release of the contract is done. On 2026-12-05 the Strategos repository became `lvlup-sw/bifrost`.
+  Contracts 0.19.0 is on NuGet only, because its npm half did not publish. Contracts 0.19.1 has the same wire
+  format and is on npm. The branch pins 0.19.1 in commit 7fc69109b, and that commit passed the full
+  verification with the published package.
 - The place of the design of record. It is `reports/differential-settlement/ask-design.md` on the branch of
   pull request #2340 today. The move to the docs repository is the maintainer's step.
 - The merge of each pull request. The maintainer allowed the pushes and the pull requests of this stack.

@@ -16,7 +16,7 @@ This pull request builds the approved design "Design units in Remit". Remit asks
 **Sources**
 
 - The design, the slice plan and each report of the experiments: lvlup-sw/docs#30, which is merged (`exarchos/reports/differential-settlement/ask-design.md` is the design of record).
-- The contract of the unit and its lifecycle table: Contracts 0.19.0, merged in lvlup-sw/strategos#324. It was first proposed in lvlup-sw/strategos#321.
+- The contract of the unit and its lifecycle table: Contracts 0.19.1, merged in lvlup-sw/bifrost#324. The repository had the name `lvlup-sw/strategos` at that time. It was first proposed in lvlup-sw/bifrost#321.
 - The proposal of the algorithm: the Charter document "Differential settlement" (`art_9GVD7M923W9MN6FXSTYD28VRW0`, revision 17, 2026-12-03).
 - The open spike on a noisy working context: #2389.
 
@@ -104,20 +104,12 @@ The diff is 102 files, +10807 and -189. `src/` has 40 files with +4141, and `tes
 - A differential run drove the folds before and after the guard change with 12000 random sequences. The stored rows had 0 differences, apart from the one case that the design names.
 - The read benchmark measured a median answer of 2.6% of the design record.
 - One independent review approved each slice. Three independent reviews read the guard change, and the last one approved.
-- The contract is not published yet, and the pin in `package.json` is 0.18.0. The checks ran with a local build of the contract.
-- After the contract merged, the head passed the same checks again with a package built from the merge commit 35f0f27d of Strategos: 8922 tests passed, 0 failed.
+- The first checks ran with a local build of the contract, and then with a package built from the merge commit 35f0f27d of the contract repository.
+- The contract is now on npm as 0.19.1, and `package.json` and the lockfile pin it. The published package has the same 1088 files as that build, apart from the version line.
+- The head 7fc69109b passed the same checks with the published package: 8922 tests passed, 0 failed, 44 skipped.
 - No Buildkite run was made.
 - Limits of the evidence: the author in each benchmark run is a script, and no person validated a handoff, an answer or a grade.
 
 ## Post-Merge Operations
 
-Before the merge:
-
-1. Publish Strategos Contracts 0.19.0 from the main branch of Strategos. The publisher runs only after the repository cutover, with `BIFROST_UNIFIED_PUBLISH_ENABLED` set to true.
-2. Change the pin of `@lvlup-sw/strategos-contracts` in `package.json` and the lockfile.
-3. Mark this pull request ready.
-4. Post `/bk`.
-
-After the merge:
-
-1. Install the new binary, so that the skills call the action `design`.
+Install the new binary, so that the skills call the action `design`.
