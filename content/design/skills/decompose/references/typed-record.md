@@ -39,7 +39,7 @@ Download a PDF with the selected invoice number, line items, and total. PDF libr
 
 Use checkout-relative paths scoped to the task. Set `blockedBy` only when a task needs another task's output. Mark work parallel only when its file scopes are disjoint. High-risk tasks require test files. A new test path must fit the repository's test configuration.
 
-Each entry of `decisions` holds an `id` (`D-1`, `D-2`), the `question` as the user saw it, the `default`, the `status`, the `appliesTo` requirements or tasks, and `round` 1. An `answered` entry also holds the `answer`. With no open point, write `"decisions": []`. The approval digest covers the list. The format is `@skills/plan/references/spec-template.md`.
+Each entry of `decisions` holds an `id` (`D-1`, `D-2`), the `question` as the user saw it, the `default`, the `status`, the `appliesTo` requirements or tasks, and `round` 1. An `answered` entry also holds the `answer`. No other key is allowed, except the optional `supersedes` and `check`. An `id` is unique among the decisions, the requirements and the tasks. Each `appliesTo` value names a requirement or a task of the plan. Each text holds at most 4,096 UTF-8 bytes. With no open point, write `"decisions": []`. The approval digest covers the list.
 
 Supply a `workflow` block only when the selected workflow needs extra facts. A oneshot can set `synthesisPolicy` to `always` for a PR or `never` for a direct commit. A debug plan names the `symptom` and its `track` (`hotfix` or `thorough`). For `thorough`, cite the existing `rcaPath` and `fixDesignPath`. A refactor plan names its `track` (`polish` or `overhaul`). For `polish`, include a brief `scopeAssessment`.
 
@@ -57,4 +57,4 @@ Review any generated patch and run the tests with the repository's normal comman
 
 After settle, report each delegated point with what was chosen, for example `D-1: Which PDF library? Chose: the existing PDF library.` A point with no recorded choice gets its default.
 
-A unit is never edited. Before settle, a correction is a deviation in the loop that exists: change the work, put the deviation on the batch, and settle again. After settle, a correction is a new workflow with a new feature ID. Its plan holds a decision with a `supersedes` that names the earlier unit as `<earlier featureId>#<decision id>`.
+A unit is never edited. Before settle, a correction is a deviation in the loop that exists: change the work, put the deviation on the batch, and settle again. After settle, a correction is a new workflow with a new feature ID. Its plan holds a decision entry whose `supersedes` field names the earlier unit as `<earlier featureId>#<decision id>`.
