@@ -51,4 +51,3 @@ For refactor, supply `"workflowType": "refactor"`. The workflow block of the pla
 `repoRoot` is required, and it is an absolute path. Pass the worktree where the integration branch is checked out. `prepare` reads the repository, the config and the invariant catalogs from that checkout. It pins the repository and the checkout in the capsule (`settlementContract.scope`), and the commit of `baseRef` for each task (`baseCommit`).
 
 `prepare` records each new task in the same commit as its prepared record. Keep the receipt: `capsuleVersion` names the terms of every later settlement.
-

@@ -202,4 +202,3 @@ remit design --history <earlier featureId>#<decision id> --json
 ```
 
 ---
-
