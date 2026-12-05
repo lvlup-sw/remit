@@ -236,7 +236,7 @@ describe('handleReviewVerdict', () => {
       const result = await handleReviewVerdict(args, STATE_DIR, mockStore as unknown as EventStore);
 
       const data = result.data as { report: string };
-      expect(data.report).toMatch(/delegate.*fixes/i);
+      expect(data.report).toMatch(/Repair the findings in the task worktree/i);
     });
 
     it('handleReviewVerdict_Report_ContainsFindingSummary', async () => {
@@ -526,7 +526,7 @@ describe('handleReviewVerdict', () => {
       const data = result.data as { verdict: string; escalate?: boolean; report: string };
       expect(data.verdict).toBe('NEEDS_FIXES');
       expect(data.escalate).toBeFalsy();
-      expect(data.report).toMatch(/delegate.*fixes/i);
+      expect(data.report).toMatch(/Repair the findings in the task worktree/i);
       expect(data.report).toContain('fix cycle 3/5');
 
       const gateNames = mockStore.append.mock.calls.map(

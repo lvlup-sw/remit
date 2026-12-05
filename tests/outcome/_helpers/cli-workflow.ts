@@ -300,6 +300,8 @@ export async function implementAndSettleFeature(
   capsule: Record<string, unknown>,
   source = 'module.exports = 42;\n',
   settleExtra: Readonly<Record<string, unknown>> = {},
+  testSource = "require('node:assert/strict').equal(require('../src/answer.cjs'), 42);\n",
+  testFile = 'tests/answer.test.cjs',
 ): Promise<{ readonly settlePath: string; readonly tip: string; readonly result: CliRunResult }> {
   const worktreePath = path.join(ws.root, 'wt-alpha');
   await runGit(ws.repo, ['worktree', 'add', '-q', '-b', 'task/alpha', worktreePath, 'integration']);
@@ -307,8 +309,8 @@ export async function implementAndSettleFeature(
   fs.mkdirSync(path.join(worktreePath, 'tests'), { recursive: true });
   fs.writeFileSync(path.join(worktreePath, 'src', 'answer.cjs'), source, 'utf8');
   fs.writeFileSync(
-    path.join(worktreePath, 'tests', 'answer.test.cjs'),
-    "require('node:assert/strict').equal(require('../src/answer.cjs'), 42);\n",
+    path.join(worktreePath, testFile),
+    testSource,
     'utf8',
   );
   await runGit(worktreePath, ['add', '.']);

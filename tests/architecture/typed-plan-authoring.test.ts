@@ -4,33 +4,26 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { collectCanonicalSkillSet } from '../../src/install/install-skills.js';
+import { toCamel } from '../../src/adapters/cli/schema-to-flags.js';
+import { DesignArgumentsSchema } from '../../src/projections/views/design-units/read-schema.js';
 import { prepareActions } from '../../src/registry/actions/orchestrate/prepare.js';
+import { lifecycleViewActions } from '../../src/registry/actions/view/lifecycle.js';
 import { evaluatePlanCoverage, evaluatePlanExploration } from '../../src/workflow/design-record/plan-checks.js';
 import { PrepareIntentSchema } from '../../src/verbs/prepare/intent.js';
 import { readDesignRecord } from '../../src/workflow/design-record/read.js';
+import { DesignPlanSchema } from '../../src/workflow/design-record/schema.js';
 import { validateDesignRecord } from '../../src/workflow/design-record/validate.js';
+import { roleOf } from '../../tools/audit/core/call-shape/census.js';
 import { extractSites } from '../../tools/audit/core/call-shape/extract.js';
 import { readLiveCallShapeInputs } from '../../tools/audit/core/call-shape/measure.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const CONTENT = path.join(ROOT, 'content');
 const RENDERED = path.join(ROOT, 'rendered');
-const AUTHORING = ['ideate', 'plan'];
-const AUTHORING_FILES = [
-  'ideate/SKILL.md',
-  'ideate/references/constraint-anchoring.md',
-  'ideate/references/design-template.md',
-  'ideate/references/worked-example.md',
-  'plan/SKILL.md',
-  'plan/references/rationalization-refutation.md',
-  'plan/references/spec-template.md',
-  'plan/references/spec-tracing-guide.md',
-  'plan/references/task-template.md',
-  'plan/references/testing-strategy-guide.md',
-  'plan/references/worked-example.md',
-];
-const DELEGATE = path.join(CONTENT, 'delivery/skills/delegate');
-const DELEGATE_RECIPES = ['SKILL.md', 'references/worked-example.md'];
+const AUTHORING = ['decompose'];
+const AUTHORING_FILES = ['decompose/references/typed-record.md', 'decompose/references/spec-template.md', 'decompose/references/task-template.md'];
+const DELEGATE = path.join(CONTENT, 'delivery/skills/execute-capsule');
+const DELEGATE_RECIPES = ['references/prepare.md'];
 const registry = readLiveCallShapeInputs(ROOT).registry;
 const prepare = prepareActions.find((action) => action.name === 'prepare');
 const DESIGN_REF = 'docs/specs/2026-02-28-add-email-validation.md';
@@ -98,7 +91,8 @@ function inspect(roots: readonly string[], skills: ReadonlyMap<string, string>, 
     }
     const markdown = readSource(file);
     for (const site of extractSites(markdown, registry)) {
-      if (site.status !== 'harness') findings.push(`${file}:${site.line}: ${site.call}`);
+      if (site.status === 'harness' || (site.status === 'registered' && roleOf(site.call, registry) === 'read')) continue;
+      findings.push(`${file}:${site.line}: ${site.call}`);
     }
     for (const recipe of [PROSE_RECIPE, CLI_RECIPE, MCP_METADATA]) {
       const match = recipe.exec(markdown);
@@ -113,7 +107,7 @@ function inspect(roots: readonly string[], skills: ReadonlyMap<string, string>, 
 }
 
 function commandPaths(directory: string) {
-  return AUTHORING.map((name) => path.join(directory, `${name}.md`));
+  return AUTHORING.map((name) => path.join(directory, name, 'SKILL.md'));
 }
 
 function assertAuthoringGraph(roots: readonly string[], skills: ReadonlyMap<string, string>) {
@@ -129,21 +123,17 @@ function assertAuthoringGraph(roots: readonly string[], skills: ReadonlyMap<stri
   expect([...visited].sort()).toEqual([...roots, ...expected].sort());
 }
 
-it('Authoring_AllReferencedPlanPaths_HaveZeroRemitCalls', () => {
+/** An authoring path holds no call that changes state. It can read, as the plan skill reads the current design units. */
+it('Authoring_AllReferencedPlanPaths_HaveNoWorkflowCall', () => {
   const canonical = sourceSkills();
-  assertAuthoringGraph(commandPaths(path.join(CONTENT, 'design/commands')), canonical);
+  assertAuthoringGraph(commandPaths(path.join(CONTENT, 'design/skills')), canonical);
   const runtimeNames = readdirSync(path.join(CONTENT, 'harness/runtimes'))
     .filter((file) => file.endsWith('.yaml')).map((file) => path.basename(file, '.yaml'));
   expect(runtimeNames).toEqual(['claude', 'codex', 'copilot', 'cursor', 'generic', 'opencode']);
   for (const runtime of runtimeNames) {
     const installed = collectCanonicalSkillSet(path.join(RENDERED, 'skills'));
     const skills = new Map(installed.map(({ name, dir }) => [name, dir]));
-    const aliases = path.join(RENDERED, 'command-aliases', runtime);
-    const roots = commandPaths(path.join(RENDERED, 'commands'));
-    if (existsSync(aliases)) roots.push(...commandPaths(aliases));
-    assertAuthoringGraph(roots, skills);
-    const ideate = read(path.join(skills.get('ideate') ?? '', 'SKILL.md'));
-    expect(ideate).toMatch(/Load `@skills\/plan\/SKILL\.md` with the spec path and selected depth/);
+    assertAuthoringGraph([path.join(skills.get('decompose')!, 'SKILL.md')], skills);
     for (const file of AUTHORING_FILES.filter((file) => file.includes('/references/'))) {
       const [name, ...relative] = file.split('/');
       expect(read(path.join(skills.get(name ?? '') ?? '', ...relative))).toBe(
@@ -153,9 +143,23 @@ it('Authoring_AllReferencedPlanPaths_HaveZeroRemitCalls', () => {
   }
 });
 
+/** A workflow call in an authoring skill is a finding, and a read beside it is not. */
+it('Authoring_WorkflowCallInThePlanSkill_IsAFindingAndARead_IsNot', () => {
+  const roots = commandPaths(path.join(CONTENT, 'design/skills'));
+  const skills = sourceSkills();
+  const plan = path.join(CONTENT, 'design/skills/decompose/SKILL.md');
+  const clean = inspect(roots, skills);
+  expect(clean.visited.has(plan)).toBe(true);
+  expect(read(plan)).toMatch(/remit design --files /);
+  const seeded = inspect(roots, skills, (file) =>
+    file === plan ? `${read(file)}\n\`remit design -q "refund"\`\n\n\`remit prepare --input prepare-request.json\`\n` : read(file));
+  const lines = read(plan).split('\n').length;
+  expect(seeded.findings).toEqual([`${plan}:${lines + 3}: remit.prepare`]);
+});
+
 it('Authoring_RejectsUnsupportedTaskKeyRecipesInReferencedGuide', () => {
-  const roots = commandPaths(path.join(CONTENT, 'design/commands'));
-  const guide = path.join(CONTENT, 'design/skills/plan/references/testing-strategy-guide.md');
+  const roots = commandPaths(path.join(CONTENT, 'design/skills'));
+  const guide = path.join(CONTENT, 'design/skills/decompose/references/task-template.md');
   const skills = sourceSkills();
   const clean = inspect(roots, skills);
   expect(clean.visited.has(guide)).toBe(true);
@@ -183,7 +187,7 @@ function templateFences(source: string, marker: string, language: string) {
 }
 
 function authoredMarkdown(): string {
-  const references = path.join(CONTENT, 'design/skills/plan/references');
+  const references = path.join(CONTENT, 'design/skills/decompose/references');
   const [spec] = templateFences(read(path.join(references, 'spec-template.md')), '````', 'markdown');
   const tasks = templateFences(read(path.join(references, 'task-template.md')), '```', 'json');
   expect(tasks).toHaveLength(2);
@@ -234,6 +238,161 @@ it('Templates_AuthoredTypedExample_Parses', () => {
   const demonstration = '\n> ```remit-plan-v1\n> {}\n> ```\n';
   expect(typedSnapshot(deep + demonstration).tasks).toHaveLength(2);
   expect(typedSnapshot(deep + '\n ').digest).not.toBe(typedSnapshot(deep).digest);
+});
+
+/**
+ * The template writes the answers to the open points into the typed plan block only.
+ * Each status has an example, and no Markdown section repeats the list.
+ */
+it('Templates_AuthoredDecisions_AreTypedInThePlanBlockOnly', () => {
+  const markdown = authoredMarkdown();
+  const snapshot = typedSnapshot(markdown);
+  expect(validateDesignRecord(snapshot).passed).toBe(true);
+  expect(snapshot.decisions?.map(({ span: _span, ...decision }) => decision)).toEqual([
+    expect.objectContaining({ id: 'D-1', status: 'approved', appliesTo: ['DR-1'], round: 1 }),
+    expect.objectContaining({ id: 'D-2', status: 'answered', answer: 'Compare without case.', appliesTo: ['DR-2'], round: 1 }),
+    expect.objectContaining({ id: 'D-3', status: 'delegated', appliesTo: ['T-02'], round: 1 }),
+  ]);
+  expect(snapshot.decisions?.[0]).not.toHaveProperty('answer');
+  expect(markdown).not.toMatch(/^#+ Decisions\b/m);
+  expect(markdown).not.toMatch(/^\| ID \| Question \|/m);
+  const empty = markdown.replace(/"decisions": \[[\s\S]*?\n {2}\]/, '"decisions": []');
+  expect(empty).not.toBe(markdown);
+  const emptySnapshot = typedSnapshot(empty);
+  expect(validateDesignRecord(emptySnapshot).passed).toBe(true);
+  expect(emptySnapshot.decisions).toEqual([]);
+  const unanswered = markdown.replace('"answer": "Compare without case.", ', '');
+  expect(validateDesignRecord(typedSnapshot(unanswered)).findings).toEqual([
+    expect.objectContaining({ code: 'INVALID_DECISION_STRUCTURE', decisionIds: ['D-2'] }),
+  ]);
+});
+
+/**
+ * The plan, oneshot and delegate skills name one source for the decisions: the typed list, then the task context.
+ * No skill tells the agent to keep or copy a Markdown Decisions section.
+ */
+it('Skills_Decisions_HaveOneTypedSource', () => {
+  const plan = read(path.join(CONTENT, 'design/skills/decompose/SKILL.md'));
+  const oneshot = read(path.join(DELEGATE, 'references/tracks.md'));
+  const delegate = read(path.join(DELEGATE, 'SKILL.md'));
+  const prompt = read(path.join(DELEGATE, 'references/implementer-prompt.md'));
+  expect(plan).toMatch(/into the `decisions` list of the plan block/);
+  expect(plan).toContain('or `[]` when there are none');
+  expect(plan).toContain('before you take the digest');
+  expect(delegate).toMatch(/`taskContext\.boundKnowledge\.decisions` holds/);
+  expect(delegate).toMatch(/`taskContext\.boundKnowledge\.delegatedChoices` holds each `delegated` point/);
+  expect(delegate).toMatch(/`decisions\.unbound`/);
+  expect(prompt).toMatch(/boundKnowledge\.decisions\[\]\.text/);
+  for (const [name, body] of Object.entries({ plan, oneshot, delegate, prompt })) {
+    expect(body, name).not.toMatch(/Decisions (?:section|heading)/);
+    expect(body, name).not.toMatch(/\bcopy into each packet the rows\b/);
+  }
+  const [example] = templateFences(oneshot, '```', 'json').filter((block) => block.includes('"workflow"'));
+  if (example === undefined) throw new Error('The oneshot skill needs its typed plan example.');
+  const parsed = DesignPlanSchema.safeParse(JSON.parse(example));
+  expect(parsed.success).toBe(true);
+  expect(parsed.data?.decisions).toEqual([]);
+});
+
+/** The flags of each `remit design` command of a text, as the argument names of the design action. */
+function designFlagsOf(text: string): string[] {
+  const design = lifecycleViewActions.find((action) => action.name === 'design');
+  if (design === undefined) throw new Error('Missing registered design action.');
+  const aliases = new Map<string, string>(Object.entries(design.cli?.flags ?? {}).flatMap(([name, flag]): [string, string][] =>
+    flag.alias === undefined ? [] : [[`-${flag.alias}`, name]]));
+  return [...text.matchAll(/remit design ([^`\n]+)/g)].flatMap((match) =>
+    (match[1] ?? '').split(/\s+/).filter((token) => token.startsWith('-') && token !== '--json')
+      .map((token) => (token.startsWith('--') ? toCamel(token.slice(2)) : aliases.get(token) ?? token)));
+}
+
+/**
+ * Before it asks, the plan skill reads the current design units for the files of the change one time.
+ * It states each live decision as settled and asks no question about it, and it proposes a `supersedes` for each replaced unit.
+ */
+it('Plan_ReadsTheCurrentUnitsOnceBeforeItAsks', () => {
+  const plan = read(path.join(CONTENT, 'design/skills/decompose/SKILL.md'));
+  const readAt = plan.indexOf('remit design --files <file>,<file> --json');
+  const settled = plan.indexOf('A live decision is settled');
+  const questions = plan.indexOf('Ask about at most 12');
+  expect(readAt).toBeGreaterThan(-1);
+  expect(readAt).toBeLessThan(settled);
+  expect(settled).toBeLessThan(questions);
+  expect(plan).toContain('do not ask about its point again');
+  expect(plan).toContain('in the new decision’s `supersedes` list');
+  expect(designFlagsOf(plan)).toEqual(['files']);
+  for (const key of designFlagsOf(plan)) expect(Object.keys(DesignArgumentsSchema.shape)).toContain(key);
+});
+
+/**
+ * The plan skill proposes a check for a rule over inputs. It takes the limits of the domain and shows the table as the default.
+ * The template example of a check is a sound decision, and the approval digest covers each expected value of its table.
+ */
+it('Plan_RuleOverInputs_GetsAProposedCheckWithATable', () => {
+  const plan = read(path.join(CONTENT, 'design/skills/decompose/SKILL.md'));
+  const template = read(path.join(CONTENT, 'design/skills/decompose/references/spec-template.md'));
+  expect(plan).toContain('on each side of the threshold and at the domain limits');
+  expect(plan).toContain('Include the corrected table in the approved decision check');
+  expect(template).toContain('propertyRef');
+  const [example] = templateFences(template, '```', 'json').filter((block) => block.includes('"check"'));
+  if (example === undefined) throw new Error('The spec template needs an example of a check.');
+  const markdown = authoredMarkdown().replace('"decisions": [\n', `"decisions": [\n    ${example.replace(/\n\s*/g, ' ')},\n`);
+  const snapshot = typedSnapshot(markdown);
+  expect(validateDesignRecord(snapshot)).toEqual({ passed: true, findings: [] });
+  expect(snapshot.decisions?.[0]?.check).toMatchObject({ kind: 'testgen', cases: [{ input: '0' }, { input: '99' }, { input: '100' }, { input: '1000' }] });
+  const edited = markdown.replace('{ "input": "100", "expected": "99+" }', '{ "input": "100", "expected": "100" }');
+  expect(edited).not.toBe(markdown);
+  expect(typedSnapshot(edited).digest).not.toBe(snapshot.digest);
+});
+
+/** The delegate skill builds each worker packet from the design read of its task, and the worker makes no call. */
+it('Delegate_PacketComesFromTheDesignReadOfTheTask', () => {
+  const delegate = read(path.join(DELEGATE, 'SKILL.md'));
+  const prompt = read(path.join(DELEGATE, 'references/implementer-prompt.md'));
+  const extraction = delegate.split('### Task extraction\n')[1]?.split('\n## ')[0] ?? '';
+  expect(extraction).toContain('```bash\nremit design -f <featureId> -t <taskId> --json\n```');
+  expect(extraction).toMatch(/the worker makes no call and reads no design file/);
+  expect(delegate).toContain('the worker makes no call and reads no design file');
+  expect(designFlagsOf(extraction)).toEqual(['featureId', 'taskId']);
+  expect(prompt).toMatch(/## Design Units\n\[The design read of the task/);
+  expect(prompt).toMatch(/make no Remit call, and read no design file/);
+  expect(prompt).toMatch(/"decision": "D-3"/);
+});
+
+/**
+ * The pull request skill writes the Design Decisions section from the decisions export of the workflow, one bullet for each decision.
+ * The mirror for Claude Code holds the same text, and the read names only arguments that the design action takes.
+ */
+it('WritePr_DesignDecisionsComeFromTheExport', () => {
+  const skill = read(path.join(ROOT, '.agents/skills/write-pr/SKILL.md'));
+  expect(read(path.join(ROOT, '.claude/skills/write-pr/SKILL.md'))).toBe(skill);
+  const before = skill.split('## Before you write\n')[1]?.split('\n## ')[0] ?? '';
+  expect(before).toContain('```bash\nremit design -f <featureId> --export decisions --json\n```');
+  expect(designFlagsOf(before).sort()).toEqual(['export', 'featureId']);
+  expect(DesignArgumentsSchema.safeParse({ featureId: 'feat', export: 'decisions' }).success).toBe(true);
+  const section = skill.split('### Design Decisions (descriptive)\n')[1]?.split('\n### ')[0] ?? '';
+  expect(section).toMatch(/^When the export holds decisions, write this section from the export, not from memory\./m);
+  expect(section).toMatch(/one bullet for each decision of the export, in the order of the export/);
+  expect(section).toMatch(/Do not leave out a decision of the export, and do not add a decision that it does not hold\./);
+});
+
+/** The final report of the delegate and oneshot skills lists each delegated point with the choice, so the person can correct one in words. */
+it('FinalReport_ListsEachDelegatedPointWithTheChoice', () => {
+  const text = read(path.join(DELEGATE, 'references/settlement.md'));
+  expect(text).toMatch(/lists each delegated point of the plan, with what the workers chose/);
+  expect(text).toContain('## Delegated choices\n\n- D-');
+  expect(text).toMatch(/from the `rationale` entries of the settled claim/);
+  expect(text).toMatch(/The person can correct a choice in plain words/);
+});
+
+it('Correction_AfterSettle_IsANewWorkflowThatSupersedesTheEarlierUnit', () => {
+  const correction = read(path.join(DELEGATE, 'references/settlement.md')).split('### A correction from the person\n')[1]!;
+  expect(correction).toContain('| Before settle | A deviation');
+  expect(correction).toContain('| After settle | A new workflow with a new feature ID');
+  expect(correction).toContain('A unit is never edited. A new decision supersedes it');
+  expect(correction).toContain('Do not prepare the settled workflow again');
+  expect(correction).toContain('Do not write a design revision');
+  expect(designFlagsOf(correction)).toEqual(['history']);
+  expect(DesignArgumentsSchema.safeParse({ history: 'earlier#D-1' }).success).toBe(true);
 });
 
 const initialBytes = authoredMarkdown();

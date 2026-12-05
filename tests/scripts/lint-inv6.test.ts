@@ -363,20 +363,16 @@ describe('lint-inv6 — literal narrowing (T-22)', () => {
    * The declaration goes at the top level, because the lint accepts the key at any indentation.
    */
   it('LintINV6_DeclaringWorkflowTypeOnEveryResidualSkill_ClearsAllFindings', async () => {
-    const before = JSON.parse((await runLint('content/')).stdout) as LintOutput;
-    const flaggedFiles = [...new Set(before.findings.map((f) => f.file))];
-    expect(
-      flaggedFiles.length,
-      'sanity: the real tree must have residual findings for this test to be meaningful',
-    ).toBeGreaterThan(0);
-
     const skillsSrcRoot = path.join(REPO_ROOT, 'content');
     const tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-inv6-escape-hatch-'));
     try {
       fs.cpSync(skillsSrcRoot, tmpdir, { recursive: true });
-      for (const file of flaggedFiles) {
-        const rel = path.relative(skillsSrcRoot, file);
-        const tmpFile = path.join(tmpdir, rel);
+      makeSkillFixture(tmpdir, 'coupling-control', 'When you reach `feature/merge-pending`, check the branch.');
+      const before = JSON.parse((await runLint(tmpdir)).stdout) as LintOutput;
+      const flaggedFiles = [...new Set(before.findings.map(f => f.file))];
+      expect(flaggedFiles.some(file => file.includes('coupling-control'))).toBe(true);
+      for (const tmpFile of flaggedFiles) {
+        const rel = path.relative(tmpdir, tmpFile);
         const original = fs.readFileSync(tmpFile, 'utf8');
         expect(
           original.startsWith('---\n'),

@@ -174,7 +174,7 @@ describe('projection containment against packed bytes', () => {
    */
   it('unpacks a real npm pack tarball carrying real projection bytes', () => {
     const packed = readPackedProjectionLayer(pristinePackageDir);
-    expect(packed.paths.length).toBeGreaterThan(40);
+    expect(packed.paths.length).toBe(sourceProjections.length);
     expect(packed.totalFiles).toBeGreaterThan(packed.paths.length);
     for (const kind of PACKED_KINDS) {
       const anyOfKind = packed.paths.some((p) => classifyProjectionPath(p, npmFilesSpecs()) === kind);
@@ -214,7 +214,7 @@ describe('projection containment against packed bytes', () => {
     expect(result.ok).toBe(true);
     expect(result.violations).toHaveLength(0);
     expect(result.unexpected).toHaveLength(0);
-    expect(result.checked).toBeGreaterThan(40);
+    expect(result.checked).toBe(sourceProjections.length);
     expect(result.packedCount).toBe(result.checked);
   });
 

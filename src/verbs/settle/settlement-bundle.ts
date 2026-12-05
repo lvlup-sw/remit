@@ -2,14 +2,15 @@
  * The settlement bundle: the detail of one `settle` adjudication.
  *
  * The ledger record and the receipt do not carry the claims or the evidence
- * that each claim cited. An auditor needs that detail, and a projection must
- * not fold it. So it goes to the run-bundle store as content-addressed bytes,
- * and the ledger record names the bytes by digest.
+ * that each claim cited. An auditor needs that detail. So it goes to the
+ * run-bundle store as content-addressed bytes, and the ledger record names the
+ * bytes by digest. The design unit fold reads the bytes from custody.
  *
  * The schemas are strict. The encoding is canonical JSON, so one document
  * always gives one digest.
  */
 
+import { CheckedDecisionSchema } from '../../contract/verification/decision-run.js';
 import { InvariantEvidenceSchema } from '../../contract/capsule/invariant-policy.js';
 import { z } from 'zod';
 import { TaskVerificationCoordinateSchema } from '../../contract/capsule/remit-capsule.js';
@@ -182,6 +183,7 @@ export const SettlementBundleV1Schema = z
      */
     verification: z.array(VerificationTraceSchema).optional(),
     /** Present only on a bundle whose adjudication judged the integration tip. */
+    checkedDecisions: z.array(CheckedDecisionSchema).optional(),
     integration: IntegrationRecordSchema.optional(),
     /** The critic claim of a batch, as adjudicated. The claim codec owns its shape. */
     criticClaim: CriticClaimTraceSchema.optional(),

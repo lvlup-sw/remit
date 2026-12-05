@@ -117,7 +117,7 @@ export function lintProse(text: string): Violation[] {
 
 /** The authored skill that supplies the workflow context recovery guidance. */
 export const WORKFLOW_SKILL_SOURCE = fileURLToPath(
-  new URL('../../../../content/continuity/skills/rehydrate/SKILL.md', import.meta.url),
+  new URL('../../../../content/delivery/skills/execute-capsule/references/resume.md', import.meta.url),
 );
 
 /** Lints the authored skill, including the examples that the agent receives. */

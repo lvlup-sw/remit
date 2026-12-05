@@ -2,7 +2,7 @@
  * Emits canonical-name command aliases for the runtimes that autoload bare slash commands from a commands directory.
  * For each `COMMAND_TO_SKILL` entry, a capable runtime gets one markdown file.
  * Its `description` comes from the canonical `commands/<name>.md`, and its body delegates to the mapped skills with `$ARGUMENTS`.
- * Thus `/ideate`, `/plan`, and the other bare names also install on runtimes other than Claude.
+ * For example, a capable runtime can invoke the coordinator with `/execute-capsule`.
  *
  * The gate is the `capabilities.canonicalCommandAliases` flag of each runtime, not a runtime name.
  * A new runtime needs only a change to its YAML. The skill-less `COMMAND_ONLY` commands get no alias.

@@ -100,7 +100,7 @@ export function generateVerdictReport(
       '',
       `**Reason:** ${args.blockedReason ?? 'Unknown'}`,
       '',
-      'Return to design phase. Route to `/ideate --redesign`.',
+      'Return to design phase. Revise the design with the operator.',
     );
   } else if (verdict === 'NEEDS_FIXES') {
     if (escalation?.action === 'escalate') {
@@ -109,7 +109,7 @@ export function generateVerdictReport(
         '',
         `Found ${args.high} HIGH-severity findings, but the fix-loop must escalate: ${escalation.reason}.`,
         '',
-        'Do NOT re-dispatch `/delegate --fixes`. Surface these findings to the user',
+        'Stop the fix cycle. Surface these findings to the user',
         'and ask how to proceed (accept, redesign, or adjust scope).',
         '',
         `**Fix cycles run:** ${escalation.priorFixCount}/${escalation.maxIterations}`,
@@ -123,7 +123,7 @@ export function generateVerdictReport(
       lines.push(
         '## Review Verdict: NEEDS_FIXES',
         '',
-        `Found ${args.high} HIGH-severity findings. Route to \`/delegate --fixes\`${budgetSuffix}.`,
+        `Found ${args.high} HIGH-severity findings. Repair the findings in the task worktree${budgetSuffix}.`,
         '',
         `**Finding summary:** ${args.high} high, ${args.medium} medium, ${args.low} low (${total} total)`,
       );

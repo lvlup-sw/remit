@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load as yamlLoad } from 'js-yaml';
 
@@ -68,7 +68,8 @@ describe('versioned packaging (Task 022, DR-4)', () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => join(skillsDir, entry.name, 'SKILL.md'));
 
-    expect(skillFiles.length).toBeGreaterThan(10);
+    expect(skillFiles.map((file) => basename(dirname(file))).sort())
+      .toEqual(['decompose', 'execute-capsule', 'test-campaign']);
 
     for (const file of skillFiles) {
       const raw = readFileSync(file, 'utf-8');

@@ -9,6 +9,8 @@ metadata:
 
 # Test campaign
 
+When the packet includes an approved decision check, follow [approved checks](references/approved-checks.md).
+
 1. Pin the repository revision, target configuration, native test command, and accepted behavior. Use `remit testgen inspect --json` when available and confirm the project selection against the repository’s native test setup. Choose an observable failure that would falsify the behavior. Record any assumption the repository does not settle.
 2. Use [test dimensions](references/dimensions.md) to choose the checks that can expose that failure. Pair independent checks where either oracle is partial. Keep each test tied to a property, fault, or boundary.
 3. Write tests and replay fixtures in the target's framework. Read a passing test in the same project and match its discovery, assertion, and analyzer conventions. Where a supported testgen command is available, follow [generation](references/generation.md). Review the predicate, input constraints, transformation, and output projection before using emitted code. Existing vector bindings may retain the [legacy contract](references/legacy-vectors.md).
