@@ -66,10 +66,13 @@ Run `remit --version` and `remit doctor` to check the installation. For an exist
 
 Give your agent an existing design artifact, like an `.md` or `.html` file. Ask it to prepare the design with the plugin’s `decompose` skill.
 
-1. **Review the typed plan.** The skill keeps the source intact and writes a plan in your checkout. It traces each requirement to its source, a task, and an observable check. The agent asks you to resolve ambiguities that affect the work.
+1. **Review the typed plan.** The skill keeps the source intact and writes a plan in your checkout. It traces each requirement to its source, a task, and an observable check. The agent asks you to resolve ambiguities that affect the work. Before the approval, it asks about at most 12 open points in one message.
 2. **Approve and prepare.** Approve the exact plan file and authorize the workflow to start. The agent calls `remit prepare` with the approved file’s digest. If Remit asks for approval of the verification profile or invariant policy, review those terms before the agent retries. The prepared capsule gives the harness its task packets.
 
-When you ask the agent to implement and verify the work, it follows the task packets and uses the repository’s own tests. If Testgen is enabled, supports the project, and would add evidence, the agent loads the test campaign during execution. It submits the task results and evidence to `remit settle` for that capsule version. The receipt records the verdict and findings at the delivered Git revision.
+For a fresh session, give the agent the feature ID and ask it to use the plugin’s `execute-capsule` skill. When you ask the agent to implement and verify the work, it follows the task packets and uses the repository’s own tests. If Testgen is enabled, supports the project, and would add evidence, the agent loads the test campaign during execution. It submits the task results and evidence to `remit settle` for that capsule version. The receipt records the verdict and findings at the delivered Git revision.
+
+For a checked decision, the worker records the test run on the pinned base. Settlement runs the approved check at the integration tip. A base failure followed by a final pass records `verified` with both commits. Two passes record `settled-under` with the `cannot-fail` note. Use `remit design --history <featureId>#<decisionId> --json` to read the result.
+
 
 For a CLI integration, inspect the request and response schemas for your installed version:
 

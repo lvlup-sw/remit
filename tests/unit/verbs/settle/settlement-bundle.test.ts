@@ -19,6 +19,7 @@ import {
 import {
   ClaimTraceSchema,
   MAX_CLAIM_REASON_LENGTH,
+  MAX_PLAN_DECISION_ID_LENGTH,
   MAX_RATIONALE_ENTRIES_PER_CLAIM,
   MAX_RATIONALE_STATEMENT_LENGTH,
   claimOfRequest,
@@ -211,7 +212,9 @@ describe('the claim codec', () => {
    * goes to bundle bytes and comes back as the same claim, key for key.
    */
   it('ClaimCodec_AMaximalClaim_SurvivesTheRequestTheBundleBytesAndTheReadBack', () => {
-    const claims = [claimOf(completedEntry()), claimOf(blockedEntry())];
+    const baseRuns = [{ decisionId: 'D-1', baseCommit: 'a'.repeat(40), testBlob: 'b'.repeat(40),
+      argv: ['node', 'test.js'], exitCode: 1, output: 'Assertion failed' }];
+    const claims = [claimOf({ ...completedEntry(), baseRuns }), claimOf(blockedEntry())];
     const keysSet = new Set(claims.flatMap((claim) => Object.keys(claim)));
     expect([...keysSet].sort()).toEqual(Object.keys(ClaimTraceSchema.shape).sort());
 
@@ -220,6 +223,7 @@ describe('the claim codec', () => {
     expect(readBack).toStrictEqual(claims);
     expect(readBack).toStrictEqual([
       {
+        baseRuns,
         taskId: 'task-verify',
         fields: { passed: true, worktreePath: '/work/task-verify', notes: { tries: 2, tags: ['a', 'b'] } },
         evidence: [
@@ -308,8 +312,8 @@ describe('the claim codec', () => {
 
   /**
    * The rules of a rationale. Each entry is refused with a reason that names its path, so the
-   * request is invalid input. A claim records at most four choices, and a statement holds at most
-   * 280 characters. A list of exactly four entries and a statement of exactly that length are read.
+   * request is invalid input. A claim records at most 32 choices, and a statement holds at most
+   * 280 characters. A list of exactly 32 entries and a statement of exactly that length are read.
    */
   it('ClaimCodec_AnEntryThatBreaksARationaleRule_IsRefusedWithItsPath', () => {
     const choice = { delegatedDecision: 'implementation-approach', statement: 'a table drives the parser' };
@@ -319,7 +323,7 @@ describe('the claim codec', () => {
       [{ rationale: 'a table drives the parser' }, 'claims[0].rationale must be an array of { delegatedDecision, statement }'],
       [
         { rationale: Array.from({ length: MAX_RATIONALE_ENTRIES_PER_CLAIM + 1 }, () => choice) },
-        'claims[0].rationale holds 5 entries, and a claim records at most 4 delegated choices',
+        'claims[0].rationale holds 33 entries, and a claim records at most 32 delegated choices',
       ],
       [{ rationale: ['implementation-approach'] }, 'claims[0].rationale[0] must be an object'],
       [{ rationale: [choice, { statement: 's' }] }, 'claims[0].rationale[1].delegatedDecision is required'],
@@ -358,13 +362,46 @@ describe('the claim codec', () => {
       expect(read, JSON.stringify(entry)).toContain(reason);
     }
 
-    expect(MAX_RATIONALE_ENTRIES_PER_CLAIM).toBe(4);
+    expect(MAX_RATIONALE_ENTRIES_PER_CLAIM).toBe(32);
     expect(MAX_RATIONALE_STATEMENT_LENGTH).toBe(280);
     const longest = 'x'.repeat(MAX_RATIONALE_STATEMENT_LENGTH);
     const most = Array.from({ length: MAX_RATIONALE_ENTRIES_PER_CLAIM }, () => ({ ...choice, statement: longest }));
     expect(claimOf({ taskId: 'task-verify', rationale: most }).rationale).toStrictEqual(most);
     const longestId = [{ ...choice, delegatedDecision: 'd'.repeat(256) }];
     expect(claimOf({ taskId: 'task-verify', rationale: longestId }).rationale).toStrictEqual(longestId);
+  });
+
+  /**
+   * A rationale entry can name a decision of the plan. The name stays on the entry, and the stored trace holds it.
+   * An entry with no name has no `decision` key, so its canonical text is that of the earlier build.
+   */
+  it('ClaimCodec_ARationaleEntryWithAPlanDecision_KeepsTheNameAndAnEntryWithoutOneKeepsItsBytes', () => {
+    const choice = { delegatedDecision: 'implementation-approach', statement: 'a table drives the parser' };
+    const named = { ...choice, decision: 'D-parser' };
+    const claim = claimOf({ taskId: 'task-verify', fields: { passed: true }, rationale: [named, choice] });
+    expect(claim.rationale).toStrictEqual([named, choice]);
+    expect(claim.rationale?.[1]).not.toHaveProperty('decision');
+    const bytes = encodeSettlementBundle(bundle({ claims: [claimTraceOf(claim)] }));
+    expect(decodeSettlementBundle(bytes).claims.map(claimOfTrace)).toStrictEqual([claim]);
+
+    const plain = claimOf({ taskId: 'task-verify', fields: { passed: true }, rationale: [choice] });
+    expect(canonicalJson(claimTraceOf(plain))).toBe(
+      '{"evidence":[],"fields":{"passed":true},"rationale":[{"delegatedDecision":"implementation-approach",' +
+        '"statement":"a table drives the parser"}],"taskId":"task-verify"}',
+    );
+  });
+
+  /** A plan decision name is text of 1 to 256 characters. Each other value is refused with its path, and the longest name is read. */
+  it('ClaimCodec_APlanDecisionNameThatBreaksItsRule_IsRefusedWithItsPath', () => {
+    const choice = { delegatedDecision: 'implementation-approach', statement: 'a table drives the parser' };
+    const reason = `must be the id of a decision of the plan, of 1 to ${MAX_PLAN_DECISION_ID_LENGTH} characters`;
+    for (const decision of ['', 7, null, 'd'.repeat(MAX_PLAN_DECISION_ID_LENGTH + 1)]) {
+      const read = claimOfRequest({ taskId: 'task-verify', rationale: [choice, { ...choice, decision }] }, 'claims[0]');
+      expect(read, JSON.stringify(decision)).toBe(`claims[0].rationale[1].decision ${reason}`);
+    }
+    expect(MAX_PLAN_DECISION_ID_LENGTH).toBe(256);
+    const longest = [{ ...choice, decision: 'd'.repeat(MAX_PLAN_DECISION_ID_LENGTH) }];
+    expect(claimOf({ taskId: 'task-verify', rationale: longest }).rationale).toStrictEqual(longest);
   });
 
   /**

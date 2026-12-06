@@ -552,7 +552,7 @@ describe('DR-20 — the installers consume the signed release manifest', () => {
     expect(files).toBeDefined();
     expect(files).toContain('dist/release-verify.js');
 
-    expect(files!.length).toBeGreaterThan(50);
+    expect(files).toHaveLength(40);
     const leaked = files!.filter(
       (f) => /(^|\/)(test-fixtures|trigger-tests)\//.test(f) || /\.test\.(ts|sh|ps1)$/.test(f),
     );

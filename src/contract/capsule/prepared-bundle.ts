@@ -1,5 +1,5 @@
 /** Structural prepared-bundle codec. Semantic record validation belongs to the record reader. */
-import { WorkflowDefinitionV1Schema, type WorkflowDefinitionV1 } from '@lvlup-sw/strategos-contracts';
+import { WorkflowDefinitionV1Schema, type WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { z } from 'zod';
 import { readDesignRecord } from '../../workflow/design-record/read.js';
 import { stagePathForDefinitionVersion } from '../../workflow/stages/kernel.js';
@@ -40,7 +40,7 @@ export interface PreparedBundleV1 {
  * A staged capsule also requires the stage list selected by the stored plan.
  * A compiler 10 capsule whose first stage is a document stage holds no task, so the approved tasks stay in the stored plan only.
  */
-export function validatePreparedBundle(bundle: PreparedBundleV1): void {
+export function validatePreparedBundle(bundle: PreparedBundleV1, options: { readonly stored?: true } = {}): void {
   if (bundle.capsule.provenance.compilerVersion !== PREPARE_COMPILER_VERSION) {
     throw new Error(`Unsupported prepared capsule compiler '${bundle.capsule.provenance.compilerVersion}'. Start a new workflow from an approved typed plan.`);
   }
@@ -55,7 +55,7 @@ export function validatePreparedBundle(bundle: PreparedBundleV1): void {
   const text = bundle.designRecord.text;
   if (Buffer.from(text, 'utf8').toString('utf8') !== text) throw new Error('Invalid UTF-8 source text');
   const read = readDesignRecord(Buffer.from(text, 'utf8'), bundle.designRecord.reference);
-  if (read.kind !== 'typed' || !validateDesignRecord(read.snapshot).passed) throw new Error('Invalid prepared approved plan');
+  if (read.kind !== 'typed' || !validateDesignRecord(read.snapshot, options).passed) throw new Error('Invalid prepared approved plan');
   const pinned = (bundle.capsule.graph.stages ?? []).map(stage => ({ kind: stage.kind, stepId: stage.stepId,
     ...(stage.kind === 'document' ? { fact: stage.fact } : {}) }));
   const name = typeof bundle.definition.name === 'string' ? bundle.definition.name : '';
@@ -117,6 +117,6 @@ export function decodePreparedBundle(bytes: Uint8Array): PreparedBundleV1 {
   const bundle = { capsule: parsed.capsule, definition: WorkflowDefinitionV1Schema.parse(parsed.definition),
     ...(parsed.designRecord !== undefined ? { designRecord: parsed.designRecord } : {}),
   };
-  validatePreparedBundle(bundle);
+  validatePreparedBundle(bundle, { stored: true });
   return bundle;
 }

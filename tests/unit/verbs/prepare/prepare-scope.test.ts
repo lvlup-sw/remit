@@ -12,7 +12,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
-import { WorkflowDefinitionV1Schema } from '@lvlup-sw/strategos-contracts';
+import { WorkflowDefinitionV1Schema } from '@lvlup-sw/bifrost-contracts/workflow';
 import { z } from 'zod';
 
 import { resolveConfig } from '../../../../src/config/resolve.js';

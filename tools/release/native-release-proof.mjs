@@ -186,18 +186,18 @@ async function verifyPackagedRuntimes(target) {
     assert.equal(entry.version, candidateVersion);
   }
   for (const plugin of [manifest, codex]) assert.equal(plugin.skills, './skills/');
-  const stub = await readFile(path.join(target.packageRoot, 'skills', 'delegate', 'SKILL.md'), 'utf8');
-  assert.match(stub, /remit skills get delegate/);
+  const stub = await readFile(path.join(target.packageRoot, 'skills', 'execute-capsule', 'SKILL.md'), 'utf8');
+  assert.match(stub, /remit skills get execute-capsule/);
   assert.doesNotMatch(stub, /^(hooks|mcpServers):/m);
-  const body = await checked(target.binary, ['skills', 'get', 'delegate'], {
+  const body = await checked(target.binary, ['skills', 'get', 'execute-capsule'], {
     env: environment(target), cwd: target.checkout,
   });
-  assert.match(body, /remit settle/);
-  const delegate = await readFile(path.join(target.packageRoot, 'rendered', 'skills', 'standard', 'delegate', 'SKILL.md'), 'utf8');
-  assert.match(delegate, /remit settle/);
+  assert.match(body, /settlement batch/);
+  const delegate = await readFile(path.join(target.packageRoot, 'rendered', 'skills', 'standard', 'execute-capsule', 'SKILL.md'), 'utf8');
+  assert.match(delegate, /settlement batch/);
   assert.doesNotMatch(delegate, /^(hooks|mcpServers):/m);
-  const rehydrate = await readFile(path.join(target.packageRoot, 'rendered', 'skills', 'standard', 'rehydrate', 'SKILL.md'), 'utf8');
-  assert.match(rehydrate, /^name: rehydrate/m);
+  const rehydrate = await readFile(path.join(target.packageRoot, 'rendered', 'skills', 'standard', 'decompose', 'SKILL.md'), 'utf8');
+  assert.match(rehydrate, /^name: decompose/m);
 }
 
 async function verifyInstalled() {

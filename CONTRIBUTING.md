@@ -9,7 +9,7 @@ git clone https://github.com/lvlup-sw/remit.git remit
 cd remit
 npm ci
 npm run build
-npm run test:run
+npx vitest run
 ```
 
 ## Building the binary locally
@@ -49,19 +49,18 @@ Use these prefixes for branch names:
 ## PR Process
 
 1. Create a feature branch from `main` using the naming conventions above.
-2. Write tests first (TDD) — co-located as `foo.test.ts` alongside `foo.ts`.
+2. Write tests first (TDD) — under the appropriate tier in `tests/`.
 3. Implement your changes.
-4. Ensure all tests pass: `npm run test:run`
+4. Ensure all tests pass: `npx vitest run`
 5. Ensure types check: `npm run typecheck`
-6. If your change touches skills, run `npm run build:skills` and commit both source and generated tree. Verify with `npm run skills:guard`.
+6. If your change touches skills, run `npm run build:skills` and commit both source and generated tree. Verify with `npm run render:guard`.
 7. Open a PR against `main`.
 
 ## Editing skills
 
-Skill source lives at `content/<domain>/skills/<name>/SKILL.md`, where `<domain>` is one of
-`design`, `delivery`, `review`, `synthesis`, `continuity`, `governance`, `remediation`, `harness`
-or `_shared`. The `rendered/` tree is generated from it — don't edit those files directly; they get
-overwritten on every build.
+The three shipped skills live under `content/design/skills/decompose/`,
+`content/delivery/skills/execute-capsule/`, and `content/review/skills/test-campaign/`.
+Shared references live in `content/_shared/`. Edit the source and regenerate `rendered/`.
 
 To add or change a skill:
 
@@ -92,16 +91,15 @@ Example: `feat: add workflow status command`
 
 ## Remit Workflow
 
-This project uses Remit for SDLC governance. The standard workflow is:
-
-`/ideate` → `/plan` → `/delegate` → `/review` → `/synthesize`
-
-Each phase is event-sourced and tracked. See the project skills for details.
+Use `decompose` to record decisions and get approval for the typed plan.
+Use `execute-capsule` to prepare the capsule, hand each worker its pinned task,
+land the work, and settle the claims. When a task has an approved decision
+check, follow the approved-check instructions in `test-campaign`.
 
 ## Code Style
 
 - **ESM** — `"type": "module"` with NodeNext resolution
 - **Strict TypeScript** — `strict: true`, no `any`, use `unknown` with type guards
-- **Co-located tests** — `foo.test.ts` alongside `foo.ts`
+- **Tests** — `*.test.ts` in the appropriate tier under `tests/`
 - **Vitest** — `import { describe, it, expect, vi } from 'vitest'`
 - **Node >= 20**

@@ -30,7 +30,7 @@ declare module 'bun:sqlite' {
     query<ReturnType = unknown>(sql: string): Statement<ReturnType>;
     exec(sql: string, ...bindings: unknown[]): void;
     fileControl?(command: number, value: number): number;
-    transaction<Args extends unknown[]>(fn: (...args: Args) => void): (...args: Args) => void;
+    transaction<Args extends unknown[], Result>(fn: (...args: Args) => Result): (...args: Args) => Result;
     close(): void;
   }
 }

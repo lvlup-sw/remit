@@ -15,13 +15,17 @@ import {
   WorkflowAuthorityStatementV1Schema,
   WorkflowAuthorityV1Schema,
   WorkflowDefinitionV1Schema,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 import { zodToJsonSchema } from '../../utils/json-schema.js';
 import { VerificationProfileSchema } from '../../workflow/verification/profile.js';
 import { EdgeConditionDeclarationSchema, EdgeConditionNodeSchema } from './condition-schema.js';
 import { SharedStableIdSchema } from './stable-id.js';
+import { CHECK_CASES_MAX, CheckDomainSchema, CheckJsonValueSchema } from '../../workflow/design-record/decision-check.js';
 import { CapsuleInvariantPolicySchema } from './invariant-policy.js';
 import { deepStrictify, requireNonEmptyArrayFields, unwrapOptional } from './kernel-derivation.js';
+
+/** The most delegated choices that prepare can bind to one task. */
+export const MAX_DELEGATED_CHOICES = 32;
 
 /** The capsule format version. It versions the shape of this file, not one compilation. */
 export const CAPSULE_FORMAT_VERSION: '1' = '1';
@@ -125,16 +129,33 @@ export const CapsuleKnowledgeSliceSchema = z.object({
   files: z.array(CapsuleContextPathSchema).max(64),
 }).strict();
 
-/** Eager guidance for one task. Source text remains with its digest for review and replay. */
+/**
+ * Eager guidance for one task. Source text remains with its digest for review and replay.
+ * `checks` holds the testgen request of each approved decision with a `testgen` check that reaches the task.
+ * The `propertyRef` of a request is the unit reference of its decision. The field is absent when no such decision reaches the task.
+ */
 const CapsuleBoundKnowledgeSchema = z.object({
   mustPreserve: z.array(CapsuleStatementSchema).max(64),
   rationale: z.array(CapsuleStatementSchema).max(32),
   assumptions: z.array(CapsuleStatementSchema).max(32),
-  delegatedChoices: z.array(CapsuleStatementSchema).max(32),
+  delegatedChoices: z.array(CapsuleStatementSchema).max(MAX_DELEGATED_CHOICES),
   escalationTriggers: z.array(CapsuleStatementSchema).max(32),
   decisions: z.array(z.object({
     reference: CapsuleContextPathSchema, digest: KernelDigestSchema, text: z.string().min(1).max(4096),
   }).strict()).max(16),
+  fileChecks: z.array(z.object({
+    decisionId: SharedStableIdSchema, path: CapsuleContextPathSchema,
+  }).strict()).min(1).max(16).optional(),
+  checks: z.array(z.object({
+    decisionId: SharedStableIdSchema,
+    request: z.object({
+      contractVersion: z.literal(2),
+      propertyRef: z.string().min(1).max(512),
+      assumptions: z.array(z.string()).max(0),
+      domain: CheckDomainSchema,
+      cases: z.array(CheckJsonValueSchema).min(2).max(CHECK_CASES_MAX),
+    }).strict(),
+  }).strict()).min(1).max(16).optional(),
 }).strict();
 
 /** Source offsets use UTF-16 with an exclusive end and one-based line coordinates. */

@@ -67,6 +67,26 @@ async function snapshot(root: string): Promise<Record<string, string>> {
 afterEach(async () => { for (const root of roots.splice(0)) await rmrfAsync(root); });
 
 describe('constrained Git structural reader', () => {
+  it('reads multiple binary blobs exactly within one shared byte limit', async () => {
+    const f = await fixture();
+    const first = Buffer.alloc(16384, 0xff);
+    const second = Buffer.from([0, 10, 128]);
+    await writeFile(join(f.linked, 'first.bin'), first);
+    await writeFile(join(f.linked, 'second.bin'), second);
+    await git(f.linked, 'add', 'first.bin', 'second.bin');
+    await git(f.linked, 'commit', '-m', 'Add binary evidence');
+    const head = await git(f.linked, 'rev-parse', 'HEAD');
+    const paths = ['first.bin', 'second.bin'];
+    const limit = first.length + second.length;
+    const result = await f.observer.treeFiles(f.input, head, paths, limit);
+    expect(result.kind).toBe('observed');
+    if (result.kind === 'observed') {
+      expect(result.value.get('first.bin')?.bytes).toEqual(first);
+      expect(result.value.get('second.bin')?.bytes).toEqual(second);
+    }
+    expect((await f.observer.treeFiles(f.input, head, paths, limit - 1)).kind).toBe('refused');
+  });
+
   /**
    * Git before 2.44 refuses the `--no-lazy-fetch` flag. A shim that refuses it as that Git does must still serve every read.
    * Each start must carry `GIT_NO_LAZY_FETCH=1`, so Git 2.44 and later still stops a lazy fetch.

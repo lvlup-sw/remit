@@ -9,7 +9,7 @@
 #   set <state-file> <jq-filter> Update state using jq filter
 #   summary <state-file>  Output minimal summary for context restoration
 #   reconcile <state-file> Verify state matches reality
-#   next-action <state-file> Determine next auto-continue action
+#   next-action <state-file> Show the next workflow checkpoint
 #
 
 set -euo pipefail
@@ -54,7 +54,7 @@ usage() {
     echo "  set <state-file> <jq-filter>             Update state using jq filter"
     echo "  summary <state-file>                     Output minimal summary"
     echo "  reconcile <state-file>                   Verify state matches reality"
-    echo "  next-action <state-file>                 Determine next auto-continue action"
+    echo "  next-action <state-file>                 Show the next workflow checkpoint"
     exit 1
 }
 
@@ -478,29 +478,18 @@ cmd_summary() {
                 ;;
         esac
     else
-        local plan=$(jq -r '.artifacts.plan // "not created"' "$state_file")
         case "$phase" in
-            ideate)
-                echo "Continue design exploration (auto-chains to /plan when design saved)"
+            ideate|plan)
+                echo "Use decompose to prepare the design for approval."
                 ;;
-            plan)
-                echo "Continue planning (auto-chains to /delegate when plan saved)"
-                ;;
-            delegate)
-                if [ "$complete_tasks" -eq "$total_tasks" ]; then
-                    echo "All tasks complete. Run \`/review $plan\`"
-                else
-                    echo "Monitor task completion, then run \`/review\`"
-                fi
-                ;;
-            review)
-                echo "Address review issues or run \`/synthesize\`"
+            delegate|review)
+                echo "Use execute-capsule to resume the approved workflow and inspect its settlement receipt."
                 ;;
             synthesize)
                 if [ "$pr" != "not created" ]; then
-                    echo "PR created. Merge or address feedback with \`/delegate --pr-fixes $pr\`"
+                    echo "Review $pr and address outstanding feedback."
                 else
-                    echo "Run \`/synthesize\` to create PR"
+                    echo "Open the pull request after settlement."
                 fi
                 ;;
             *)
@@ -552,7 +541,7 @@ cmd_reconcile() {
     echo "Reconciliation complete."
 }
 
-# Determine next auto-continue action based on current state
+# Show the next workflow checkpoint based on current state
 cmd_next_action() {
     local state_file
     state_file="$(resolve_state_file "$1")"
@@ -562,6 +551,8 @@ cmd_next_action() {
         exit 1
     fi
 
+    local feature
+    feature=$(jq -r '.featureId // ""' "$state_file")
     local phase=$(jq -r '.phase' "$state_file")
     local workflow_type=$(jq -r '.workflowType // "feature"' "$state_file")
     local pr=$(jq -r '.synthesis.prUrl // .artifacts.pr // ""' "$state_file")
@@ -575,9 +566,8 @@ cmd_next_action() {
 
         case "$phase" in
             triage)
-                # Auto-continue to investigate after triage
                 if [ -n "$track" ] && [ "$track" != "null" ]; then
-                    echo "AUTO:debug-investigate"
+                    echo "AUTO:decompose"
                 else
                     echo "WAIT:incomplete:track-not-selected"
                 fi
@@ -586,9 +576,9 @@ cmd_next_action() {
                 if [ -n "$root_cause" ] && [ "$root_cause" != "null" ]; then
                     # Root cause found
                     if [ "$track" = "hotfix" ]; then
-                        echo "AUTO:debug-implement"
+                        echo "AUTO:execute-capsule${feature:+:$feature}"
                     else
-                        echo "AUTO:debug-rca"
+                        echo "AUTO:decompose"
                     fi
                 else
                     echo "WAIT:in-progress:investigating"
@@ -597,7 +587,7 @@ cmd_next_action() {
             rca)
                 local rca=$(jq -r '.artifacts.rca // ""' "$state_file")
                 if [ -n "$rca" ] && [ "$rca" != "null" ]; then
-                    echo "AUTO:debug-design"
+                    echo "AUTO:decompose"
                 else
                     echo "WAIT:in-progress:documenting-rca"
                 fi
@@ -605,7 +595,7 @@ cmd_next_action() {
             design)
                 local fix_design=$(jq -r '.artifacts.fixDesign // ""' "$state_file")
                 if [ -n "$fix_design" ] && [ "$fix_design" != "null" ]; then
-                    echo "AUTO:debug-implement"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 else
                     echo "WAIT:in-progress:designing-fix"
                 fi
@@ -617,10 +607,10 @@ cmd_next_action() {
                 fix_design=$(jq -r '.artifacts.fixDesign // ""' "$state_file")
                 if [ "$total_tasks" -eq 0 ] && [ -n "$fix_design" ] && [ "$fix_design" != "null" ]; then
                     # No tasks but fix design exists - direct implementation, auto-advance
-                    echo "AUTO:debug-validate"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 elif [ "$total_tasks" -gt 0 ] && [ "$complete_tasks" -eq "$total_tasks" ]; then
                     # All tasks complete
-                    echo "AUTO:debug-validate"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 else
                     echo "WAIT:in-progress:implementing"
                 fi
@@ -630,12 +620,11 @@ cmd_next_action() {
                     # Hotfix: human checkpoint for merge
                     echo "WAIT:human-checkpoint:hotfix-merge"
                 else
-                    echo "AUTO:debug-review"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 fi
                 ;;
             review)
-                # After review, go to synthesize
-                echo "AUTO:debug-synthesize"
+                echo "AUTO:execute-capsule${feature:+:$feature}"
                 ;;
             synthesize)
                 if [ -n "$pr" ] && [ "$pr" != "null" ] && [ "$pr" != "" ]; then
@@ -675,9 +664,8 @@ cmd_next_action() {
 
         case "$phase" in
             explore)
-                # Auto-continue to brief after track is selected
                 if [ -n "$track" ] && [ "$track" != "null" ]; then
-                    echo "AUTO:refactor-brief"
+                    echo "AUTO:decompose"
                 else
                     echo "WAIT:incomplete:track-not-selected"
                 fi
@@ -686,9 +674,9 @@ cmd_next_action() {
                 # Check if brief is captured (has problem and goals)
                 if [ -n "$brief_problem" ] && [ "$brief_problem" != "null" ] && [ "$brief_goals_count" -gt 0 ]; then
                     if [ "$track" = "polish" ]; then
-                        echo "AUTO:refactor-implement"
+                        echo "AUTO:execute-capsule${feature:+:$feature}"
                     elif [ "$track" = "overhaul" ]; then
-                        echo "AUTO:refactor-plan"
+                        echo "AUTO:decompose"
                     else
                         echo "WAIT:incomplete:track-not-selected"
                     fi
@@ -716,7 +704,7 @@ cmd_next_action() {
                        [ "$brief_implemented" = "true" ] && \
                        [ "$scope_expanded" = "false" ] && \
                        [ "$files_changed_count" -le 5 ]; then
-                        echo "AUTO:refactor-validate"
+                        echo "AUTO:execute-capsule${feature:+:$feature}"
                     else
                         echo "WAIT:in-progress:implementing"
                     fi
@@ -728,7 +716,7 @@ cmd_next_action() {
             validate)
                 # Polish track validation
                 if [ "$tests_pass" = "true" ]; then
-                    echo "AUTO:refactor-update-docs"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 elif [ "$tests_pass" = "false" ]; then
                     echo "WAIT:blocked:tests-failing"
                 else
@@ -738,7 +726,7 @@ cmd_next_action() {
             plan)
                 # Overhaul track planning
                 if [ -n "$plan" ] && [ "$plan" != "null" ]; then
-                    echo "AUTO:refactor-delegate"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 else
                     echo "WAIT:in-progress:planning"
                 fi
@@ -748,7 +736,7 @@ cmd_next_action() {
                 if [ "$total_tasks" -eq 0 ]; then
                     echo "WAIT:incomplete:no-tasks-defined"
                 elif [ "$complete_tasks" -eq "$total_tasks" ]; then
-                    echo "AUTO:refactor-integrate"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 else
                     echo "WAIT:in-progress:tasks-$complete_tasks-of-$total_tasks"
                 fi
@@ -758,9 +746,9 @@ cmd_next_action() {
                 # Check integration status from state
                 local integration_passed=$(jq -r 'if .synthesis.integrationPassed == null then "" else (.synthesis.integrationPassed | tostring) end' "$state_file")
                 if [ "$integration_passed" = "true" ]; then
-                    echo "AUTO:refactor-review"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 elif [ "$integration_passed" = "false" ]; then
-                    echo "AUTO:delegate:--fixes $plan"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 else
                     echo "WAIT:in-progress:integrating"
                 fi
@@ -768,11 +756,11 @@ cmd_next_action() {
             review)
                 # Overhaul track review
                 if [ "$spec_failed" -gt 0 ] || [ "$quality_failed" -gt 0 ]; then
-                    echo "AUTO:delegate:--fixes $plan"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 elif [ "$spec_pending" -gt 0 ] || [ "$quality_pending" -gt 0 ]; then
                     echo "WAIT:in-progress:reviews-pending"
                 else
-                    echo "AUTO:refactor-update-docs"
+                    echo "AUTO:execute-capsule${feature:+:$feature}"
                 fi
                 ;;
             update-docs)
@@ -782,8 +770,7 @@ cmd_next_action() {
                         # Polish track: human checkpoint for completion
                         echo "WAIT:human-checkpoint:completion"
                     else
-                        # Overhaul track: auto-continue to synthesize
-                        echo "AUTO:refactor-synthesize"
+                        echo "AUTO:execute-capsule${feature:+:$feature}"
                     fi
                 else
                     echo "WAIT:in-progress:updating-docs"
@@ -822,17 +809,15 @@ cmd_next_action() {
 
     case "$phase" in
         ideate)
-            # Auto-continue to plan after design is saved
             if [ -n "$design" ] && [ "$design" != "null" ]; then
-                echo "AUTO:plan:$design"
+                echo "AUTO:decompose:$design"
             else
                 echo "WAIT:incomplete:design-not-saved"
             fi
             ;;
         plan)
             if [ -n "$plan" ] && [ "$plan" != "null" ]; then
-                # Plan saved, auto-continue to delegate
-                echo "AUTO:delegate:$plan"
+                echo "AUTO:execute-capsule:$plan"
             else
                 echo "WAIT:incomplete:plan-not-saved"
             fi
@@ -841,23 +826,19 @@ cmd_next_action() {
             if [ "$total_tasks" -eq 0 ]; then
                 echo "WAIT:incomplete:no-tasks-defined"
             elif [ "$complete_tasks" -eq "$total_tasks" ]; then
-                # All tasks complete, auto-continue to review
-                echo "AUTO:review:$plan"
+                echo "AUTO:execute-capsule${feature:+:$feature}"
             else
                 echo "WAIT:in-progress:tasks-$complete_tasks-of-$total_tasks"
             fi
             ;;
         review)
             if [ "$spec_failed" -gt 0 ] || [ "$quality_failed" -gt 0 ]; then
-                # Review failed, auto-continue to fixes
-                echo "AUTO:delegate:--fixes $plan"
+                echo "AUTO:execute-capsule${feature:+:$feature}"
             elif [ "$spec_pending" -gt 0 ] || [ "$quality_pending" -gt 0 ]; then
                 # Reviews still pending
                 echo "WAIT:in-progress:reviews-pending"
             else
-                # All reviews passed, auto-continue to synthesize
-                local feature=$(jq -r '.featureId' "$state_file")
-                echo "AUTO:synthesize:$feature"
+                echo "AUTO:execute-capsule${feature:+:$feature}"
             fi
             ;;
         synthesize)

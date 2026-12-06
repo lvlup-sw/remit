@@ -1,10 +1,10 @@
 /**
  * Typed preparation binds approved file bytes, ledger completion, and the accepted phase policy.
- * @oracle-sources: ../../src/verbs/prepare/handler.ts, authored fixture bytes and independent ledger traces
+ * @oracle-sources: ../../src/verbs/prepare/handler.ts, authored fixture bytes, the minimal typed record example, and independent ledger traces
  */
 import { createHash } from 'node:crypto';
 import { Database } from 'bun:sqlite';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import fc from 'fast-check';
@@ -138,6 +138,40 @@ async function refuse(s: Fixture, intent: unknown, code: string, overrides?: Pre
 }
 
 describe('typed prepare', () => {
+  it.each([
+    { outcome: 'BindsShortRationale', extraProse: '' },
+    { outcome: 'RefusesOversizedRationale', extraProse: `\n\n${'é'.repeat(2049)}` },
+  ])('Prepare_MinimalTypedRecordWithALargePlan_$outcome', async ({ extraProse }) => {
+    const template = await readFile(new URL('../../content/design/skills/decompose/references/typed-record.md', import.meta.url), 'utf8');
+    const example = /^````markdown\n([\s\S]+?)^````$/m.exec(template)?.[1];
+    if (example === undefined) throw new Error('Missing the minimal typed record example');
+
+    const title = 'DR-1 Selected invoice export';
+    const body = [
+      'Source [billing issue #42, Expected behavior](https://github.com/example/billing/issues/42).',
+      'Download a PDF with the selected invoice number, line items, and total. The PDF library is delegated.',
+    ].join('\n');
+    const instructions = 'Compare the downloaded PDF with the invoice fixture. '.repeat(80).trim();
+    const text = example
+      .replace(body, body + extraProse)
+      .replace(/"instructions": "[^"\n]*"/, () => `"instructions": ${JSON.stringify(instructions)}`);
+    const fence = /^```remit-plan-v1\n[\s\S]+?^```$/m.exec(text)?.[0] ?? '';
+    expect(Buffer.byteLength(fence, 'utf8')).toBeGreaterThan(4096);
+
+    const s = await fixture();
+    await s.write(text);
+    if (extraProse !== '') {
+      const result = await refuse(s, compile(text), 'SCOPE_UNRESOLVED');
+      expect(result.error?.message).toContain("Rationale for 'DR-1' exceeds 4096 bytes.");
+    } else {
+      const prepared = receipt(await s.call(compile(text)));
+      expect(ids(prepared)).toEqual(['invoice-pdf']);
+      expect(prepared.capsule.graph.tasks[0]?.taskContext?.boundKnowledge?.rationale).toEqual([
+        { id: 'DR-1', statement: `${title}\n${body}` },
+      ]);
+    }
+  });
+
   it('Prepare_ApprovalAndParser_ShareBytes', async () => {
     const s = await fixture();
     const text = '\uFEFF' + textOf([task(A, { title: 'Misleading task 999' })]).replaceAll('\n', '\r\n');
@@ -209,7 +243,7 @@ describe('typed prepare', () => {
     const text = textOf([task(A)]);
     await s.write(text);
     const first = receipt(await s.call(compile(text)));
-    const changed = text + '\nRevised rationale.\n';
+    const changed = text + '\n## Additional rationale\nRevised rationale.\n';
     await s.write(changed);
     await refuse(s, compile(text), 'DESIGN_APPROVAL_MISMATCH');
     const next = receipt(await s.call(compile(changed)));
@@ -367,6 +401,61 @@ describe('typed prepare', () => {
     expect(missing.error?.planFindings?.some(({ code }) => code === 'UNKNOWN_DEPENDENCY')).toBe(true);
   });
 
+  it('Prepare_DecisionEntries_RefuseByIdAndBindToTheApprovedBytes', async () => {
+    const s = await fixture();
+    const withDecisions = (decisions: readonly Record<string, unknown>[]): string =>
+      textOf([task(A)]).replace('"tasks":', `"decisions":${JSON.stringify(decisions)},"tasks":`);
+    const entry = { id: 'D-1', question: 'Compare ids with case?', default: 'Compare with case.', status: 'approved', appliesTo: ['DR-1'], round: 1 };
+    const unsound = withDecisions([entry, { ...entry, id: 'D-2', status: 'answered' }, { ...entry, id: 'D-3', appliesTo: [B] }]);
+    await s.write(unsound);
+    const result = await refuse(s, compile(unsound), 'PLAN_UNSOUND');
+    expect(result.error?.planFindings?.map(({ code, decisionIds }) => [code, decisionIds])).toEqual([
+      ['INVALID_DECISION_STRUCTURE', ['D-2']], ['UNKNOWN_APPLIES_TO', ['D-3']],
+    ]);
+    const wide = withDecisions([entry, { ...entry, id: 'D-4', question: 'q'.repeat(4000), status: 'answered', answer: 'a'.repeat(4000) }]);
+    await s.write(wide);
+    const bound = await refuse(s, compile(wide), 'PLAN_UNSOUND');
+    expect(bound.error?.planFindings?.map(({ code, decisionIds }) => [code, decisionIds])).toEqual([
+      ['INVALID_DECISION_STRUCTURE', ['D-4']],
+    ]);
+    const sound = withDecisions([entry]);
+    await s.write(sound);
+    const edited = withDecisions([{ ...entry, default: 'Compare without case.' }]);
+    await s.write(edited);
+    await refuse(s, compile(sound), 'DESIGN_APPROVAL_MISMATCH');
+    await s.write(sound);
+    expect(receipt(await s.call(compile(sound))).capsule.graph.tasks.map((entry) => entry.taskId)).toEqual([A]);
+  });
+
+  it('Prepare_DecisionCheck_RefusesABadTableAndBindsTheApprovedTable', async () => {
+    const s = await fixture();
+    const withDecisions = (decisions: readonly Record<string, unknown>[]): string =>
+      textOf([task(A)]).replace('"tasks":', `"decisions":${JSON.stringify(decisions)},"tasks":`);
+    const table = [{ input: '0', expected: '0' }, { input: '99', expected: '99' }, { input: '100', expected: '99+' }];
+    const check = (cases: readonly Record<string, unknown>[]) => ({ kind: 'testgen', cases,
+      domain: { input: { kind: 'integer', min: '0', max: '1000' }, expected: { kind: 'string', alphabet: '0123456789+', minLength: 1, maxLength: 4 } } });
+    const entry = { id: 'D-1', question: 'Badge text for a large count?', default: 'Show 99+ over 99.', status: 'approved', appliesTo: ['DR-1'], round: 1 };
+    const unsound = withDecisions([{ ...entry, check: check([{ input: '100', expected: '99+' }]) },
+      { ...entry, id: 'D-2', check: check([...table, { input: '2000', expected: '99+' }]) }]);
+    await s.write(unsound);
+    const result = await refuse(s, compile(unsound), 'PLAN_UNSOUND');
+    expect(result.error?.planFindings?.map(({ code, decisionIds }) => [code, decisionIds])).toEqual([
+      ['INVALID_DECISION_CHECK', ['D-1']], ['INVALID_DECISION_CHECK', ['D-2']],
+    ]);
+    const longId = 'x'.repeat(250);
+    const tooLong = withDecisions([{ ...entry, id: longId, check: check(table) }]);
+    await s.write(tooLong);
+    const badReference = await refuse(s, compile(tooLong), 'PLAN_UNSOUND');
+    expect(badReference.error?.planFindings).toMatchObject([{ code: 'INVALID_DECISION_CHECK', decisionIds: [longId] }]);
+    const sound = withDecisions([{ ...entry, check: check(table) }, { ...entry, id: 'D-2', check: { kind: 'test', path: 'tests/unit/badge.test.ts' } }]);
+    const edited = withDecisions([{ ...entry, check: check(table.map((row) => row.input === '100' ? { ...row, expected: '100' } : row)) },
+      { ...entry, id: 'D-2', check: { kind: 'test', path: 'tests/unit/badge.test.ts' } }]);
+    await s.write(edited);
+    await refuse(s, compile(sound), 'DESIGN_APPROVAL_MISMATCH');
+    await s.write(sound);
+    expect(receipt(await s.call(compile(sound))).capsule.graph.tasks.map((entry) => entry.taskId)).toEqual([A]);
+  });
+
   it('Prepare_ConflictingBootstrapTypeBaseAndPolicy_LeaveNoWrites', async () => {
     const s = await fixture();
     const empty = await fixture({ empty: true });
@@ -486,7 +575,7 @@ describe('typed prepare', () => {
         await s.patch({ tasks: projected, 'artifacts.plan': 'changed-projected-reference.md' });
         const replay = receipt(await s.call(compile(text, { designDepth: 'standard', baseRef: BASE, workflowType: 'feature' })));
         expect(replay).toEqual(first);
-        const changed = text + '\n' + JSON.stringify(prose);
+        const changed = text + '\n## Additional rationale\n' + JSON.stringify(prose);
         await s.write(changed);
         const next = receipt(await s.call(compile(changed)));
         expect(ids(next)).toEqual(authored);

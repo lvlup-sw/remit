@@ -92,7 +92,7 @@ describe('RenderGuard', () => {
       const clean = await isolatedSync(() => runRenderGuard({ cwd: root, regenerateAgents: () => {} }));
       expect(clean.ok, `sandbox should start clean:\n${clean.message}`).toBe(true);
 
-      await seedDrift(root, 'rendered/skills/standard/plan/SKILL.md', '\n<!-- seeded drift -->\n');
+      await seedDrift(root, 'rendered/skills/standard/decompose/SKILL.md', '\n<!-- seeded drift -->\n');
 
       const drifted = await isolatedSync(() => runRenderGuard({ cwd: root, regenerateAgents: () => {} }));
       expect(drifted.ok, 'drift in the rendered tree must fail the guard').toBe(false);

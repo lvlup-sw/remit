@@ -40,6 +40,11 @@ describe('typed plan soundness', () => {
     expect(validateDesignRecord(snapshot([task('T-01'), task('T-1', { blockedBy: ['T-01'] })])).passed).toBe(true);
     expect(codes(snapshot([task('T-01', { blockedBy: ['t-01', 'T-1'] })]))).toEqual(['UNKNOWN_DEPENDENCY', 'UNKNOWN_DEPENDENCY']);
   });
+  it('refuses a task ID that collides with a requirement ID', () => {
+    expect(validateDesignRecord(snapshot([task('DR-1')]))).toMatchObject({ passed: false, findings: [
+      { code: 'DUPLICATE_UNIT_ID', taskIds: ['DR-1'], requirementIds: ['DR-1'] },
+    ] });
+  });
   it('refuses self dependencies and disconnected cycles', () => {
     expect(codes(snapshot([task('T-01', { blockedBy: ['T-01'] })]))).toContain('SELF_DEPENDENCY');
     expect(codes(snapshot([task('a'), task('b', { blockedBy: ['c'] }), task('c', { blockedBy: ['b'] })]))).toContain('DEPENDENCY_CYCLE');

@@ -26,7 +26,7 @@ The lvlup-sw CI contract fixes this path. Each step in
 second person reviews each change to the gate. The admission build reads the
 pipeline from `main`, so a change takes effect for other PRs after it merges.
 
-Pin the public `@lvlup-sw/strategos-contracts` version exactly and commit the resulting npm lockfile. The lane validates its package sources and installs without registry credentials.
+Pin the public `@lvlup-sw/bifrost-contracts` version exactly and commit the resulting npm lockfile. The lane validates its package sources and installs without registry credentials.
 
 To bump Bun, publish a new `ci-worker-remit-validation` image, put its
 digest in `.buildkite/pipeline.yml`, and merge that first. Then merge the

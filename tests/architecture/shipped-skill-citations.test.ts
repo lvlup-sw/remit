@@ -33,13 +33,13 @@ const CITATION = /@skills\/([A-Za-z0-9_][A-Za-z0-9._/-]*)/g;
  * The fewest runtime trees, shipped files and citations that the live check must read. A smaller count means a broken scan.
  * The shared catalog and harness entry points accounted for 112 distinct files at the cutover.
  */
-const FLOOR = { runtimes: 6, files: 112, citations: 250 } as const;
+const FLOOR = { runtimes: 6, files: 23, citations: 30 } as const;
 
 /** A shipped file that an install of the runtime carries. */
 interface ShippedFile {
   /** The repo-relative path of the file. */
   readonly path: string;
-  /** The name of the file across the runtimes, such as `skills/oneshot/SKILL.md`. A register entry names this value. */
+  /** The name of the file across the runtimes, such as `skills/execute-capsule/SKILL.md`. A register entry names this value. */
   readonly source: string;
   readonly text: string;
 }
@@ -81,7 +81,7 @@ const UNSHIPPED_LADDER =
  * because a citation joins it only when it is older than this check. An entry that names no dangling citation fails.
  */
 const REGISTER: readonly RegisteredCitation[] = [
-  { source: 'skills/oneshot/SKILL.md', citation: '_shared/references/verification.md', reason: UNSHIPPED_LADDER, owner: 'Reed' },
+  { source: 'skills/execute-capsule/SKILL.md', citation: '_shared/references/verification.md', reason: UNSHIPPED_LADDER, owner: 'Reed' },
 ];
 
 /** A citation of a shipped file that does not resolve in the tree of a runtime. */
@@ -213,8 +213,8 @@ describe('ShippedSkillCitations — each @skills citation of a shipped file reso
     expect(files.size).toBeGreaterThanOrEqual(FLOOR.files);
     expect(citations.length).toBeGreaterThanOrEqual(FLOOR.citations);
     for (const tree of world.trees) {
-      expect(tree.skills.has('delegate'), `${tree.runtime} installs no delegate skill`).toBe(true);
-      expect(tree.skills.has('oneshot'), `${tree.runtime} installs no oneshot skill`).toBe(true);
+      expect(tree.skills.has('execute-capsule'), `${tree.runtime} installs no delegate skill`).toBe(true);
+      expect(tree.skills.has('decompose'), `${tree.runtime} installs no oneshot skill`).toBe(true);
     }
   });
 
@@ -226,7 +226,7 @@ describe('ShippedSkillCitations — each @skills citation of a shipped file reso
   /** The probe-command reference of the declared tests ships in the delegate skill of each runtime, with the `test:files` rule. */
   it('ShippedSkillCitations_ProbeTestCommand_ShipsInEachRuntimeTree', () => {
     for (const tree of liveWorld().trees) {
-      const reference = tree.files.find((file) => file.source === 'skills/delegate/references/testing-patterns.md');
+      const reference = tree.files.find((file) => file.source === 'skills/execute-capsule/references/testing-patterns.md');
       expect(reference, `${tree.runtime} ships no delegate testing reference`).toBeDefined();
       expect(reference?.text).toContain('npm run test:files -- <files>');
       expect(reference?.text).toContain('The script comes first, also when `.remit.yml` sets `test`.');
@@ -254,21 +254,21 @@ describe('ShippedSkillCitations — each @skills citation of a shipped file reso
     const dangling: ShippedFile = {
       path: 'seeded/dangling.md',
       source: 'seeded/dangling.md',
-      text: 'See `@skills/delegate/references/no-such-reference.md`.',
+      text: 'See `@skills/execute-capsule/references/no-such-reference.md`.',
     };
     const twin: ShippedFile = {
       path: 'seeded/twin.md',
       source: 'seeded/twin.md',
-      text: 'See `@skills/delegate/references/testing-patterns.md`.',
+      text: 'See `@skills/execute-capsule/references/testing-patterns.md`.',
     };
     expect(citationProblems(withSeededFile(world, twin), REGISTER)).toEqual([]);
     expect(citationProblems(withSeededFile(world, dangling), REGISTER)).toEqual([
-      `seeded/dangling.md: @skills/delegate/references/no-such-reference.md does not resolve in the ${runtime} skill tree`,
+      `seeded/dangling.md: @skills/execute-capsule/references/no-such-reference.md does not resolve in the ${runtime} skill tree`,
     ]);
 
-    const escaping: ShippedFile = { ...twin, text: 'See @skills/delegate/../oneshot/SKILL.md.' };
+    const escaping: ShippedFile = { ...twin, text: 'See @skills/execute-capsule/../execute-capsule/SKILL.md.' };
     expect(citationProblems(withSeededFile(world, escaping), REGISTER)).toEqual([
-      `seeded/twin.md: @skills/delegate/../oneshot/SKILL.md does not resolve in the ${runtime} skill tree`,
+      `seeded/twin.md: @skills/execute-capsule/../execute-capsule/SKILL.md does not resolve in the ${runtime} skill tree`,
     ]);
   });
 
@@ -278,9 +278,9 @@ describe('ShippedSkillCitations — each @skills citation of a shipped file reso
     const [entry] = REGISTER;
     expect(entry).toBeDefined();
     if (entry === undefined) return;
-    const stale: RegisteredCitation = { ...entry, source: 'skills/oneshot/references/none.md' };
+    const stale: RegisteredCitation = { ...entry, source: 'skills/execute-capsule/references/none.md' };
     expect(citationProblems(world, [...REGISTER, stale])).toEqual([
-      'the register entry skills/oneshot/references/none.md -> @skills/_shared/references/verification.md names no dangling citation',
+      'the register entry skills/execute-capsule/references/none.md -> @skills/_shared/references/verification.md names no dangling citation',
     ]);
     const rest = REGISTER.filter((candidate) => candidate !== entry);
     expect(citationProblems(world, [{ ...entry, owner: ' ', reason: '' }, ...rest])).toEqual([

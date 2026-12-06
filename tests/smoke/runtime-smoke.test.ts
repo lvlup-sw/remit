@@ -11,7 +11,7 @@ describe('shared skill catalog smoke test', () => {
     expect(readdirSync(root)).toEqual(['standard']);
     const shared = join(root, 'standard');
     const names = readdirSync(shared);
-    expect(names).toEqual(expect.arrayContaining(['decompose', 'delegate', 'refactor', 'test-campaign']));
+    expect(names.sort()).toEqual(['decompose', 'execute-capsule', 'test-campaign']);
     for (const name of names) {
       const file = readFileSync(join(shared, name, 'SKILL.md'), 'utf8');
       const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(file)?.[1];

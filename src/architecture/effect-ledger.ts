@@ -177,12 +177,6 @@ const THIRD_PARTY_NETWORK_CLIENTS: ReadonlySet<string> = new Set([
  * so one entry covers all subpaths.
  */
 export const INERT_DEPENDENCIES: ReadonlySet<string> = new Set([
-  /**
-   * Zod schemas and types emitted from TypeSpec. Its manifest sets
-   * `sideEffects: false`, `zod` is its only package import, and its `dist/`
-   * holds no `node:` builtin, `fetch` or socket.
-   */
-  '@lvlup-sw/strategos-contracts',
   /** Embedded SQLite driver. The `storage/` rule owns its filesystem effect. */
   'better-sqlite3',
   /** Argument parser. It works on strings only. */
@@ -229,8 +223,9 @@ export function packageNameOf(spec: string): string {
  * `unvetted-dependency:<pkg>`, so that it does not look like a named client.
  *
  * The order is: remote URLs, builtin schemes and names, relative paths, named
- * clients, then the fallback. A relative import is inert, because the scan
- * judges the target module on its own.
+ * clients, then the fallback. A relative import is inert because the scan
+ * judges the target module on its own. The Bifrost workflow entry point
+ * re-exports the pinned Strategos schemas.
  */
 export function classifySpecifier(
   spec: string,
@@ -256,6 +251,7 @@ export function classifySpecifier(
 
   const pkg = packageNameOf(spec);
   if (THIRD_PARTY_NETWORK_CLIENTS.has(pkg)) return network(spec);
+  if (spec === '@lvlup-sw/bifrost-contracts/workflow') return undefined;
   if (INERT_DEPENDENCIES.has(pkg)) return undefined;
   return network(`unvetted-dependency:${pkg}`);
 }

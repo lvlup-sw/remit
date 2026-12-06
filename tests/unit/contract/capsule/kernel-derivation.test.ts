@@ -5,7 +5,7 @@
 // Those assertions read the installed package and not a recorded constant, so
 // they do not compare our work to our work.
 //
-// @oracle-sources: @lvlup-sw/strategos-contracts read from node_modules, whose emitted JSON Schema is one side of every equivalence assertion here and is produced by a package this repository does not author, ../../../../src/contract/capsule/remit-capsule.ts, read as TEXT for the transform-application denominator rather than imported, so a call site added there reaches this file whether or not anyone remembers it
+// @oracle-sources: @lvlup-sw/bifrost-contracts/workflow read from node_modules, whose emitted JSON Schema is one side of every equivalence assertion here and is produced by a package this repository does not author, ../../../../src/contract/capsule/remit-capsule.ts, read as TEXT for the transform-application denominator rather than imported, so a call site added there reaches this file whether or not anyone remembers it
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,7 @@ import {
   WorkflowAuthorityStatementV1Schema,
   WorkflowAuthorityV1Schema,
   WorkflowDefinitionV1Schema,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 
 import {
   HANDLED_ZOD_NODE_TYPES,

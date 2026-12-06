@@ -718,6 +718,8 @@ export function isPidAlive(pid: number): boolean { return pid > 0; }`;
       evidence: 'child_process',
     });
     expect(classifySpecifier('bun:sqlite')).toBeUndefined();
+    expect(classifySpecifier('@lvlup-sw/bifrost-contracts/workflow')).toBeUndefined();
+    expect(classifySpecifier('@lvlup-sw/bifrost-contracts')?.effectClass).toBe('network');
     for (const pkg of INERT_DEPENDENCIES) {
       expect(classifySpecifier(pkg), `${pkg} is allowlisted so must classify inert`).toBeUndefined();
     }

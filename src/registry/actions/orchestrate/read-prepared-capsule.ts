@@ -10,7 +10,7 @@ import type { BuiltinToolAction } from '../../types.js';
 export const readPreparedCapsuleActions: readonly BuiltinToolAction[] = [
   withActionContract({
     name: 'read_prepared_capsule',
-    description: 'Read a bounded page of task contexts and result contracts from the named historical compiler-8 prepared capsule. Use the exact streamId and capsuleVersion from prepare, then follow data.continuation. Offset defaults to 0 and limit to 10. Reads pinned custody only; missing or invalid custody refuses without regeneration or writes. Compiler-7 receipts retain their existing detail affordance.',
+    description: 'Read task pages from the exact prepared capsule. Follow data.continuation. For the full capsule, pass part=bytes and follow nextOffset. Decode and join the base64 pages, then verify capsuleDigest.',
     schema: ReadPreparedCapsuleArguments,
     phases: ALL_PHASES,
     roles: ROLE_ANY,

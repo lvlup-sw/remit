@@ -7,11 +7,9 @@ build copies the shared skill catalog into `rendered/skills/standard/`.
 Every harness uses the same skill text. Installation paths, command aliases, and
 native agent definitions follow harness conventions.
 
-Content is grouped by DOMAIN rather than by artifact kind — `design/`,
-`delivery/`, `review/`, `synthesis/`, `continuity/`, `governance/`,
-`remediation/`, `harness/`, plus `_shared/`. A domain holds its own
-`commands/`, `skills/` and their `references/` together, so everything one
-workflow needs is in one place.
+The shipped skills live in `design/`, `delivery/`, and `review/`.
+The `continuity/` and `harness/` domains hold supporting content,
+and `_shared/` holds shared references.
 
 ## What belongs here
 

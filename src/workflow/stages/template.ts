@@ -4,7 +4,7 @@
  * Settle advances by index. A stage with a rework bound can return to an earlier stage.
  */
 
-import type { ActionGuaranteeV1, ActionPredicateV1 } from '@lvlup-sw/strategos-contracts';
+import type { ActionGuaranteeV1, ActionPredicateV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 /** The name of a built-in workflow type. */
 export type BuiltInWorkflowType = 'feature' | 'debug' | 'refactor' | 'oneshot' | 'discovery';

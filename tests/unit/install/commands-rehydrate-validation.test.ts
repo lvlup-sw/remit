@@ -1,5 +1,5 @@
 /**
- * Content checks on the rehydrate skill source, `content/continuity/skills/rehydrate/SKILL.md`.
+ * Content checks on the rehydrate skill source, `content/delivery/skills/execute-capsule/references/resume.md`.
  * The skill is read-only: it reads the stored workflow with `remit describe` and the capsule with `remit capsule`.
  * It reads existence from `workflowExists`, never from a state file on disk, and it names no write.
  * The checks read the Markdown only and run no skill.
@@ -7,9 +7,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { skillPath as resolveSkillPath } from '../../../tools/test-helpers/content-tree.js';
+import { skillReference as resolveSkillReference } from '../../../tools/test-helpers/content-tree.js';
 
-const skillPath = resolveSkillPath('rehydrate');
+const skillPath = resolveSkillReference('execute-capsule', 'resume.md');
 
 describe('RehydrateSkill_ReadsOnly', () => {
   const body = readFileSync(skillPath, 'utf-8');

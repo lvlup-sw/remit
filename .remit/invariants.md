@@ -375,7 +375,7 @@ invariants:
       - "git documentation — `git merge --abort`, `git reset --keep`:
         https://git-scm.com/docs/git-reset"
     references:
-      - content/delivery/skills/delegate/SKILL.md
+      - content/delivery/skills/execute-capsule/SKILL.md
       - lvlup-sw/docs:remit/docs/architecture/runtime.md#§5
 
   - id: INV-15

@@ -6,10 +6,10 @@ import { loadInvariants } from '../../../src/workflow/policy/invariants-loader.j
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
-const IDEATE_COMMAND = path.join(REPO_ROOT, 'rendered/commands/ideate.md');
+const IDEATE_COMMAND = path.join(REPO_ROOT, 'rendered/skills/standard/decompose/SKILL.md');
 const IDEATE_SKILL = path.join(
   REPO_ROOT,
-  'content/design/skills/ideate/SKILL.md',
+  'content/design/skills/decompose/SKILL.md',
 );
 const INVARIANTS_DOC = path.join(REPO_ROOT, '.remit/invariants.md');
 
@@ -22,10 +22,10 @@ describe('ideate first-turn invariant surfacing (#1260)', () => {
     const ideate = fs.readFileSync(IDEATE_COMMAND, 'utf8');
     const skill = fs.readFileSync(IDEATE_SKILL, 'utf8');
 
-    expect(ideate).toContain('@skills/ideate/SKILL.md');
+    expect(ideate).toContain('.remit/invariants.md');
 
     expect(skill).toContain('.remit/invariants.md');
-    expect(skill.toLowerCase()).toContain('constraint anchoring');
+    expect(skill.toLowerCase()).toContain('constraints');
   });
 
   /**

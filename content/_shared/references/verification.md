@@ -64,10 +64,10 @@ remediation text rather than failed.
 
 The verification profile resolves a probe command for the declared test files.
 That command, and the `test:files` script that selects it, are in
-`@skills/delegate/references/testing-patterns.md`, which every runtime ships.
+`@skills/execute-capsule/references/testing-patterns.md`, which every runtime ships.
 
-For test code patterns and examples, see `@skills/delegate/references/testing-patterns.md`.
-For property-based testing templates, see `@skills/delegate/references/pbt-patterns.md`.
+For test code patterns and examples, see `@skills/execute-capsule/references/testing-patterns.md`.
+For property-based testing templates, see `@skills/execute-capsule/references/pbt-patterns.md`.
 
 Property tests are written alongside the example tests. They complement, not replace, example tests.
 

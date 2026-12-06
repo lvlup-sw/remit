@@ -37,7 +37,7 @@ const REPLY_MODULES: readonly string[] = [
 const REPLY_FIELDS: ReadonlySet<string> = new Set(['suggestedFix', 'expectedShape']);
 
 /** The census reads at least this many Markdown files. The content tree held 98 after every workflow skill spoke prepare and settle. */
-const MIN_CONTENT_FILES = 92;
+const MIN_CONTENT_FILES = 26;
 
 /** The census reads at least one reply from each named live module. */
 const MIN_REPLIES_PER_MODULE = 1;
@@ -303,7 +303,7 @@ describe('TaskCompletionTextCensus — completion texts name a gated writer', ()
     const settle = orchestrate?.actions.find((action) => action.name === 'settle');
     expect(completionDescriptionProblems(settle?.description ?? '')).toEqual([]);
 
-    const delegation = readFileSync(join(REPO_ROOT, CONTENT_ROOT, 'delivery/skills/delegate/SKILL.md'), 'utf8');
+    const delegation = readFileSync(join(REPO_ROOT, CONTENT_ROOT, 'delivery/skills/execute-capsule/references/settlement.md'), 'utf8');
     expect(delegation).toContain('remit settle --input settle-request.json');
   });
 
@@ -384,7 +384,7 @@ describe('TaskCompletionTextCensus — completion texts name a gated writer', ()
 
   /** A write seeded into a real skill file fails the census, and the same write in an excused file does not. */
   it('TaskCompletionTextCensus_SeededWriteInARealSkill_IsUnexcused', () => {
-    const site = 'content/remediation/skills/debug/SKILL.md';
+    const site = 'content/design/skills/decompose/SKILL.md';
     const markdown = readFileSync(join(REPO_ROOT, site), 'utf8');
     expect(unexcused(findingsIn(markdownUnits(site, markdown)), EXCEPTIONS)).toEqual([]);
 

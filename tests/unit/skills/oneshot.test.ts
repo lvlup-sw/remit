@@ -9,10 +9,10 @@ import { skillPath as resolveSkillPath } from '../../../tools/test-helpers/conte
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const skillsSrcDir = resolve(__dirname, '../../../content');
-const skillPath = resolveSkillPath('oneshot');
+const skillPath = resolveSkillPath('execute-capsule');
 
 function readSkill(): string {
-  return readFileSync(skillPath, 'utf-8');
+  return [skillPath, ...['tracks', 'prepare', 'settlement'].map(name => resolve(dirname(skillPath), 'references', name + '.md'))].map(file => readFileSync(file, 'utf-8')).join('\n');
 }
 
 interface ParsedSkill {
@@ -50,7 +50,7 @@ describe('oneshot skill — frontmatter', () => {
     const parsed = parseSkill(raw);
     expect(parsed.fields.name).toBeDefined();
     expect(parsed.fields.name).toMatch(/^[a-z][a-z0-9-]*$/);
-    expect(parsed.fields.name).toBe('oneshot');
+    expect(parsed.fields.name).toBe('execute-capsule');
   });
 
   /** The length check ignores one quote character at each end of the value. */
@@ -132,7 +132,7 @@ describe('oneshot skill — body content invariants', () => {
 describe('oneshot skill — slash command wrapper', () => {
   const commandPath = resolve(
     __dirname,
-    '../../../rendered/commands/oneshot.md');
+    '../../../rendered/commands/execute-capsule.md');
 
   it('oneshotCommand_existsAndHasFrontmatter', () => {
     const raw = readFileSync(commandPath, 'utf-8');
@@ -141,6 +141,6 @@ describe('oneshot skill — slash command wrapper', () => {
 
   it('oneshotCommand_referencesOneshotSkill', () => {
     const raw = readFileSync(commandPath, 'utf-8');
-    expect(raw).toMatch(/@skills\/oneshot\/SKILL\.md/);
+    expect(raw).toMatch(/@skills\/execute-capsule\/SKILL\.md/);
   });
 });

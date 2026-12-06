@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { WorkflowDefinitionV1Schema } from '@lvlup-sw/strategos-contracts';
+import { WorkflowDefinitionV1Schema } from '@lvlup-sw/bifrost-contracts/workflow';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { capsuleDigest, contentDigest } from '../../../../src/contract/capsule/capsule-digest.js';

@@ -4,13 +4,19 @@
  * A link, a relation or a custom predicate stays unresolved.
  */
 
-import type { ActionGuaranteeV1, ActionLiteralV1, ActionPredicateV1 } from '@lvlup-sw/strategos-contracts';
+import type { ActionGuaranteeV1, ActionLiteralV1, ActionPredicateV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 /** The result of one predicate. `unresolved` admits nothing. */
 export type GuaranteeOutcome = 'true' | 'false' | 'unresolved';
 
 /** A fact value that a property comparison can read. */
 export type FactValue = string | number | boolean | null;
+
+/** A value that the evaluator only reads: each object member and each array is read-only. */
+type ReadonlyDeep<T> = T extends readonly (infer E)[] ? readonly ReadonlyDeep<E>[] : T extends object ? { readonly [K in keyof T]: ReadonlyDeep<T[K]> } : T;
+
+/** A predicate that the evaluator reads. A frozen table of the contract gives its guards in this form. */
+export type ReadonlyActionPredicate = ReadonlyDeep<ActionPredicateV1>;
 
 /** True when the outcome admits the next stage. */
 export function guaranteeHolds(guarantee: ActionGuaranteeV1, facts: Readonly<Record<string, FactValue>>): boolean {
@@ -19,7 +25,7 @@ export function guaranteeHolds(guarantee: ActionGuaranteeV1, facts: Readonly<Rec
 
 /** Evaluates one predicate against the fact record. */
 export function evaluatePredicate(
-  predicate: ActionPredicateV1,
+  predicate: ReadonlyActionPredicate,
   facts: Readonly<Record<string, FactValue>>,
 ): GuaranteeOutcome {
   switch (predicate.kind) {

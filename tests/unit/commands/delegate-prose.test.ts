@@ -6,19 +6,19 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 /** The delegate skill source. The `delegate` command is a shim that points to this skill. */
-const DELEGATE_SKILL = path.join(REPO_ROOT, 'content/delivery/skills/delegate/SKILL.md');
+const DELEGATE_SKILL = path.join(REPO_ROOT, 'content/delivery/skills/execute-capsule/SKILL.md');
 
 describe('delegate skill canonical event and CLI discipline', () => {
   /** The skill attributes task assignment to prepare and leaves event names in the runtime contract. */
   it('DelegateSkill_AnnouncesNoTaskItself_TheRuntimeLeavesTheAssignment', () => {
-    const body = fs.readFileSync(DELEGATE_SKILL, 'utf8');
+    const body = [DELEGATE_SKILL, ...['prepare', 'settlement'].map(n => path.join(path.dirname(DELEGATE_SKILL), 'references', n + '.md'))].map(f => fs.readFileSync(f, 'utf8')).join('\n');
     expect(body).toMatch(/`prepare` records each new task[^\n]*prepared record/);
     expect(body).not.toContain('task.assigned');
   });
 
   /** Every Remit call of the skill goes through the CLI: no MCP tool call and no MCP prefix. */
   it('DelegateSkill_CallsRemitThroughTheCliOnly', () => {
-    const body = fs.readFileSync(DELEGATE_SKILL, 'utf8');
+    const body = [DELEGATE_SKILL, ...['prepare', 'settlement'].map(n => path.join(path.dirname(DELEGATE_SKILL), 'references', n + '.md'))].map(f => fs.readFileSync(f, 'utf8')).join('\n');
     expect(body).toMatch(/remit prepare/);
     expect(body).toMatch(/remit settle/);
     expect(body).not.toMatch(/mcp__[^ ]+/);
@@ -27,24 +27,24 @@ describe('delegate skill canonical event and CLI discipline', () => {
 
   /** The skill names its handoffs with portable skill references. */
   it('DelegateCommand_AutoChain_UsesTransitionActionNotImplicitUpdate', () => {
-    const body = fs.readFileSync(DELEGATE_SKILL, 'utf8');
+    const body = [DELEGATE_SKILL, ...['prepare', 'settlement'].map(n => path.join(path.dirname(DELEGATE_SKILL), 'references', n + '.md'))].map(f => fs.readFileSync(f, 'utf8')).join('\n');
     expect(
       body,
       'delegate skill must name a portable skill handoff',
-    ).toMatch(/Load `@skills\/[^/]+\/SKILL\.md` with the feature ID/);
+    ).toMatch(/@skills\/test-campaign\/references\/approved-checks\.md/);
   });
 
   /** `review` is the only chain target. The `shepherd` skill owns the PR feedback workflow. */
   it('DelegateCommand_AutoChain_DocumentsTransitionTargets', () => {
-    const body = fs.readFileSync(DELEGATE_SKILL, 'utf8');
+    const body = [DELEGATE_SKILL, ...['prepare', 'settlement'].map(n => path.join(path.dirname(DELEGATE_SKILL), 'references', n + '.md'))].map(f => fs.readFileSync(f, 'utf8')).join('\n');
     expect(
       body,
       'delegate skill must auto-chain to the review phase',
-    ).toMatch(/Load `@skills\/review\/SKILL\.md` with the feature ID/);
+    ).toMatch(/independent reviewer.*\[critic instructions\]\(critic\.md\)/);
   });
 
   it('DelegateCommand_NoLegacy_UpdatesPhasePattern', () => {
-    const body = fs.readFileSync(DELEGATE_SKILL, 'utf8');
+    const body = [DELEGATE_SKILL, ...['prepare', 'settlement'].map(n => path.join(path.dirname(DELEGATE_SKILL), 'references', n + '.md'))].map(f => fs.readFileSync(f, 'utf8')).join('\n');
     expect(
       body,
       'delegate skill must not instruct `updates: { phase: ... }` pattern',

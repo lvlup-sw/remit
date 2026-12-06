@@ -14,7 +14,7 @@
 import path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkflowDefinitionV1 } from '@lvlup-sw/strategos-contracts';
+import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 import { contentDigest } from '../../../../src/contract/capsule/capsule-digest.js';
 import type { RemitCapsuleV1 } from '../../../../src/contract/capsule/remit-capsule.js';

@@ -172,7 +172,7 @@ describe.skipIf(process.platform === 'win32')('packaged bootstrap schedules', ()
       try {
         expect(await hold.wait()).toMatchObject({ commit: fixture.repository.baseCommit });
         expect(fixture.ledger().rows).toEqual([]);
-        await fixture.writePlan(original.bytes.toString() + '\nEdited after approval.\n');
+        await fixture.writePlan(original.bytes.toString() + '\n## Additional rationale\nEdited after approval.\n');
         await hold.release();
         const first = data((await pending).envelope);
         expect(first.capsule).toMatchObject({ provenance: { sources: expect.arrayContaining([

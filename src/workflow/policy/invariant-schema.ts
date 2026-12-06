@@ -1,10 +1,10 @@
 /** Strategos owns the catalog wire shape. Remit applies its local evaluation limits. */
-import { CheckNodeSchema as GeneratedCheckNodeSchema, EnforcementSchema as GeneratedEnforcementSchema, InvariantEntrySchema, type CheckNode, type InvariantEntry } from '@lvlup-sw/strategos-contracts';
+import { CheckNodeSchema as GeneratedCheckNodeSchema, EnforcementSchema as GeneratedEnforcementSchema, InvariantEntrySchema, type CheckNode, type InvariantEntry } from '@lvlup-sw/bifrost-contracts/workflow';
 import { z } from 'zod';
 
 import { checkPatternProblem, MAX_CHECK_GLOB_LENGTH } from './check-pattern.js';
 
-export type { CheckNode, Enforcement, InvariantEntry as InvariantEntryV3 } from '@lvlup-sw/strategos-contracts';
+export type { CheckNode, Enforcement, InvariantEntry as InvariantEntryV3 } from '@lvlup-sw/bifrost-contracts/workflow';
 export type CheckLeaf = Extract<CheckNode, { kind: string }>;
 export type LeafKind = CheckLeaf['kind'];
 
