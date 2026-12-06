@@ -3,42 +3,34 @@
   <img src="docs/public/brand/remit/light-lockup.svg" alt="Remit" width="300">
 </picture>
 
-# Verify an agent's work against the design you planned
+# Make design decisions explicit before agents build
 
 <!-- homepage:intro -->
 
-Remit verifies **semantic design intent** by checking whether an implementation delivers the behavior you planned. Its receipt ties each finding to a requirement and the evidence from the Git revision under review.
+Remit verifies design intent. Its plugin asks about open choices that would change what gets built. Remit records the approved requirements, decisions, and checks in a standard, queryable format. A fresh agent can pick up the approved work. After delivery, you can see which decisions Remit checked and at which Git revision.
 
 <!-- /homepage:intro -->
 
 [Read the Remit docs](https://remit.lvlup.software/docs/)
 
-## What is design verification?
+## What is design intent verification?
 
-We define design verification as determining whether a specific implementation satisfies the observable requirements of an approved design. The design specifies what must be true under given conditions. Each verdict applies to the revision and conditions covered by the evidence.
+Design intent verification makes the intended behavior explicit, then checks the delivered code against it.
+
+“Handle duplicate payment webhooks” leaves a choice open. After a payment succeeds, does a retry get the original success response or a duplicate error? You choose the original success response and one charge. Remit carries that decision from approval to implementation and records the evidence from the delivered Git revision.
 
 <picture>
   <source media="(max-width: 40rem)" srcset="docs/public/brand/remit/verification-verdict-compact.svg">
-  <img src="docs/public/brand/remit/verification-verdict.svg" width="800" alt="Settlement finds that replaying a webhook charges twice. After the deduplication fix, the replay test passes on the landed revision.">
+  <img src="docs/public/brand/remit/verification-verdict.svg" width="800" alt="The author chooses to return the original success response on retry and charge once. Remit records the decision and its expected result. The worker records a duplicate error on the base. On the landed commit, the same check passes and Remit records the decision as verified.">
 </picture>
 
-## How does Remit check the work?
+## How Remit carries decisions into the work
 
-Remit stores the tasks and approved checks in a local artifact called a **capsule**. The agent uses it to guide the work, and Remit uses it to verify the result.
+The plugin looks up settled decisions for the files in scope before it asks new questions. You can approve a proposed answer, supply your own, or leave the choice to the builder. Remit links the approved requirements and decisions to the tasks in a versioned **capsule**. A fresh agent can resume from that capsule and read the same approved terms.
 
-<!-- homepage:workflow -->
+![Decompose records the author’s decisions. Execute-capsule gives a fresh builder the pinned tasks. Test-campaign supplies base evidence for approved checks. Settle checks the landed commit and records the outcome.](docs/public/brand/remit/design-units-workflow.svg)
 
-| Step | What happens |
-| --- | --- |
-| **Prepare** | Pin requirements and checks in a capsule. |
-| **Execute** | Your agent implements the tasks and returns evidence. |
-| **Settle** | Check the revision against the capsule and record a receipt. |
-
-<!-- /homepage:workflow -->
-
-![Decompose records the author’s decisions. Execute-capsule passes pinned tasks to a fresh builder. Test-campaign supplies base evidence for approved checks, and settle records the landed outcome.](docs/public/brand/remit/design-units-workflow.svg)
-
-If the design changes during implementation, review and approve the revised requirements. Remit prepares a new capsule when the revision affects the work being settled.
+Use `remit design` to look up decisions by file, inspect the requirements for a task, or read a decision’s history as JSON. If a later design replaces a settled decision, name the earlier record so future work can follow the replacement.
 
 ## Install
 
@@ -76,18 +68,24 @@ Upgrade the CLI and plugin together. If your prompts or scripts invoke a retired
 
 Give your agent an existing design artifact, like an `.md` or `.html` file. Ask it to prepare the design with the plugin’s `decompose` skill.
 
-1. **Review the typed plan.** The skill keeps the source intact and writes a plan in your checkout. It traces each requirement to its source, a task, and an observable check. The agent asks you to resolve ambiguities that affect the work. Before the approval, it asks about at most 12 open points in one message.
+1. **Review the typed plan.** The skill keeps the source intact and writes a plan in your checkout. It traces requirements to their source and links them to tasks and any approved checks. The agent asks you to resolve ambiguities that affect the work. Before the approval, it asks about at most 12 open points in one message.
 2. **Approve and prepare.** Approve the exact plan file and authorize the workflow to start. The agent calls `remit prepare` with the approved file’s digest. If Remit asks for approval of the verification profile or invariant policy, review those terms before the agent retries. The prepared capsule gives the harness its task packets.
 
 3. **Hand off the capsule.** Copy the feature ID and capsule version from the prepare receipt. Open a fresh session in the same repository and give the agent this request, filling in both values:
 
    > Use `execute-capsule` for feature `<featureId>`, capsule version `<version>`. Recover the pinned task packets, implement the approved decisions, and settle the work.
 
-4. **Read the result.** For an approved decision check, the worker follows `test-campaign` and records the test result on the pinned base. Settlement runs the check again on the landed commit. A base failure followed by a landed pass earns `verified`. Two passes earn `settled-under` with the note `cannot-fail`. Inspect the recorded decision and its evidence with:
+4. **Read the result.** For an approved decision check, the worker follows `test-campaign` and records the test result on the pinned base. Remit checks the base evidence and runs the same test on the landed commit. A base failure followed by a landed pass earns `verified`. Two passes earn `settled-under` with the note `cannot-fail`. Inspect the recorded decision and its evidence with:
 
    ```sh
    remit design --history '<featureId>#<decisionId>' --json
    ```
+
+To look up the design decisions for a file before you change it, run this command.
+
+```sh
+remit design --files src/payments/webhooks.ts --json
+```
 
 For a CLI integration, inspect the request and response schemas for your installed version:
 
@@ -101,6 +99,10 @@ Pass a request file with `--input`, for example:
 ```sh
 remit prepare --input prepare-request.json --json
 ```
+
+## Benchmarks
+
+In the held-out handoffs, builders given explicit answers via a capsule violated 16 of 59 design obligations. Builders given blanket approval violated 27 of 59 with a capsule. All 32 trees across the four conditions passed public CI. The comparison between a capsule and plain text with the same answers was inconclusive. In development, all six asks with access to a prior decision reused it. [Read the experiment results](https://github.com/lvlup-sw/remit/issues/2395).
 
 ## Build and contribute
 

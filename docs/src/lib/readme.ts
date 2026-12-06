@@ -3,7 +3,7 @@ import readme from '../../../README.md?raw';
 
 const markdown = await createMarkdownProcessor({ syntaxHighlight: false });
 
-export async function readmeExcerpt(name: 'intro' | 'workflow' | 'install') {
+export async function readmeExcerpt(name: 'intro' | 'install') {
   const start = `<!-- homepage:${name} -->`;
   const end = `<!-- /homepage:${name} -->`;
   const first = readme.indexOf(start);
