@@ -84,19 +84,11 @@ printf '#!/usr/bin/env bash\ncat <<EOF\nit'"'"'s a body\nEOF\n# wave 3 cleanup\n
 check "LintComments_ShellCommentAfterHeredoc_ExitsOne" 1 "$(gate --files "$FX_DIR/fixture.sh" --no-admission --baseline "$TMP/empty.tsv")"
 rm -f "$FX_DIR/fixture.sh"
 
-if git cat-file -e "HEAD:$BASELINE" 2>/dev/null; then
-  LINE="$(git show "HEAD:$BASELINE" | head -1)"
-  FILE="$(cut -f1 <<<"$LINE")"
-  ENTRY="$(cut -f2 <<<"$LINE")"
-  COUNT="$(cut -f3 <<<"$LINE")"
-  awk -F'\t' -v f="$FILE" -v h="$ENTRY" -v c="$((COUNT + 1))" 'BEGIN { OFS = "\t" } $1 == f && $2 == h { $3 = c } { print }' \
-    "$TMP/baseline.tsv" > "$BASELINE"
-  check "LintComments_HandGrownEntry_ExitsOne" 1 "$(gate --files "$FILE" --base HEAD)"
-  expect_output "LintComments_HandGrownEntry_FailsAdmission" "grew from $COUNT to $((COUNT + 1))|only $COUNT existed at HEAD"
-  cp "$TMP/baseline.tsv" "$BASELINE"
-else
-  echo "  skip: LintComments_HandGrownEntry (HEAD has no baseline to compare with)"
-fi
+printf '%s\nexport const a = 1;\n' "$OFFENDER" > "$FX"
+printf '%s\t%s\t1\n' "$FX" "$HASH" >> "$BASELINE"
+check "LintComments_HandGrownEntry_ExitsOne" 1 "$(gate --files "$FX" --base HEAD)"
+expect_output "LintComments_HandGrownEntry_FailsAdmission" 'grew from 0 to 1'
+cp "$TMP/baseline.tsv" "$BASELINE"
 
 printf '/** The retry budget is three attempts. */\nexport const a = 1;\n' > "$FX"
 check "LintComments_MissingConfig_ExitsTwo" 2 "$(gate --files "$FX" --no-admission --config eslint.MISSING.js)"

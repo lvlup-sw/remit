@@ -5,12 +5,12 @@
 // resolves against the working directory). The scan follows a value through
 // variables, assignments, object fields, array `map` and `filter`, helper
 // functions with their real arguments, and relative imports. A write records
-// the `process.env` switch that guards it; a `main` that runs only as the
+// the `process.env` switch that guards it. A `main` that runs only as the
 // entry point is not test code.
 //
-// It cannot see a write done by a child process (a build, `git`, a shell), a
-// path that arrives through a callback argument or a class field, or an fs
-// function called under another name. Tests import this module, never `src/`.
+// The scan cannot see writes by child processes. It also misses paths from
+// callbacks or class fields and calls to renamed file-system functions.
+// Tests import this module. Product code does not.
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -37,8 +37,8 @@ export type ModuleReader = (fromFile: string, specifier: string) => { fileName: 
 
 /**
  * The fs functions that change the file system, by name, and the positions of
- * their target paths. A copy or a link changes only its destination; a rename
- * changes both ends. `rmrf` and `rmrfAsync` are the repo's removal helpers.
+ * their target paths. Copies and links change only the destination. A rename
+ * changes both paths. `rmrf` and `rmrfAsync` are the repo's removal helpers.
  */
 const SINK_TARGETS: ReadonlyMap<string, readonly number[]> = new Map<string, readonly number[]>([
   ['writeFileSync', [0]],
@@ -143,7 +143,7 @@ interface Env {
 
 /** How a scan reaches other modules. */
 export interface ScanOptions {
-  /** Reads relative imports; without it an imported value counts as outside the checkout. */
+  /** Reads relative imports. Without a reader, imported values count as outside the checkout. */
   readonly reader?: ModuleReader;
   /**
    * Directories whose helpers the scan enters to find a write made with a
@@ -169,7 +169,7 @@ function scriptKindFor(fileName: string): ts.ScriptKind {
   return /\.[cm]?js$/.test(fileName) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
 }
 
-/** Parses a module and refuses a recovered parse, which could hide a write. */
+/** Rejects recovered parses because they can hide writes. */
 export function parseModuleOrThrow(fileName: string, source: string): ts.SourceFile {
   const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKindFor(fileName));
   const raw: unknown = Reflect.get(sourceFile, 'parseDiagnostics');

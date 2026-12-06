@@ -192,12 +192,6 @@ if [[ -f "$work/remit-summary.json" ]] && command -v buildkite-agent >/dev/null;
 fi
 if [[ "$suite" == static ]]; then
   phase "Checking shared TypeScript comment placement"
-  placement_status=0
-  node tools/conventions/typescript/check-comments.mjs --enrollment tools/conventions/enrollment.json --project remit-cli || placement_status=$?
-  case "$placement_status" in
-    0) ;;
-    1) echo "pr-lane: shared placement findings are advisory during enrollment" ;;
-    *) exit "$placement_status" ;;
-  esac
+  node tools/conventions/typescript/check-comments.mjs --enrollment tools/conventions/enrollment.json --project remit-cli
 fi
 exit "$status"

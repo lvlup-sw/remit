@@ -1,6 +1,4 @@
-// Tests for the repo sandbox: copies are exact, writes stay in the sandbox,
-// paths cannot escape it, a git sandbox starts clean, and removal runs the
-// temp-dir leak check.
+// Tests for exact copies, isolated paths, clean Git worktrees, and scratch leak checks.
 
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';

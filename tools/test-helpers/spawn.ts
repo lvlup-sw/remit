@@ -1,22 +1,20 @@
 // The one way test code starts a child process (#2029).
 //
-// A synchronous spawn blocks the vitest worker's event loop. While the loop is
-// blocked, the worker cannot read the reply to its own `onTaskUpdate` call, and
-// that call fails after 60 s. The block also adds up across tests, because the
-// runner does not yield between them. So a file of quick tests can still block
-// for a minute on a slow host, and the run then fails with no test named.
+// A synchronous spawn blocks the Vitest worker's event loop. The worker
+// cannot read its `onTaskUpdate` reply while blocked. The call times out
+// after 60 seconds. Blocks accumulate because the runner does not yield
+// between tests. A slow run can time out without naming a test.
 //
 // These helpers spawn asynchronously, so the loop stays free however slow the
-// child is. `isolatedSync` is for a test whose subject IS a synchronous spawn
-// API: it yields before and after the one call, so that call is the whole
-// blocked stretch. `tests/architecture/worker-loop-and-clock.test.ts` keeps
+// child is. Use `isolatedSync` to test a synchronous spawn API. It yields
+// before and after that call so the call alone blocks the loop. `tests/architecture/worker-loop-and-clock.test.ts` keeps
 // every other synchronous spawn out of test code.
 import { spawn } from 'node:child_process';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
 import { needsWindowsShell } from '../../src/utils/process.js';
 
-/** What a test may ask of a child process. */
+/** Options for a child process started by a test. */
 export interface SpawnOptions {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
@@ -34,7 +32,7 @@ export interface SpawnResult<T extends string | Buffer = string> {
   readonly signal: NodeJS.Signals | null;
   readonly stdout: T;
   readonly stderr: T;
-  /** Set when the child could not start, or when it hit `timeout`. */
+  /** A launch error or an expired timeout. */
   readonly error?: Error;
 }
 
@@ -67,7 +65,7 @@ function plan(
   return { file: command, argv: [...args], shell: options.shell ?? false };
 }
 
-/** Runs a child to completion and never rejects; the raw-bytes form of {@link spawnAsync}. */
+/** Runs a child to completion without rejection. The result contains raw bytes. */
 export function spawnAsyncBuffer(
   command: string,
   args: readonly string[] = [],

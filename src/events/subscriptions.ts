@@ -179,16 +179,16 @@ class Subscription {
    * above the cursor, so the initial drain delivers it. A later commit that the drain misses
    * moves the token, so a later tick drains it.
    *
-   * A clock with no scheduler runs Tier 1 only. The floor loop does not start when a listener
+   * The injected clock drives the Tier 2 poll floor. The floor interval is the
+   * per-call override or registry default. A clock with no scheduler runs Tier
+   * 1 only. The floor loop does not start when a listener
    * disposes the subscription during the initial drain.
    */
   constructor(
     private readonly filter: SubscriptionFilter,
     private readonly listener: SubscriptionListener,
     private readonly reader: SubscriptionEventReader,
-    /** The injectable clock that drives the Tier-2 poll floor. */
     private readonly clock: SubscriptionClock,
-    /** Effective Tier-2 poll-floor interval (per-call override or registry default). */
     readonly floorMs: number,
     fromSequence: number | undefined,
     private readonly onDispose: (sub: Subscription) => void,

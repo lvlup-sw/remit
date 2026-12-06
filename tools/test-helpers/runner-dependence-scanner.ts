@@ -956,9 +956,9 @@ function isExpectCall(node: ts.CallExpression): boolean {
 }
 
 /**
- * Every `expect()` in `source` whose subject is elapsed wall-clock time. Elapsed
- * time is a subtraction whose two sides both read the clock, directly or through
- * a variable set from a clock read, and every number derived from one. A subject
+ * Finds assertions about elapsed wall-clock time. Elapsed time is the difference
+ * between two clock readings. The scan follows variables and values derived from
+ * that difference. A subject
  * named like a duration (`durationMs`, `elapsed`) held under an upper bound also
  * counts. A calendar check such as `expect(expiry).toBeGreaterThan(Date.now())`
  * does not, and neither does a clock read used as a unique id.

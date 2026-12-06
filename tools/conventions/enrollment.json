@@ -5,7 +5,7 @@
       "id": "remit-cli",
       "commentPlacement": {
         "command": "npm run conventions:comments",
-        "mode": "advisory",
+        "mode": "required",
         "check": "static"
       },
       "owner": "Remit CLI maintainers",

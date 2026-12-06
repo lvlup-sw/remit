@@ -3,14 +3,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-// ─── Types ──────────────────────────────────────────────────────────────────
 
 /**
  * Result returned by {@link checkPluginRootCompatibility}.
  *
  * - `compatible: true, minRequired: null` — non-fatal warning (missing
- *   plugin.json, missing compat metadata). Callers should typically treat
- *   this as a soft advisory, not a hard failure.
+ *   plugin.json or compatibility metadata). Callers can report a warning.
  * - `compatible: true, minRequired: "<ver>"` — plugin declares a min
  *   version and the running binary satisfies it.
  * - `compatible: false` — declared `minBinaryVersion` is newer than the
@@ -23,17 +21,18 @@ export interface CompatResult {
   readonly message: string;
 }
 
-// ─── Semver Comparison ──────────────────────────────────────────────────────
 
-/** Compare binary and plugin versions using semver precedence. Missing minor or patch numbers default to zero. */
+/**
+ * Compare binary and plugin versions using SemVer precedence.
+ * Missing minor and patch versions count as zero. A prerelease precedes the
+ * corresponding release. Compare prerelease identifiers in order. Numeric
+ * identifiers precede text identifiers. A shorter matching sequence sorts first.
+ */
 export function compareSemver(a: string, b: string): number {
   const left = parseSemver(a);
   const right = parseSemver(b);
 
-  // Compare major/minor/patch in order.
   for (let i = 0; i < 3; i++) {
-    // `core` is a fixed 3-tuple, so these are always defined for i < 3;
-    // `?? 0` narrows the tuple-by-variable-index widening to `number`.
     const l = left.core[i] ?? 0;
     const r = right.core[i] ?? 0;
     if (l !== r) {
@@ -41,16 +40,12 @@ export function compareSemver(a: string, b: string): number {
     }
   }
 
-  // Semver §11: a version with a prerelease tag is LESS than the same
-  // release without one. If only one side has a prerelease, that side
-  // is smaller.
   const aHasPre = left.prerelease.length > 0;
   const bHasPre = right.prerelease.length > 0;
   if (aHasPre && !bHasPre) return -1;
   if (!aHasPre && bHasPre) return 1;
   if (!aHasPre && !bHasPre) return 0;
 
-  // Both have prerelease — compare identifier-by-identifier.
   const len = Math.min(left.prerelease.length, right.prerelease.length);
   for (let i = 0; i < len; i++) {
     const ai = left.prerelease[i] ?? '';
@@ -58,7 +53,6 @@ export function compareSemver(a: string, b: string): number {
     const aNum = /^[0-9]+$/.test(ai);
     const bNum = /^[0-9]+$/.test(bi);
 
-    // Numeric identifiers have lower precedence than alphanumeric.
     if (aNum && !bNum) return -1;
     if (!aNum && bNum) return 1;
 
@@ -71,7 +65,6 @@ export function compareSemver(a: string, b: string): number {
     }
   }
 
-  // Shorter prerelease list has lower precedence (semver §11).
   return left.prerelease.length - right.prerelease.length;
 }
 
@@ -81,12 +74,9 @@ interface ParsedSemver {
 }
 
 /**
- * Parse a semver-ish string into normalized components. Not exported —
- * callers should use {@link compareSemver}. See {@link compareSemver} for
- * the tolerated input forms.
+ * Parse a semver-ish string into normalized components. Use {@link compareSemver} to compare the forms this parser accepts.
  */
 function parseSemver(raw: string): ParsedSemver {
-  // Strip leading `v` and build metadata (`+...`).
   const noBuild = raw.replace(/^v/, '').split('+')[0] ?? '';
   const [coreStrRaw, ...preParts] = noBuild.split('-');
   const coreStr = coreStrRaw ?? '';
@@ -109,7 +99,6 @@ function toInt(s: string | undefined): number {
   return Number.isNaN(n) ? 0 : n;
 }
 
-// ─── Plugin Compat Check ────────────────────────────────────────────────────
 
 /** Report drift when the installed binary is older than the minimum version declared by the plugin. Missing compatibility metadata yields an advisory. */
 export function checkPluginRootCompatibility(
@@ -118,7 +107,6 @@ export function checkPluginRootCompatibility(
 ): CompatResult {
   const pluginJsonPath = path.join(pluginRoot, '.claude-plugin', 'plugin.json');
 
-  // Step 1 — read + parse plugin.json.
   let raw: string;
   try {
     raw = fs.readFileSync(pluginJsonPath, 'utf-8');
@@ -143,7 +131,6 @@ export function checkPluginRootCompatibility(
     };
   }
 
-  // Step 2 — navigate to metadata.compat.minBinaryVersion safely.
   const minRequired = extractMinBinaryVersion(parsed);
   if (minRequired === null) {
     return {
@@ -154,7 +141,6 @@ export function checkPluginRootCompatibility(
     };
   }
 
-  // Step 3 — compare via shared semver helper.
   const cmp = compareSemver(binaryVersion, minRequired);
   if (cmp >= 0) {
     return {
@@ -175,10 +161,10 @@ export function checkPluginRootCompatibility(
   };
 }
 
-// Loose semver gate: accept core (`X`, `X.Y`, `X.Y.Z`) with an optional
-// `-prerelease` and `+build` suffix and a leading `v`. Tightening to
-// strict semver would be unfriendly to plugins that pin a major or
-// major.minor; rejecting `banana` and `2.x` is sufficient.
+/**
+ * Accept one to three version numbers, an optional leading `v`, and optional
+ * prerelease and build fields.
+ */
 const SEMVER_LIKE = /^v?\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 /**
@@ -186,8 +172,7 @@ const SEMVER_LIKE = /^v?\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+
  * without any assumption that intermediate keys exist. Returns null when
  * the path is absent, the leaf is empty, OR the leaf is not semver-like.
  *
- * A malformed pin would otherwise reach `parseSemver()` which silently
- * coerces invalid segments to 0 and falsely passes drift detection.
+ * Validation prevents the parser from treating malformed version numbers as zero.
  */
 function extractMinBinaryVersion(parsed: unknown): string | null {
   if (!parsed || typeof parsed !== 'object') return null;
