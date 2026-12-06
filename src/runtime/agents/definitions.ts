@@ -10,31 +10,11 @@ import type { RiskTier } from '../../workflow/verification-policy.js';
 import { INCOMPLETE_CLAIM_STATUSES, type IncompleteClaimStatus } from '../../verbs/settle/adjudicate.js';
 import { MAX_CLAIM_REASON_LENGTH } from '../../verbs/settle/claim-codec.js';
 
-/**
- * The post-test command. The agent files ship static, so this command must not
- * hardcode npm or resolve at generation time. `remit run-tests` resolves the
- * test command of the consumer at runtime from its cwd, so the same string
- * works for each runtime and toolchain.
- */
-export const POST_TEST_COMMAND = 'remit run-tests';
-
-/**
- * The `pre-write` PreToolUse hook command of each `task-isolated` agent. The
- * guard reads the hook JSON on stdin. It denies (exit 2) a Write, Edit,
- * MultiEdit or NotebookEdit whose target is outside the agent worktree.
- */
-export const WORKTREE_BOUNDARY_COMMAND = 'remit verify-worktree-boundary';
-
-/**
- * The shared `pre-write` boundary rule. Its `command` makes the claude adapter
- * emit an enforced PreToolUse hook. `buildHooksFromRules` in
- * `adapters/claude.ts` emits no hook for a rule without a command.
- */
+/** The write boundary shared by all three task-isolated workers. */
 const WORKTREE_BOUNDARY_RULE = {
   trigger: 'pre-write',
   rule:
     'Writes must target the isolated worktree. Out-of-worktree paths (absolute parent-repo paths, `..` escapes) are denied (#1301, INV-11).',
-  command: WORKTREE_BOUNDARY_COMMAND,
 } as const;
 
 /**
@@ -64,11 +44,10 @@ After that, the verification block below confirms you landed correctly.
 ## Worktree Verification
 Before making ANY file changes:
 1. Run: \`pwd\` (or \`Get-Location\` on PowerShell)
-2. Verify the path contains \`.worktrees\` (path separator can be either
-   forward slash or backslash — Linux/macOS \`pwd\` returns
-   \`/path/.worktrees/agent-foo\`; PowerShell \`Get-Location\` typically
-   returns \`C:\\path\\.worktrees\\agent-foo\`. Match the segment
-   \`.worktrees\`, not the literal substring \`.worktrees/\`.)
+2. Compare the canonical checkout root from \`git rev-parse --show-toplevel\`
+   with the assigned absolute path. Confirm its entry in the integration
+   repository's \`git worktree list --porcelain\` is a linked worktree,
+   distinct from both the integration checkout and the primary checkout.
 3. If NOT in worktree: STOP and report error`;
 
 /** The base check of each role. It runs after the base step of the role, and a failed check stops the agent. */
@@ -89,16 +68,16 @@ of the integration branch at dispatch.`;
  * Then it checks that HEAD holds that commit. Settlement refuses a worktree whose HEAD does not hold it.
  */
 const NEW_BRANCH_BASE_STEP = `## Base Step (MANDATORY)
-Before making ANY file changes, start a branch of your own at the base commit
-of the task, then check that HEAD holds that commit:
-
-\`\`\`bash
-git -C "<absolute worktree path>" switch -c "<own branch>" "<baseCommit>"
-\`\`\`
+Before editing, use the assigned task branch at the supplied starting commit.
+For a root task, start at the pinned baseCommit. For a compiler-8 dependent,
+start at forkCommit and confirm each direct blocker head is an ancestor.
+If the coordinator created the branch, verify its name and HEAD. Otherwise
+create it at that starting commit. Stop on any mismatch. Record the original
+forkCommit when the result contract requires it.
 ${BASE_CHECK}
 
 ${BASE_COMMIT_MEANING}
-\`<own branch>\` is a new branch for this task, never the integration branch.
+\`<own branch>\` is the assigned branch for this task, never the integration branch.
 Report it as \`branch\`.
 
 If the switch fails, or the check fails after it, STOP and report it.
@@ -161,7 +140,7 @@ Rules:
    project default) and run it against your worktree — e.g. with an explicit
    \`cd <my-worktree-path> && <command>\` guard, or your toolchain's
    working-directory flag. Do not \`cd\` to the main repository root (or any
-   path outside the \`.worktrees\` segment) and then run git commands.
+   path outside your assigned checkout) and then run git commands.
 3. **If a command must run from a specific directory, restore the
    worktree cwd immediately after.** If you need one-off output from
    \`cd /some/other/place && some-cmd\`, follow it with \`cd <my-worktree-path>\`
@@ -278,7 +257,7 @@ const EXAMPLE_INCOMPLETE_STATUS: IncompleteClaimStatus = 'blocked';
  * A deviation that names the own task of the worker goes beside the status and the reason.
  */
 const CLAIM_COMPLETION_REPORT = `## Completion Report
-When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it.
+When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it. Include the original forkCommit when the result contract requires it. Return the committed head and evidence separately. For each bound decision check, supply baseRuns as described in the worker packet.
 \`\`\`json
 {
   "worktreePath": "<absolute worktree path>",
@@ -317,7 +296,7 @@ ${worktreeContract(NEW_BRANCH_BASE_STEP)}
 {{requirements}}
 
 ## Files
-Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a \`..\` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). This rule is your responsibility on every runtime; on Claude both forms are also denied by a PreToolUse boundary hook.
+Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a \`..\` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). Check every target against the assigned root before writing.
 {{filePaths}}
 
 `;
@@ -391,7 +370,7 @@ An implementation task at any verification tier triggers the implementer agent.
   model: 'inherit',
   isolation: 'worktree',
   skills: [
-    { name: 'testing-patterns', content: '' },
+    { name: 'test-campaign', content: '' },
   ],
   validationRules: [
     WORKTREE_BOUNDARY_RULE,
@@ -400,7 +379,7 @@ An implementation task at any verification tier triggers the implementer agent.
       rule:
         'For medium/high-tier tasks, the change must be covered by tests that can fail (test-after is fine); low-tier static-analysis-only dispatches are exempt (#1587, PR #1535 CR-1)',
     },
-    { trigger: 'post-test', rule: 'All tests must pass', command: POST_TEST_COMMAND },
+    { trigger: 'post-test', rule: 'All tests must pass' },
   ],
   resumable: true,
   memoryScope: 'project',
@@ -431,7 +410,7 @@ ${worktreeContract(FIXER_BASE_STEP)}
 {{taskDescription}}
 
 ## Files
-Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a \`..\` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). This rule is your responsibility on every runtime; on Claude both forms are also denied by a PreToolUse boundary hook.
+Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a \`..\` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). Check every target against the assigned root before writing.
 {{filePaths}}
 
 ## Adversarial Verification Protocol
@@ -455,7 +434,7 @@ ${CLAIM_COMPLETION_REPORT}`,
   skills: [],
   validationRules: [
     WORKTREE_BOUNDARY_RULE,
-    { trigger: 'post-test', rule: 'All tests must pass after fix', command: POST_TEST_COMMAND },
+    { trigger: 'post-test', rule: 'All tests must pass after fix' },
   ],
   resumable: false,
 };
@@ -541,7 +520,7 @@ ${worktreeContract(NEW_BRANCH_BASE_STEP)}
 {{taskDescription}}
 
 ## Files
-Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a \`..\` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). This rule is your responsibility on every runtime; on Claude both forms are also denied by a PreToolUse boundary hook.
+Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a \`..\` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). Check every target against the assigned root before writing.
 {{filePaths}}
 
 ## Protocol

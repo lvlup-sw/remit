@@ -166,7 +166,7 @@ Decide every pending deviation in that one call. Settlement refuses a decision t
 
 If context compaction occurs during delegation:
 1. Read the workflow with `remit describe -f <featureId> --json`. It gives the phase, the tasks and the recent events, the `execution.settled` rows among them.
-2. Check the worktrees with `git worktree list` and `ls .worktrees/`, and check the branch of each.
+2. Check the worktrees with `git worktree list --porcelain`, and check the branch of each.
 3. Do NOT create branches again or dispatch agents again until you confirm that they are lost.
 4. Send the saved request file of an interrupted settle again with the same `batchId`. The reply is its recorded verdict.
 

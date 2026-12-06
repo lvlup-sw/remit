@@ -20,7 +20,7 @@ When a task is high-tier (or you have chosen to write a test for a medium-tier b
 
 ### Cover the behavior
 1. Write scoped tests that exercise the new/changed behavior and pin its contract
-2. Use `Method_Scenario_Outcome` naming; one behavior per test
+2. Name each test for its observable behavior using the repository’s convention
 3. Property tests (where they fit) are written alongside the example tests
 
 ### Prove the tests are not vacuous
@@ -31,19 +31,11 @@ When a task is high-tier (or you have chosen to write a test for a medium-tier b
 ### Integration coverage (high tier)
 1. Real-collaborator coverage across the seam belongs in the task's own scoped tests — write them at the layer the seam lives at
 2. Refactor freely while those tests stay green
-3. The `check_integration_suite` gate is **not** yours to run: `settle` runs the pinned suite for a high-tier task, and it is also a wave-boundary backstop owned by the lead that runs once, after the wave's merges land
+3. The `check_integration_suite` gate is **not** yours to run: `settle` runs the pinned suite for a high-tier task at the integration tip
 
 ## Conventions
 
-| | TypeScript | C# |
-|--|-----------|-----|
-| Framework | Vitest | TUnit |
-| Test files | `foo.test.ts` (co-located) | `Foo.Tests.cs` (co-located) |
-| Naming | `Method_Scenario_Outcome` | `Method_Scenario_Outcome` |
-| Run | see `.remit.yml` for project-specific commands | see `.remit.yml` for project-specific commands |
-| Pattern | Arrange / Act / Assert | Arrange / Act / Assert |
-| Mocking | `vi.mock()`, `vi.fn()` | NSubstitute (`Substitute.For<T>()`) |
-| PBT | `@fast-check/vitest` | FsCheck |
+Use the test paths declared in the capsule and the framework pinned by the verification profile. Follow the repository’s naming and layout conventions.
 
 ### Test commands
 
@@ -67,7 +59,7 @@ That command, and the `test:files` script that selects it, are in
 `@skills/execute-capsule/references/testing-patterns.md`, which every runtime ships.
 
 For test code patterns and examples, see `@skills/execute-capsule/references/testing-patterns.md`.
-For property-based testing templates, see `@skills/execute-capsule/references/pbt-patterns.md`.
+For property selection and evidence requirements, see `@skills/test-campaign/references/dimensions.md`.
 
 Property tests are written alongside the example tests. They complement, not replace, example tests.
 

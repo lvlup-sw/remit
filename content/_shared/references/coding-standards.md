@@ -34,9 +34,3 @@ Apply these standards when reviewing or writing TypeScript or C# code.
 - Use built-in collection methods (TS: `map`/`filter`/`reduce`; C#: LINQ)
 - Leverage standard utility types (TS: `Partial`, `Pick`, `Omit`; C#: generics, records)
 - Do not re-implement standard library functionality
-
----
-
-For TypeScript-specific standards, see `@skills/quality-review/references/typescript-standards.md`.
-
-For C#-specific standards, see `@skills/dotnet-standards/references/csharp-standards.md`.
