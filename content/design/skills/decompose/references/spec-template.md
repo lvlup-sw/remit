@@ -72,7 +72,7 @@ Buffered validation was excluded because the importer accepts inputs larger than
 ```
 ````
 
-Keep exactly one top-level `remit-plan-v1` fence in the actual document. Use valid JSON without comments or trailing commas. List the exact `DR-N` headings from Design & Rationale in `requirements`. The plan block defines the task membership and dependencies. Use surrounding prose for context and deferred scope.
+Keep the level-two Decomposition heading at every depth. It ends the last requirement before the single top-level `remit-plan-v1` fence. Use valid JSON without comments or trailing commas. List the exact `DR-N` headings from Design & Rationale in `requirements`. The plan block defines the task membership and dependencies. Use surrounding prose for context and deferred scope.
 
 ## The decisions list
 

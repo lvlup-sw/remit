@@ -1,10 +1,10 @@
 /**
  * Typed preparation binds approved file bytes, ledger completion, and the accepted phase policy.
- * @oracle-sources: ../../src/verbs/prepare/handler.ts, authored fixture bytes and independent ledger traces
+ * @oracle-sources: ../../src/verbs/prepare/handler.ts, authored fixture bytes, the minimal typed record example, and independent ledger traces
  */
 import { createHash } from 'node:crypto';
 import { Database } from 'bun:sqlite';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import fc from 'fast-check';
@@ -138,6 +138,40 @@ async function refuse(s: Fixture, intent: unknown, code: string, overrides?: Pre
 }
 
 describe('typed prepare', () => {
+  it.each([
+    { outcome: 'BindsShortRationale', extraProse: '' },
+    { outcome: 'RefusesOversizedRationale', extraProse: `\n\n${'é'.repeat(2049)}` },
+  ])('Prepare_MinimalTypedRecordWithALargePlan_$outcome', async ({ extraProse }) => {
+    const template = await readFile(new URL('../../content/design/skills/decompose/references/typed-record.md', import.meta.url), 'utf8');
+    const example = /^````markdown\n([\s\S]+?)^````$/m.exec(template)?.[1];
+    if (example === undefined) throw new Error('Missing the minimal typed record example');
+
+    const title = 'DR-1 Selected invoice export';
+    const body = [
+      'Source [billing issue #42, Expected behavior](https://github.com/example/billing/issues/42).',
+      'Download a PDF with the selected invoice number, line items, and total. The PDF library is delegated.',
+    ].join('\n');
+    const instructions = 'Compare the downloaded PDF with the invoice fixture. '.repeat(80).trim();
+    const text = example
+      .replace(body, body + extraProse)
+      .replace(/"instructions": "[^"\n]*"/, () => `"instructions": ${JSON.stringify(instructions)}`);
+    const fence = /^```remit-plan-v1\n[\s\S]+?^```$/m.exec(text)?.[0] ?? '';
+    expect(Buffer.byteLength(fence, 'utf8')).toBeGreaterThan(4096);
+
+    const s = await fixture();
+    await s.write(text);
+    if (extraProse !== '') {
+      const result = await refuse(s, compile(text), 'SCOPE_UNRESOLVED');
+      expect(result.error?.message).toContain("Rationale for 'DR-1' exceeds 4096 bytes.");
+    } else {
+      const prepared = receipt(await s.call(compile(text)));
+      expect(ids(prepared)).toEqual(['invoice-pdf']);
+      expect(prepared.capsule.graph.tasks[0]?.taskContext?.boundKnowledge?.rationale).toEqual([
+        { id: 'DR-1', statement: `${title}\n${body}` },
+      ]);
+    }
+  });
+
   it('Prepare_ApprovalAndParser_ShareBytes', async () => {
     const s = await fixture();
     const text = '\uFEFF' + textOf([task(A, { title: 'Misleading task 999' })]).replaceAll('\n', '\r\n');

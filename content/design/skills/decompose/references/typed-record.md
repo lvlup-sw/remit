@@ -1,6 +1,6 @@
 # Minimal typed record
 
-Use a `DR-N` heading under `Design & Rationale` for each requirement. Cite its source in the body. Put one JSON object in a top-level `remit-plan-v1` fence.
+Use a `DR-N` heading under `Design & Rationale` for each requirement. Cite its source in the body. Put one JSON object in a top-level `remit-plan-v1` fence under a separate level-two heading after Design & Rationale. The heading ends the last requirement before the fence.
 
 ````markdown
 ## Design & Rationale
@@ -9,6 +9,8 @@ Use a `DR-N` heading under `Design & Rationale` for each requirement. Cite its s
 
 Source [billing issue #42, Expected behavior](https://github.com/example/billing/issues/42).
 Download a PDF with the selected invoice number, line items, and total. The PDF library is delegated.
+
+## Decomposition
 
 ```remit-plan-v1
 {
