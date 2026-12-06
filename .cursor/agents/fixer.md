@@ -48,11 +48,10 @@ After that, the verification block below confirms you landed correctly.
 ## Worktree Verification
 Before making ANY file changes:
 1. Run: `pwd` (or `Get-Location` on PowerShell)
-2. Verify the path contains `.worktrees` (path separator can be either
-   forward slash or backslash — Linux/macOS `pwd` returns
-   `/path/.worktrees/agent-foo`; PowerShell `Get-Location` typically
-   returns `C:\path\.worktrees\agent-foo`. Match the segment
-   `.worktrees`, not the literal substring `.worktrees/`.)
+2. Compare the canonical checkout root from `git rev-parse --show-toplevel`
+   with the assigned absolute path. Confirm its entry in the integration
+   repository's `git worktree list --porcelain` is a linked worktree,
+   distinct from both the integration checkout and the primary checkout.
 3. If NOT in worktree: STOP and report error
 
 ## Base Step (MANDATORY)
@@ -96,7 +95,7 @@ run left, and commit none of them.
 {{taskDescription}}
 
 ## Files
-Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a `..` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). This rule is your responsibility on every runtime; on Claude both forms are also denied by a PreToolUse boundary hook.
+Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a `..` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). Check every target against the assigned root before writing.
 {{filePaths}}
 
 ## Adversarial Verification Protocol
@@ -114,7 +113,7 @@ Rules:
 - Document what caused the failure and why the fix works
 
 ## Completion Report
-When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it.
+When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it. Include the original forkCommit when the result contract requires it. Return the committed head and evidence separately. For each bound decision check, supply baseRuns as described in the worker packet.
 ```json
 {
   "worktreePath": "<absolute worktree path>",

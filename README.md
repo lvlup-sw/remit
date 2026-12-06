@@ -19,7 +19,7 @@ We define design verification as determining whether a specific implementation s
 
 <picture>
   <source media="(max-width: 40rem)" srcset="docs/public/brand/remit/verification-verdict-compact.svg">
-  <img src="docs/public/brand/remit/verification-verdict.svg" width="800" alt="The agent claims the work is done. Settle checks the claims against the approved capsule, finds one requirement not met, and verifies the receipt after the agent fixes it.">
+  <img src="docs/public/brand/remit/verification-verdict.svg" width="800" alt="Settlement finds that replaying a webhook charges twice. After the deduplication fix, the replay test passes on the landed revision.">
 </picture>
 
 ## How does Remit check the work?
@@ -35,6 +35,8 @@ Remit stores the tasks and approved checks in a local artifact called a **capsul
 | **Settle** | Check the revision against the capsule and record a receipt. |
 
 <!-- /homepage:workflow -->
+
+![Decompose records the author’s decisions. Execute-capsule passes pinned tasks to a fresh builder. Test-campaign supplies base evidence for approved checks, and settle records the landed outcome.](docs/public/brand/remit/design-units-workflow.svg)
 
 If the design changes during implementation, review and approve the revised requirements. Remit prepares a new capsule when the revision affects the work being settled.
 

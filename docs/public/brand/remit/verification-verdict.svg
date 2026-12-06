@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 440" role="img" aria-labelledby="title desc">
   <title id="title">Verify an agent&#8217;s work against the design you planned</title>
-  <desc id="desc">Prepare pins three requirements in a capsule. The agent claims the work is complete. Settle finds one requirement not met, the agent fixes it, and the receipt is verified.</desc>
+  <desc id="desc">The first settlement finds that replaying a webhook charges twice. After the deduplication fix, the same replay test passes on the landed revision.</desc>
   <style>
     svg { color:#662736; background:#fff5e8; --panel:#f7d8af; --card:#fffaf0; --line:#d9a05b; --soft:#9c6b4f; --good:#1e7d4f; --bad:#b3261e; --onaccent:#fff5e8 }
     @media (prefers-color-scheme:dark) { svg { color:#f3be65; background:#342823; --panel:#503a2c; --card:#3d2d24; --line:#8a6a4a; --soft:#c9a184; --good:#5fd68b; --bad:#ff9a86; --onaccent:#342823 } }
@@ -72,7 +72,7 @@
   </g>
   <g class="actFix">
     <rect class="chip" x="304" y="240" width="192" height="30" rx="7"/>
-    <text class="small bold" x="316" y="259">Fix pushed: dedupe key added</text>
+    <text class="small bold" x="316" y="259">Fix landed: dedupe key added</text>
   </g>
 
   <path class="wire" marker-end="url(#arrow)" d="M516 198h24"/>
@@ -88,12 +88,12 @@
     <g class="vBad"><rect x="652" y="200" width="100" height="24" rx="12" class="badFill"/><text class="small bold onaccentText" x="702" y="216" text-anchor="middle">&#10007; NOT MET</text></g>
     <g class="vFixed"><rect x="676" y="200" width="76" height="24" rx="12" class="goodFill"/><text class="small bold onaccentText" x="714" y="216" text-anchor="middle">&#10003; MET</text></g>
     <g class="vBad"><text class="tiny badText" x="560" y="240">Replay charged the</text><text class="tiny badText" x="560" y="254">customer twice</text></g>
-    <g class="vFixed"><text class="tiny goodText" x="560" y="240">Replay test passes</text></g>
+    <g class="vFixed"><text class="tiny" x="560" y="240">First run: duplicate charge</text><text class="tiny goodText" x="560" y="254">After fix: replay test passes</text></g>
     <text class="bold" x="560" y="288">R3</text>
     <g class="v3"><rect x="676" y="272" width="76" height="24" rx="12" class="goodFill"/><text class="small bold onaccentText" x="714" y="288" text-anchor="middle">&#10003; MET</text></g>
   </g>
   <g class="stampBad"><rect x="556" y="294" width="120" height="28" rx="6" fill="none" stroke="var(--bad)" stroke-width="2.5"/><text class="bold badText" x="616" y="313" text-anchor="middle" style="font-size:15px">1 FINDING</text></g>
-  <g class="stampGood"><rect x="556" y="294" width="120" height="28" rx="6" fill="none" stroke="var(--good)" stroke-width="2.5"/><text class="bold goodText" x="616" y="313" text-anchor="middle" style="font-size:15px">VERIFIED</text></g>
+  <g class="stampGood"><rect x="556" y="294" width="120" height="28" rx="6" fill="none" stroke="var(--good)" stroke-width="2.5"/><text class="bold goodText" x="616" y="313" text-anchor="middle" style="font-size:15px">PASS ON TIP</text></g>
 
   <rect class="card" x="28" y="348" width="744" height="64" rx="10"/>
   <line x1="76" y1="374" x2="372" y2="374" stroke="var(--line)" stroke-width="3"/>

@@ -151,7 +151,8 @@ describe('Agent Spec Definitions', () => {
     expect(IMPLEMENTER.skills.length).toBeGreaterThanOrEqual(1);
     const skillNames = IMPLEMENTER.skills.map(s => s.name);
     expect(skillNames).not.toContain('tdd-patterns');
-    expect(skillNames).toContain('testing-patterns');
+    expect(skillNames).toContain('test-campaign');
+    expect(skillNames).not.toContain('testing-patterns');
     expect(IMPLEMENTER.validationRules.length).toBeGreaterThanOrEqual(2);
     expect(IMPLEMENTER.systemPrompt).toContain('{{taskDescription}}');
     expect(IMPLEMENTER.systemPrompt).toContain('{{requirements}}');

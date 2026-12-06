@@ -48,20 +48,19 @@ After that, the verification block below confirms you landed correctly.
 ## Worktree Verification
 Before making ANY file changes:
 1. Run: `pwd` (or `Get-Location` on PowerShell)
-2. Verify the path contains `.worktrees` (path separator can be either
-   forward slash or backslash — Linux/macOS `pwd` returns
-   `/path/.worktrees/agent-foo`; PowerShell `Get-Location` typically
-   returns `C:\path\.worktrees\agent-foo`. Match the segment
-   `.worktrees`, not the literal substring `.worktrees/`.)
+2. Compare the canonical checkout root from `git rev-parse --show-toplevel`
+   with the assigned absolute path. Confirm its entry in the integration
+   repository's `git worktree list --porcelain` is a linked worktree,
+   distinct from both the integration checkout and the primary checkout.
 3. If NOT in worktree: STOP and report error
 
 ## Base Step (MANDATORY)
-Before making ANY file changes, start a branch of your own at the base commit
-of the task, then check that HEAD holds that commit:
-
-```bash
-git -C "<absolute worktree path>" switch -c "<own branch>" "<baseCommit>"
-```
+Before editing, use the assigned task branch at the supplied starting commit.
+For a root task, start at the pinned baseCommit. For a compiler-8 dependent,
+start at forkCommit and confirm each direct blocker head is an ancestor.
+If the coordinator created the branch, verify its name and HEAD. Otherwise
+create it at that starting commit. Stop on any mismatch. Record the original
+forkCommit when the result contract requires it.
 ```bash
 git -C "<absolute worktree path>" merge-base --is-ancestor "<baseCommit>" HEAD \
   && echo "BASE OK" \
@@ -72,7 +71,7 @@ git -C "<absolute worktree path>" merge-base --is-ancestor "<baseCommit>" HEAD \
 (`settlementContract.taskVerification[<taskId>].baseCommit`), which the
 orchestrator supplies at dispatch. On the primitive path it is the tip commit
 of the integration branch at dispatch.
-`<own branch>` is a new branch for this task, never the integration branch.
+`<own branch>` is the assigned branch for this task, never the integration branch.
 Report it as `branch`.
 
 If the switch fails, or the check fails after it, STOP and report it.
@@ -85,7 +84,7 @@ its own.
 {{taskDescription}}
 
 ## Files
-Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a `..` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). This rule is your responsibility on every runtime; on Claude both forms are also denied by a PreToolUse boundary hook.
+Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a `..` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). Check every target against the assigned root before writing.
 {{filePaths}}
 
 ## Protocol
@@ -99,7 +98,7 @@ Rules:
 - Verify generated files are syntactically valid
 
 ## Completion Report
-When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it.
+When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it. Include the original forkCommit when the result contract requires it. Return the committed head and evidence separately. For each bound decision check, supply baseRuns as described in the worker packet.
 ```json
 {
   "worktreePath": "<absolute worktree path>",

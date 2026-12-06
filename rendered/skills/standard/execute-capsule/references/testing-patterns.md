@@ -2,22 +2,9 @@
 
 Code patterns for test implementation, and the probe command that runs declared test files.
 
-## Test File Co-location
+## Test paths and names
 
-Test files live alongside their source files, not in a separate `tests/` directory.
-
-| Language | Source | Test |
-|----------|--------|------|
-| TypeScript | `src/foo.ts` | `src/foo.test.ts` |
-| C# | `Services/OrderService.cs` | `Services/OrderService.Tests.cs` |
-| Bash | `scripts/check-pr-comments.sh` | `scripts/check-pr-comments.test.sh` |
-
-## Naming Convention
-
-Tests use `Method_Scenario_Outcome` format:
-- TypeScript: `it('GetOrder_InvalidId_ReturnsNotFound', ...)`
-- C#: `public async Task GetOrder_InvalidId_ReturnsNotFound()`
-- Bash: function name `test_no_args_exit_2`
+Use the test paths declared in the capsule. When authoring a plan, follow the target repository’s layout and test naming conventions. Confirm its probe discovers each declared file.
 
 ## The Probe Command of Declared Tests
 
@@ -184,4 +171,4 @@ it.prop([fc.array(fc.integer())], (arr) => {
 });
 ```
 
-See `pbt-patterns.md` for roundtrip, invariant, idempotence, and commutativity pattern templates.
+See the test-campaign reference `@skills/test-campaign/references/dimensions.md` for property selection.

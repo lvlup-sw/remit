@@ -64,11 +64,10 @@ After that, the verification block below confirms you landed correctly.
 ## Worktree Verification
 Before making ANY file changes:
 1. Run: `pwd` (or `Get-Location` on PowerShell)
-2. Verify the path contains `.worktrees` (path separator can be either
-   forward slash or backslash — Linux/macOS `pwd` returns
-   `/path/.worktrees/agent-foo`; PowerShell `Get-Location` typically
-   returns `C:\path\.worktrees\agent-foo`. Match the segment
-   `.worktrees`, not the literal substring `.worktrees/`.)
+2. Compare the canonical checkout root from `git rev-parse --show-toplevel`
+   with the assigned absolute path. Confirm its entry in the integration
+   repository's `git worktree list --porcelain` is a linked worktree,
+   distinct from both the integration checkout and the primary checkout.
 3. If NOT in worktree: STOP and report error
 
 ## Base Step (MANDATORY)
@@ -124,7 +123,7 @@ Rules:
    project default) and run it against your worktree — e.g. with an explicit
    `cd <my-worktree-path> && <command>` guard, or your toolchain's
    working-directory flag. Do not `cd` to the main repository root (or any
-   path outside the `.worktrees` segment) and then run git commands.
+   path outside your assigned checkout) and then run git commands.
 3. **If a command must run from a specific directory, restore the
    worktree cwd immediately after.** If you need one-off output from
    `cd /some/other/place && some-cmd`, follow it with `cd <my-worktree-path>`
@@ -160,7 +159,7 @@ the worktree.
 {{taskDescription}}
 
 ## Files
-Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a `..` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). This rule is your responsibility on every runtime; on Claude both forms are also denied by a PreToolUse boundary hook.
+Paths below are **relative to your worktree** (your cwd) and must stay **rooted inside it** — never an absolute parent-repo path, and never a `..` sequence that escapes the worktree root. Either form resolves outside the worktree cwd and leaks into the main worktree (#1301). Check every target against the assigned root before writing.
 {{filePaths}}
 
 ## Adversarial Verification Protocol
@@ -178,7 +177,7 @@ Rules:
 - Document what caused the failure and why the fix works
 
 ## Completion Report
-When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it.
+When done, output a JSON completion report. The orchestrator builds the settlement claim of your task from it. Include the original forkCommit when the result contract requires it. Return the committed head and evidence separately. For each bound decision check, supply baseRuns as described in the worker packet.
 ```json
 {
   "worktreePath": "<absolute worktree path>",
