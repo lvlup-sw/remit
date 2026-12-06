@@ -363,6 +363,23 @@ v3 reads only v3 state directories. It refuses any other store with one message:
 - The unused MCP bundle copy (`src/install/operations/bundle.ts`) and the unused MCP entry helpers (`src/install/operations/mcp.ts`). No install path called them.
 - The unused remote-MCP skeleton `src/adapters/mcp/remote-mcp.ts` and the dormant benchmark baseline schema `tools/evals/benchmarks/baselines-schema.ts` are deleted at the expiry of their RESERVED headers on 2026-10-31. `doctor` no longer reports the `remote-mcp` check, which always gave `Skipped`, so it now runs 19 checks.
 
+## [3.0.0-rc.3]
+
+### Migrate the CLI and plugin together
+
+Upgrade the CLI and the Remit plugin to `3.0.0-rc.3`. New workflows start with
+`decompose`: record open decisions and approve the typed plan. Use
+`execute-capsule` to prepare that plan or resume an existing capsule by feature
+and version. Give the fresh builder its pinned task packet. For a bound decision
+check, follow `test-campaign` to collect base evidence before settlement.
+
+Update scripts and saved prompts that invoke any of the 16 retired skills or
+their command wrappers: `cleanup`, `debug`, `delegate`, `discover`, `dogfood`,
+`git-worktrees`, `ideate`, `invariants`, `onboard`, `oneshot`, `plan`,
+`refactor`, `rehydrate`, `review`, `shepherd`, and `synthesize`. Use the
+`remit onboard` CLI command for repository setup. On first open, Remit indexes
+existing SQLite events in insertion order.
+
 ## [2.10.0-preview.4] - 2026-05-24
 
 Final feature-work batch of the v2.10.0 line before RC. Ships the substrate that consumes the v2.10.0-preview.3 Wave 0 carrier — Roots-based workspace discovery, three-field correlation, Tasks (SEP-1686) dispatch-core, Elicitation form-mode, quality hints, plus the authoring substrate (`/ideate` first-turn invariants, designs/plans sidecar, handoff lint). The substrate landed first (PRs #1421–#1435), then an immediate post-bundle audit cycle closed three HIGH-severity TaskStore correctness findings, the correlation contract end-to-end (storage + filter layer + consumer wiring), substrate hygiene, elicitation E2E verification (which surfaced and fixed a wired-but-not-invoked Zod-v4 narrowing bug mid-bundle), and an invariants-catalog rewrite (schema v1→v2).
