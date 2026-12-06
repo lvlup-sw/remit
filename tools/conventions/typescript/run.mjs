@@ -32,8 +32,8 @@ function relative(file) {
   return file;
 }
 
-function readProjects(repo) {
-  const { projects } = json(path.join(repo, "tools/conventions/enrollment.json"));
+function readProjects() {
+  const { projects } = json(path.join(snapshot, "..", "enrollment.json"));
   if (!Array.isArray(projects) || !projects.length) throw new Error("Enrollment requires projects");
   const ids = new Set();
   for (const project of projects) {
@@ -181,7 +181,7 @@ function main(command, values, positionals) {
   if (!["check", "fix"].includes(command)) throw new Error("Expected check or fix");
   if (positionals.length && values["files-from"]) throw new Error("Use paths or --files-from");
   const repo = fs.realpathSync(run("git", ["rev-parse", "--show-toplevel"], invocation).stdout.trimEnd());
-  const projects = readProjects(repo);
+  const projects = readProjects();
   if (values.project && !projects.some(project => project.id === values.project)) throw new Error("Unknown project: " + values.project);
   let selection;
   if (values["files-from"]) {

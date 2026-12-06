@@ -2,12 +2,15 @@
 
 from contextlib import redirect_stdout
 import io
+import os
+import shutil
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import ci
 
@@ -46,14 +49,14 @@ class AdapterTests(unittest.TestCase):
                                       triggers=["shared"], install=[sys.executable, "-c", "pass"]))
             self.put(name + "/existing.ts", "const a = 1;\n")
         self.record()
-        self.put(ci.DRIVER, DRIVER_JS)
+        self.put(ci.DEFAULT_SNAPSHOT / "run.mjs", DRIVER_JS)
         self.put("config.json", "{}")
         self.put("shared/data", "shared")
         self.commit()
         self.git("checkout", "-b", "feature")
 
     def record(self):
-        self.put(ci.RECORD, json.dumps(dict(revision="1" * 40, projects=self.projects)))
+        self.put(ci.DEFAULT_SNAPSHOT.parent / "enrollment.json", json.dumps(dict(revision="1" * 40, projects=self.projects)))
 
     def git(self, *args):
         return ci.git(self.root, *args).decode().strip()
@@ -82,6 +85,18 @@ class AdapterTests(unittest.TestCase):
             status = ci.run(self.root, self.env if env is None else env)
         out = self.root / ci.OUTPUT
         return status, json.loads((out / "summary.json").read_text()), out / "fixes.patch"
+
+    def test_relocated_snapshot_selects_jobs_and_runs_its_driver(self):
+        relocated = self.root / "verification/conventions"
+        relocated.parent.mkdir()
+        (self.root / "tools/conventions").rename(relocated)
+        script = relocated / "typescript/ci.py"
+        shutil.copyfile(ci.__file__, script)
+        self.merge()
+        result = subprocess.run([sys.executable, str(script)], cwd=self.root,
+                                env={**os.environ, **self.env}, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([p["id"] for p in json.loads(result.stdout)["projects"]], ["first", "second"])
 
     def test_patch_only_contains_pr_owned_files_and_applies_at_head(self):
         path = "first/file with space\nand newline.ts"
@@ -120,6 +135,16 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual([p["id"] for p in summary["projects"]], ["first", "second"])
         self.assertTrue(all("fix" not in p for p in summary["projects"]))
         self.assertFalse(patch.exists())
+
+    def test_install_from_symlinked_temporary_directory(self):
+        self.put("first/example.ts", "const a = 1;\n")
+        self.merge()
+        alias = self.root.parent / "temporary-alias"
+        alias.symlink_to(self.root.parent, target_is_directory=True)
+        with patch.object(tempfile, "tempdir", str(alias)):
+            status, summary, _ = self.invoke()
+        self.assertEqual(status, 0, summary)
+        self.assertEqual(summary["projects"][0]["check"]["exit"], 0)
 
     def test_excluded_only_change_leaves_source_unmodified(self):
         self.put("first/generated/example.ts", "BAD")

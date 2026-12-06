@@ -78,7 +78,9 @@ function main() {
   for (const file of select(root, args)) {
     if (!scanner.extensions.has(path.extname(file).slice(1).toLowerCase())) continue;
     const absolute = path.join(root, file);
-    if (absolute !== fs.realpathSync(absolute) || !fs.statSync(absolute).isFile()) {
+    const entry = fs.lstatSync(absolute, {throwIfNoEntry: false});
+    if (!entry && args['files-from'] === undefined && args['files-from0'] === undefined) continue;
+    if (!entry?.isFile() || absolute !== fs.realpathSync(absolute)) {
       throw new Error('Expected a regular source file: ' + JSON.stringify(file));
     }
     const result = scanner.scanFile({path: file, text: fs.readFileSync(absolute, 'utf8')});

@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 const tests = path.dirname(fileURLToPath(import.meta.url));
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), "levelup-ts-native-"));
 const source = path.join(repo, "src");
-const snapshot = path.join(repo, "tools/conventions/typescript");
+const snapshot = path.join(repo, "verification/conventions/typescript");
 function exec(bin, args, expected = 0, cwd = repo) {
   const r = spawnSync(bin, args, { cwd, encoding: "utf8" });
   assert.equal(r.status, expected, `${bin} ${args.join(" ")}\n${r.stderr}\n${r.stdout}`);
@@ -46,7 +46,7 @@ try {
   const project = { id: "fixture", root: ".", tsconfig: "tsconfig.json",
     sources: ["src"], typedSources: ["src/case.ts", "src/api.ts"], writable: ["src"], excluded: ["src/generated.ts"],
     triggers: ["tsconfig.json"], capabilities: ["syntax", "typed", "format"] };
-  write("tools/conventions/enrollment.json", { projects: [project] });
+  write("verification/conventions/enrollment.json", { projects: [project] });
   write("src/api.ts", "export async function send(): Promise<void> {}\n");
   write("src/case.ts", 'import { send } from "./api";\nexport async function run() {\n    await send();\n}\n');
   write("src/generated.ts", "debugger;\n");
@@ -56,9 +56,14 @@ try {
   exec("git", ["-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-qm", "fixture"]);
   assert.equal(run("check").status, "clean");
   const placement = [path.join(snapshot, "check-comments.mjs"), "--root", repo,
-    "--enrollment", "tools/conventions/enrollment.json", "--project", "fixture"];
+    "--enrollment", "verification/conventions/enrollment.json", "--project", "fixture"];
   write("src/generated.ts", "function generated() { /* skipped */ }\n");
   assert.match(exec(process.execPath, placement), /0 findings in 3 files/);
+  fs.unlinkSync(path.join(repo, "src/test.ts"));
+  assert.match(exec(process.execPath, placement), /0 findings in 2 files/);
+  write("missing-files", "src/test.ts");
+  exec(process.execPath, [...placement, "--files-from", "missing-files"], 2);
+  write("src/test.ts", "export {};\n");
   const cleanCase = read("src/case.ts");
   write("src/case.ts", "function read() { /* units */ return 1; }\n");
   assert.match(exec(process.execPath, placement, 1), /case\.ts.*comments\/no-function-body/);
@@ -71,10 +76,10 @@ try {
   write("src/case.ts", 'import "./z";\nimport "./a";\nimport { send } from "./api";\nexport async function run(){\nsend();\nawait 42;\ndebugger;\ntry {return 1;}finally{return 2;}\n}\n');
   const seeded = read("src/case.ts");
   const editor = await editorFormat(repo, "src/case.ts");
-  write("tools/conventions/enrollment.json", { projects: [{ ...project, capabilities: ["format"] }] });
+  write("verification/conventions/enrollment.json", { projects: [{ ...project, capabilities: ["format"] }] });
   run("fix", ["src/case.ts"]);
   assert.equal(read("src/case.ts"), editor);
-  write("tools/conventions/enrollment.json", { projects: [project] });
+  write("verification/conventions/enrollment.json", { projects: [project] });
   write("src/case.ts", seeded);
   const bad = run("check", [], 1).projects[0];
   assert.deepEqual(bad.outsideTypedCoverage, ["src/test.ts"]);
@@ -91,10 +96,10 @@ try {
     const typed = run("check", [], 1).projects[0].stages.typed;
     assert.equal(typed.versions.typescript, "7.0.2");
     assert.deepEqual(typed.diagnostics, bad.stages.typed.diagnostics);
-    write("tools/conventions/enrollment.json", { projects: [{ ...project, typedSources: ["src/test.ts"] }] });
+    write("verification/conventions/enrollment.json", { projects: [{ ...project, typedSources: ["src/test.ts"] }] });
     assert.match(run("check", [], 2).projects[0].stages.typed.error, /Outside tsconfig/);
     write("src/case.ts", 'import { send } from "./api";\nexport async function run() {\n    await send();\n}\n');
-    write("tools/conventions/enrollment.json", { projects: [project] });
+    write("verification/conventions/enrollment.json", { projects: [project] });
     assert.equal(run("check").projects[0].stages.typed.status, "clean");
     write("src/case.ts", seeded);
   } finally {
@@ -123,10 +128,10 @@ try {
   assert.equal(failed.format.status, "clean");
   fs.renameSync(backend + ".disabled", backend);
   project.typedSources.push("src/test.ts");
-  write("tools/conventions/enrollment.json", { projects: [project] });
+  write("verification/conventions/enrollment.json", { projects: [project] });
   assert.match(run("check", [], 2).projects[0].stages.typed.error, /Outside tsconfig/);
   project.typedSources.pop();
-  write("tools/conventions/enrollment.json", { projects: [project] });
+  write("verification/conventions/enrollment.json", { projects: [project] });
 
   write("src/case.ts", 'import { send } from "./api";\nexport async function run() {\n    await send();\n}\n');
   const report = run("check", ["--report", "result.json"]);

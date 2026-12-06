@@ -9,8 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-RECORD = "tools/conventions/enrollment.json"
-DRIVER = "tools/conventions/typescript/run.mjs"
+DEFAULT_SNAPSHOT = Path("tools/conventions/typescript")
 OUTPUT = Path(".lvlup/ts-conventions")
 
 
@@ -87,35 +86,36 @@ def changes(root, before, after):
                other if kind in (b"A", b"R", b"C", b"M") else None)
 
 
-def record_at(root, commit):
-    if not git(root, "ls-tree", commit, "--", RECORD):
+def record_at(root, commit, snapshot):
+    record = (snapshot.parent / "enrollment.json").as_posix()
+    if not git(root, "ls-tree", commit, "--", record):
         return {"projects": []}
-    return json.loads(git(root, "show", f"{commit}:{RECORD}"))
+    return json.loads(git(root, "show", f"{commit}:{record}"))
 
 
 def within(path, roots):
     return any(root == "." or path == root or path.startswith(root.rstrip("/") + "/") for root in roots)
 
 
-def affected(path, project):
+def affected(path, project, snapshot):
     if path is None:
         return False
-    global_inputs = ["tools/conventions", ".editorconfig", ".buildkite/pipeline.yml"]
+    global_inputs = [snapshot.parent.as_posix(), ".editorconfig", ".buildkite/pipeline.yml"]
     inputs = [str(Path(project["root"]) / name) for name in
               ("package.json", "package-lock.json", "bun.lock", "bun.lockb", ".editorconfig")]
     inputs.extend([project["tsconfig"], *project["triggers"], *project["sources"], *project["typedSources"]])
     return within(path, global_inputs + inputs)
 
 
-def selection(root, ids, current):
+def selection(root, ids, current, snapshot):
     if "common" not in ids:
         return {p["id"]: [] for p in current["projects"]}, []
-    base = record_at(root, ids["base"])
-    merged = record_at(root, ids["tested"])
+    base = record_at(root, ids["base"], snapshot)
+    merged = record_at(root, ids["tested"], snapshot)
     impacted = set()
     for old, new, _ in changes(root, ids["base"], ids["tested"]):
         for record, path in ((base, old), (merged, new), (current, new)):
-            impacted.update(p["id"] for p in record["projects"] if affected(path, p))
+            impacted.update(p["id"] for p in record["projects"] if affected(path, p, snapshot))
     destinations = [dst for _, _, dst in changes(root, ids["common"], ids["head"]) if dst is not None]
     selected = {}
     for project in current["projects"]:
@@ -139,10 +139,10 @@ def package_env():
     return {**{key: os.environ[key] for key in names if key in os.environ}, "CI": "true"}
 
 
-def command(root, project, action, files, scratch):
+def command(root, project, action, files, scratch, snapshot):
     report = scratch / "report.json"
     report.unlink(missing_ok=True)
-    args = ["node", DRIVER, action, "--project", project, "--report", str(report)]
+    args = ["node", snapshot / "run.mjs", action, "--project", project, "--report", str(report)]
     if files is not None:
         input_path = scratch / "files.json"
         input_path.write_text(json.dumps(files))
@@ -179,15 +179,15 @@ def prepare_output(root):
     return out
 
 
-def execute(root, scratch, env, summary):
+def execute(root, scratch, env, summary, snapshot):
     ids, missing = revision(root, env)
     summary.update(ids)
     if missing:
         summary["errors"].append(missing + "; scanning the tested merge read-only")
     source = ids["source"]
-    record = record_at(root, source)
+    record = record_at(root, source, snapshot)
     summary["revision"] = record["revision"]
-    selected, removed = selection(root, ids, record)
+    selected, removed = selection(root, ids, record, snapshot)
     summary["absentAtSource"] = removed
     if not selected:
         if missing:
@@ -222,10 +222,10 @@ def execute(root, scratch, env, summary):
                          and (work / path).is_file() and not (work / path).is_symlink()]
             if files:
                 allowed.update(files)
-                result["fix"] = command(work, name, "fix", files, scratch)
+                result["fix"] = command(work, name, "fix", files, scratch, snapshot)
                 worst = max(worst, result["fix"]["exit"])
             before = patch_bytes(work, allowed)
-            result["check"] = command(work, name, "check", None, scratch)
+            result["check"] = command(work, name, "check", None, scratch, snapshot)
             if patch_bytes(work, allowed) != before:
                 raise ValueError("Read-only check modified tracked files")
             worst = max(worst, result["check"]["exit"])
@@ -249,12 +249,12 @@ def execute(root, scratch, env, summary):
     return worst
 
 
-def run(root, env):
+def run(root, env, snapshot=DEFAULT_SNAPSHOT):
     out = prepare_output(root)
     summary = {"projects": [], "errors": [], "patch": {"status": "unavailable"}}
     try:
         with tempfile.TemporaryDirectory(prefix="ts-conventions-") as temp:
-            code = execute(root, Path(temp), env, summary)
+            code = execute(root, Path(temp).resolve(), env, summary, snapshot)
     except (KeyError, OSError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
         summary["errors"].append(str(exc))
         code = 2
@@ -265,4 +265,5 @@ def run(root, env):
 
 
 if __name__ == "__main__":
-    sys.exit(run(Path.cwd().resolve(), os.environ))
+    root = Path.cwd().resolve()
+    sys.exit(run(root, os.environ, Path(__file__).resolve().parent.relative_to(root)))
