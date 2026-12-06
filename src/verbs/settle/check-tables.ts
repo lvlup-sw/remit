@@ -12,6 +12,7 @@ import type { CapsuleScope, RemitCapsuleV1 } from '../../contract/capsule/remit-
 import { createGitObserver } from '../../utils/git-observer.js';
 import { canonicalCheckJson, CheckJsonValueSchema } from '../../workflow/design-record/decision-check.js';
 import type { CheckTableMismatch, SettlementClaim } from './adjudicate.js';
+import type { VerificationRun } from './settlement-reads.js';
 import type { ClaimedTree } from './settle-scope.js';
 
 /** The extensions of the files that the testgen emitters write. */
@@ -124,6 +125,7 @@ export async function observeCheckTables(
   capsule: RemitCapsuleV1,
   claims: readonly SettlementClaim[],
   observations: ReadonlyMap<string, ClaimedTree>,
+  runs: ReadonlyMap<string, VerificationRun>,
 ): Promise<ReadonlyMap<string, readonly CheckTableMismatch[]>> {
   const found = new Map<string, readonly CheckTableMismatch[]>();
   const scope: CapsuleScope | undefined = capsule.settlementContract.scope;
@@ -133,9 +135,16 @@ export async function observeCheckTables(
     const checks = checksOf(capsule, claim.taskId);
     const observed = observations.get(claim.taskId)?.observed;
     const hasBlockers = capsule.graph.dependencies.some(edge => edge.to === claim.taskId);
-    const base = hasBlockers ? claim.fields.forkCommit : terms[claim.taskId]?.baseCommit;
+    const run = runs.get(claim.taskId);
+    if (run && (run.kind !== 'ran' || run.outcome.kind !== 'verified')) continue;
+    let base = hasBlockers ? claim.fields.forkCommit : terms[claim.taskId]?.baseCommit;
+    let head = observed?.kind === 'tree' ? observed.head : undefined;
+    if (run) {
+      base = run.coordinate?.diffBaseCommit;
+      head = run.coordinate?.observedHeadCommit;
+    }
     if (claim.status !== undefined || checks.length === 0 || found.has(claim.taskId)) continue;
-    if (scope === undefined || typeof base !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base) || observed?.kind !== 'tree' || observed.head === undefined || gitPath === undefined) {
+    if (scope === undefined || typeof base !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base) || head === undefined || gitPath === undefined) {
       found.set(claim.taskId, unreadable(checks, 'the claimed tree has no observed head'));
       continue;
     }
@@ -143,7 +152,7 @@ export async function observeCheckTables(
     try { observer ??= await createGitObserver(gitPath); }
     catch (error) { found.set(claim.taskId, unreadable(checks, error instanceof Error ? error.message : String(error))); continue; }
     const before = await observer.treePaths(at, base);
-    const after = await observer.treePaths(at, observed.head);
+    const after = await observer.treePaths(at, head);
     if (before.kind !== 'observed' || after.kind !== 'observed') {
       found.set(claim.taskId, unreadable(checks, before.kind === 'refused' ? before.reason : after.kind === 'refused' ? after.reason : 'no tree'));
       continue;
@@ -154,7 +163,7 @@ export async function observeCheckTables(
       found.set(claim.taskId, unreadable(checks, `the task changed ${changed.length} source files, over the limit of ${MAX_CHANGED_FILES}`));
       continue;
     }
-    const read = await observer.treeFiles(at, observed.head, changed, MAX_CHANGED_BYTES);
+    const read = await observer.treeFiles(at, head, changed, MAX_CHANGED_BYTES);
     if (read.kind !== 'observed') {
       found.set(claim.taskId, unreadable(checks, read.reason));
       continue;

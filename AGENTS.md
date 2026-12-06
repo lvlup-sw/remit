@@ -23,7 +23,7 @@ stating what belongs in it and — more usefully — what does not.
 | Directory | Purpose |
 |-----------|---------|
 | `src/` | The shipped product. Arranged as the published layer architecture: storage, event store, projections, workflow, contract + dispatch, verbs, lifecycle, adapters, runtime. |
-| `content/` | Authored skills, commands and rules, grouped by domain (`design/`, `delivery/`, `review/`, `synthesis/`, `continuity/`, `governance/`, `remediation/`, `harness/`, `_shared/`). The source of truth. |
+| `content/` | Authored skills, commands and rules, grouped by domain (`design/`, `delivery/`, `review/`, `continuity/`, `harness/`, `_shared/`). The source of truth. |
 | `rendered/` | Generated per-runtime projections of `content/`. Never hand-edited; `npm run render:guard` re-renders and diffs. |
 | `tests/` | The single test tree, one tier per kind. |
 | `tools/` | Repo automation that never ships: `audit/` (gates and censuses), `release/` (build and publish), `conformance/` (contract censuses), plus lint rules and migrations. |

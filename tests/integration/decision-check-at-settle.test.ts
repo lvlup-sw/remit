@@ -5,8 +5,10 @@
  */
 import { symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemitCapsuleV1 } from '../../src/contract/capsule/remit-capsule.js';
+import * as checkTables from '../../src/verbs/settle/check-tables.js';
+import * as integrationChecks from '../../src/verbs/settle/decision-file-checks.js';
 import { compareCheckTables } from '../../src/verbs/settle/check-tables.js';
 import { dispatch as testgen } from '../../src/testgen/contract/operations.js';
 import { qualifiedVersions } from '../../src/testgen/contract/targets.js';
@@ -106,6 +108,24 @@ describe('a decision check at settle', () => {
     expect(receipt.findings[0]?.message).toContain('"D-badge"');
     expect(receipt.findings[0]?.message).toContain(EMITTED);
     expect(receipt.acceptedTasks).toEqual([]);
+  });
+
+  /** Interrupt after the segment commits, then retry with a corrected file in the worker checkout. */
+  it('attributes a missing check to the replayed task using its committed head', async () => {
+    await commitEmitted('export const unrelated = 1;');
+    const batch = { featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-replayed', claims: [passingClaim()] };
+    const local = vi.spyOn(checkTables, 'observeCheckTables').mockResolvedValueOnce(new Map());
+    const integration = vi.spyOn(integrationChecks, 'decisionFileFailure').mockRejectedValueOnce(new Error('interrupted settlement'));
+    try {
+      await expect(settle(batch)).rejects.toThrow('interrupted settlement');
+    } finally {
+      integration.mockRestore();
+      local.mockRestore();
+    }
+    await repository.commitIn('task-verify', { [EMITTED]: emittedTest() });
+    const receipt = receiptOf(await settle(batch));
+    expect(receipt.findings).toEqual([expect.objectContaining({ kind: 'check-table-mismatch', subject: 'task-verify',
+      message: expect.stringContaining('No emitted test') })]);
   });
 
   /** A completed claim cannot omit its bound decision check. */

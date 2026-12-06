@@ -2575,7 +2575,8 @@ export async function handleSettle(
         return (await replay()) ?? refused('SEGMENT_INPUT_REFUSED',
           `Task ${unobservable.taskId} has recovered verification input and needs an observable checkout in the pinned repository.`);
       }
-      const checkTables = await observeCheckTables(processObservationalGitPath(), capsule, observed, observations);
+      const checkClaims = claims.filter(claim => !call.inputs.acceptedStanding?.has(claim.taskId));
+      const checkTables = await observeCheckTables(processObservationalGitPath(), capsule, checkClaims, observations, call.runs);
       call.inputs = { ...call.inputs, observations, ...(checkTables.size === 0 ? {} : { checkTables }) };
     }
     for (let attempt = 1; attempt <= MAX_SETTLE_ATTEMPTS; attempt += 1) {
