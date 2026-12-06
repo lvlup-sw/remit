@@ -205,9 +205,12 @@ describe('TestTree', () => {
 
     const dangling: string[] = [];
     for (const [name, body] of Object.entries(pkg.scripts ?? {})) {
-      for (const m of body.matchAll(/--project[= ]([\w-]+)/g)) {
-        const project = m[1];
-        if (project && !defined.has(project)) dangling.push(`${name}: --project ${project}`);
+      for (const command of body.split(/[;&|\n]+/)) {
+        if (!/(?:^|\s)vitest(?:\s|$)/.test(command)) continue;
+        for (const m of command.matchAll(/--project[= ]([\w-]+)/g)) {
+          const project = m[1];
+          if (project && !defined.has(project)) dangling.push(`${name}: --project ${project}`);
+        }
       }
     }
     expect(dangling, 'npm scripts filtering on projects that do not exist').toEqual([]);

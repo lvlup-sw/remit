@@ -27,6 +27,11 @@ const ROOT_CONFIG = path.join(REPO_ROOT, 'vitest.config.ts');
 const DECLARED_PACKAGES: Readonly<
   Record<string, { role: string; disposition: 'retained' | 'retired'; why: string }>
 > = {
+  'tools/conventions/typescript/tests/package.json': {
+    role: 'tool',
+    disposition: 'retained',
+    why: 'The pinned shared conventions fixture owns its private compiler and linter dependencies for release qualification.',
+  },
   'package.json': {
     role: 'product',
     disposition: 'retained',
