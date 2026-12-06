@@ -1,5 +1,7 @@
 # Remit release rehearsal
 
+This document records the RC2 repository rename and cutover. For RC3, use the [RC3 release notes](../../../CHANGELOG.md#300-rc3) and the [release workflow](../../../.github/workflows/release.yml).
+
 Run the stages in [workflow.json](workflow.json) against one implementation PR above the planning PR. The [release contract](contract.md) defines the target and the [destination ledger](destinations.md) tracks external dependencies.
 
 For a case-insensitive census of tracked paths and blobs, pass the spelling and revision to the inventory script. An empty result means the revision has zero matches.

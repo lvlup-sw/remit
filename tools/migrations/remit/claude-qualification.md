@@ -1,5 +1,7 @@
 # Qualify Remit RC2 in Claude Code
 
+This document records the RC2 repository rename and cutover. For RC3, use the [RC3 release notes](../../../CHANGELOG.md#300-rc3) and the [release workflow](../../../.github/workflows/release.yml).
+
 Run this checklist after publication of the publisher-signed `v3.0.0-rc.2` and activation of the Claude catalog pin. Run it once from an authenticated local Claude Code profile with Bash, Git, Node.js 20 or later, and jq. Use a dedicated qualification profile. Keep the evidence in the scratch directory.
 
 Use the [release rehearsal](README.md) and [cutover checklist](https://github.com/lvlup-sw/exarchos/issues/2316) for public install, upgrade, and RC1 replay on the release. The [signed native proof](../../release/native-release-proof.mjs) runs scripted CLI cases across the five supported targets.

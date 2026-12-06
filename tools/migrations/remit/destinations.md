@@ -1,5 +1,7 @@
 # Remit release destinations
 
+This document records the RC2 repository rename and cutover. For RC3, use the [RC3 release notes](../../../CHANGELOG.md#300-rc3) and the [release workflow](../../../.github/workflows/release.yml).
+
 The release owner publishes the candidate after a fresh install and an upgrade both pass. Record the tested commit, version, package digest, catalog commit, Worker version and anonymous URL checks in issue #2316.
 
 | Destination | Verified before publication | Check at cutover |
