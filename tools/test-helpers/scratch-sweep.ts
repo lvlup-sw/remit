@@ -1,8 +1,8 @@
 /**
  * Removes the scratch directories that earlier vitest runs left behind.
  *
- * The test tree may not delete a directory tree itself (#2027). A setup file
- * also may not import the temp-dir helper, because that helper loads storage
+ * Tests must not delete a directory tree themselves (#2027). Setup files
+ * must not import the temp-dir helper, because it loads storage
  * modules before a test file can mock them. This module imports only
  * `node:fs` and `node:path`, so a setup file can use it.
  */
@@ -13,11 +13,9 @@ import path from 'node:path';
 const RUN_SUFFIX = /^([1-9]\d*)(?:-[A-Za-z0-9]+)?$/;
 
 /**
- * Removes each directory under `tmp` that is named `prefix` plus a run suffix
- * and whose host process is gone, or that carries `hostPid` under another run
- * id. It keeps `keep`, every live run, and every other name. It returns the
- * names that it removed. A directory that it cannot remove now is left for
- * the next run.
+ * Removes scratch directories for dead hosts and older runs of this host.
+ * Retains `keep` and names outside the scratch prefix. Returns the removed
+ * names. The next run retries incomplete removals.
  */
 export function sweepOrphanScratchDirs(
   tmp: string,

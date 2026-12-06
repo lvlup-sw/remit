@@ -1,6 +1,5 @@
-// The async spawn helpers keep the `spawnSync` / `execFileSync` contracts that
-// test code relied on, and they leave the event loop free while a child runs
-// (#2029).
+// The async helpers preserve the `spawnSync` and `execFileSync` result contracts.
+// The event loop remains free while a child runs (#2029).
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,16 +1,13 @@
 // A scratch copy of part of the live checkout, under the OS temp directory.
 //
-// Tests must not write into the checkout they run from: parallel test files
-// read the same tree, and a file that one test creates or rewrites for a
-// moment is seen by another (#2030). A test that must change a tree copies
-// the paths it needs here, changes the copy, and points the code under test
-// at the sandbox root. `tests/architecture/no-live-checkout-writes.test.ts`
+// Parallel tests share the same checkout and can see changes by other tests.
+// Tests that change files must copy them here. Point the code under test at
+// the sandbox root. `tests/architecture/no-live-checkout-writes.test.ts`
 // forbids every other write under the repository root from test code.
 //
 // The sandbox runs git through the async spawn helper, so it never blocks the
-// worker (#2029). It deletes itself through `rmrf`, so a leaked SQLite handle
-// fails the test and a delete that Windows refuses is left for the end-of-run
-// sweep (#2027).
+// worker (#2029). Cleanup uses `rmrf`. A leaked SQLite handle fails the test.
+// The end-of-run sweep retries removals that Windows refuses (#2027).
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

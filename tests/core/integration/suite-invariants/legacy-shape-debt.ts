@@ -1,24 +1,10 @@
-// GENERATED BASELINE — the pre-existing `@oracle-sources` debt (DR-30).
+// Generated list of existing test files that match a covered assertion shape
+// without an `@oracle-sources` declaration. New files must declare their sources.
 //
-// Every path below is a test file that DOES match a covered assertion shape
-// (see `shapes.ts`) and does NOT carry an `@oracle-sources` declaration.
-// They were all written before the convention existed. Requiring the
-// annotation on all 317 of them at once would make the meta-test red on
-// arrival and therefore useless, so DR-30's ratchet is applied instead:
-//
-//   • this list is EXHAUSTIVE and EXPLICIT — not a count, not a threshold.
-//     A NEW in-scope file that lacks the annotation is not on the list and
-//     fails immediately.
-//   • the list may only SHRINK. `registry.ts` asserts that every entry is
-//     still in scope and still unannotated; the moment one is fixed (or
-//     falls out of scope, or is deleted) the entry goes stale and the suite
-//     goes RED until it is removed. There is no way to leave a fixed file
-//     parked here.
-//   • the whole list is owned and expires — see the
-//     `legacy/shape-annotation-debt` entry in `ACCEPTED_GAPS`.
-//
-// Regenerate with the survey recorded in the T-40 report; do NOT hand-edit to
-// silence a failure.
+// The suite rejects stale entries. Remove a path when the file adds a declaration,
+// leaves the covered scope, or is deleted. The owner and expiry are recorded in
+// the `legacy/shape-annotation-debt` entry in `ACCEPTED_GAPS`.
+// Use the assertion-shape survey to regenerate this list.
 
 export const LEGACY_SHAPE_DEBT: readonly string[] = Object.freeze([
   'tests/unit/correlation-acceptance.test.ts',
