@@ -277,15 +277,14 @@ export function unconditionalEmissions(
  * nothing earned a pass, and it gets no lifecycle check. The lifecycle check covers only the landings that the action declares, so
  * a write by another party cannot move this verdict. The two faults are independent, and the
  * verdict reports both.
+ *
+ * Each replayed event type satisfies a required edge of its type. The lifecycle
+ * check reads only landed events.
  */
 export function verifyDeclaredEmissions(input: {
   readonly declared: readonly AutoEmission[] | undefined;
   readonly streamId: string | undefined;
   readonly landed: readonly string[];
-  /**
-   * The event types of stored rows that the call replays. Each satisfies a required edge of its type.
-   * The lifecycle check does not read them, because nothing landed.
-   */
   readonly replayed?: readonly string[];
   readonly annotations?: Readonly<Record<string, EventRegistration>>;
 }): EmissionVerdict {

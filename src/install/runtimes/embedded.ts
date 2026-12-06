@@ -93,11 +93,8 @@ function deepFreeze<T>(value: T): T {
 
 /**
  * Frozen array of validated `RuntimeMap` entries embedded into the
- * compiled binary. The bridge in
- * `src/lifecycle/install-skills-bridge.js`
- * prefers this array over reading `content/harness/runtimes/*.yaml` from disk so
- * `install-skills` works inside the single-file binary, where the
- * YAML directory does not ship.
+ * compiled binary. The install-skills bridge prefers this array to the YAML
+ * files on disk. The single-file binary does not ship those files.
  *
  * Sorted by canonical `REQUIRED_RUNTIME_NAMES` order, then any extras
  * alphabetically — see `tools/release/codegen-runtimes.ts` for the contract.
