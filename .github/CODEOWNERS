@@ -20,3 +20,15 @@ tests/ @rsalus
 # The Buildkite pull request pipeline and the scripts it runs: the gate itself
 .buildkite/ @rsalus
 scripts/ci/ @rsalus
+
+# Fleet convention releases and the CI inputs that enforce them.
+/.github/CODEOWNERS @rsalus
+/tools/conventions/ @rsalus
+/.buildkite/ @rsalus
+/scripts/ci/ @rsalus
+/.remit/ @rsalus
+/tools/audit/ @rsalus
+/tools/eslint-rules/ @rsalus
+/tools/ci/pr-lane.json @rsalus
+/package.json @rsalus
+/package-lock.json @rsalus

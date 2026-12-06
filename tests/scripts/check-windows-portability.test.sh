@@ -260,6 +260,19 @@ tooling_exit=$?
 set -e
 check "tools/audit CI tooling is exempt from rule 4" 0 "$tooling_exit"
 
+# The shared Linux launchers may spawn a resolved binary. Their siblings still use the Windows rule.
+snapshot_root="$TMP/conventions/tools/conventions/typescript"
+mkdir -p "$snapshot_root/tests"
+printf '%s\n' 'spawnSync(bin, args);' > "$snapshot_root/run.mjs"
+cp "$snapshot_root/run.mjs" "$snapshot_root/tests/native.mjs"
+status=0
+node "$GATE" --src-root "$TMP/conventions" >/dev/null 2>&1 || status=$?
+check "two pinned Linux launchers can spawn a resolved binary" 0 "$status"
+cp "$snapshot_root/run.mjs" "$snapshot_root/other.mjs"
+status=0
+node "$GATE" --src-root "$TMP/conventions" >/dev/null 2>&1 || status=$?
+check "other convention files retain dynamic spawn checks" 1 "$status"
+
 # ── Nested CI-tooling exemption ─────────────────────────────────────────────
 # A build-tool directory at `servers/<name>/scripts/` is also exempt from rule
 # 4. CI_TOOLING_RE matches three roots: `scripts/`, `tools/audit/` and

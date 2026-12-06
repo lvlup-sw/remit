@@ -72,7 +72,10 @@
     "docs:stars": "node tools/release/report-site-stars.mjs",
     "docs:preview": "astro preview --root docs",
     "render:guard": "node dist/install/render-guard.js && npm run runtimes:guard && (npm run lint:inv6 || true) && bun run tools/release/build-plugin-stubs.ts --check",
-    "build:binding": "node dist/install/build-binding.js"
+    "build:binding": "node dist/install/build-binding.js",
+    "conventions:comments": "node tools/conventions/typescript/check-comments.mjs --enrollment tools/conventions/enrollment.json --project remit-cli",
+    "conventions:check": "node tools/conventions/typescript/run.mjs check --project remit-cli",
+    "conventions:fix": "node tools/conventions/typescript/run.mjs fix --project remit-cli"
   },
   "keywords": [
     "claude-code-plugin",
@@ -117,8 +120,10 @@
     "eslint": "^9.39.4",
     "fast-check": "^4.5.3",
     "knip": "^6.6.2",
+    "oxlint": "1.96.0",
     "parse5": "8.1.1",
     "posthog-js": "1.456.2",
+    "tsrs": "7.1.0-beta.tsrs9",
     "tsx": "^4.21.0",
     "typescript": "^5.5.0",
     "typescript-eslint": "^8.62.0",
