@@ -4,7 +4,7 @@
  * A rework transition returns to the stage that the bound names.
  */
 
-import { WorkflowDefinitionV1Schema, type WorkflowDefinitionV1 } from '@lvlup-sw/strategos-contracts';
+import { WorkflowDefinitionV1Schema, type WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import { builtInWorkflowAuthority } from './authority.js';

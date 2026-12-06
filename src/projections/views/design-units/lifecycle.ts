@@ -4,7 +4,7 @@
  * The fold gives the facts of one unit at one ledger row, and this module gives the next state from the table.
  * The evaluator of the stage guarantees runs each guard.
  */
-import { DESIGN_UNIT_LIFECYCLE } from '@lvlup-sw/strategos-contracts';
+import { DESIGN_UNIT_LIFECYCLE } from '@lvlup-sw/bifrost-contracts/workflow';
 import { evaluatePredicate, type FactValue } from '../../../workflow/stages/evaluate.js';
 
 /** The facts of one unit at one ledger row, by the fact names of the table. A fact that is absent admits no transition. */

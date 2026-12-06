@@ -4,7 +4,7 @@
  * A link, a relation or a custom predicate stays unresolved.
  */
 
-import type { ActionGuaranteeV1, ActionLiteralV1, ActionPredicateV1 } from '@lvlup-sw/strategos-contracts';
+import type { ActionGuaranteeV1, ActionLiteralV1, ActionPredicateV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 /** The result of one predicate. `unresolved` admits nothing. */
 export type GuaranteeOutcome = 'true' | 'false' | 'unresolved';

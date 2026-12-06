@@ -2,7 +2,7 @@
  * The fold of a settlement into the states and the results of the design units of its design version.
  * @oracle-sources: ../../../../../src/projections/views/design-units/settled.ts, literal units, literal batches and literal expected rows
  */
-import { DESIGN_UNIT_LIFECYCLE, type DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import { DESIGN_UNIT_LIFECYCLE, type DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { describe, expect, it } from 'vitest';
 import { foldSettledUnits, settledBatchOf, settledUnitFold } from '../../../../../src/projections/views/design-units/settled.js';
 import { foldPreparedUnits } from '../../../../../src/projections/views/design-units/store.js';

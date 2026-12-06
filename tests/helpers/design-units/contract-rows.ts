@@ -8,7 +8,7 @@ import {
   DesignUnitResultV1Schema,
   DesignUnitStateV1Schema,
   DesignUnitV1Schema,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 import type { EventStore } from '../../../src/events/store.js';
 
 /** The number of rows of each kind that the check parsed. */

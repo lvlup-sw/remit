@@ -2,9 +2,9 @@
  * The facts that the folds of prepare and of settle derive, against the facts of the lifecycle table.
  * Each fact that a guard reads is a fact that a fold derives, and the folds derive no fact that the table does not declare.
  * The test records the facts of each call that the folds make to the table reader.
- * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/strategos-contracts, the facts that the real folds pass to the table reader
+ * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/bifrost-contracts/workflow, the facts that the real folds pass to the table reader
  */
-import { DESIGN_UNIT_LIFECYCLE } from '@lvlup-sw/strategos-contracts';
+import { DESIGN_UNIT_LIFECYCLE } from '@lvlup-sw/bifrost-contracts/workflow';
 import { describe, expect, it, vi } from 'vitest';
 import type * as Lifecycle from '../../../../../src/projections/views/design-units/lifecycle.js';
 import type { ReadonlyActionPredicate } from '../../../../../src/workflow/stages/evaluate.js';

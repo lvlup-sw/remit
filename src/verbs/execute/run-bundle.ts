@@ -7,7 +7,7 @@
  * The handler disposition and the verdict are discriminated unions, so a trace cannot be both elided and invoked, or passed with a failure.
  * Canonical JSON (sorted keys, no whitespace, one trailing newline) makes the same document always give the same digest.
  *
- * The shape is interim. The workflow kernel in `@lvlup-sw/strategos-contracts` owns no run-record form to lower into.
+ * The shape is interim. The workflow kernel in `@lvlup-sw/bifrost-contracts/workflow` owns no run-record form to lower into.
  * `bundleVersion` lets a reader tell the versions apart. Settlement standing uses this decoder to authenticate the stored segment.
  * `verbs/settle/` writes its own adjudication document through the same store, with a separate schema.
  */

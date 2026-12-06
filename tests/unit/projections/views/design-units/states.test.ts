@@ -3,7 +3,7 @@
  * @oracle-sources: ../../../../../src/projections/views/design-units/store.ts, literal units and literal expected states
  */
 import path from 'node:path';
-import type { DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import type { DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EventStore } from '../../../../../src/events/store.js';
 import {

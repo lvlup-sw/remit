@@ -21,7 +21,7 @@ import {
   type DesignEvidenceV1,
   type DesignUnitResultV1,
   type DesignVerificationV1,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 import { z } from 'zod';
 import { canonicalJson } from '../../../contract/request-context.js';
 import { settlementOutcomeVerifies } from '../../../contract/settlement-outcomes.js';

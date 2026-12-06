@@ -1,8 +1,8 @@
 /**
  * The next state of a unit from the lifecycle table of the Strategos contract, and the fold of a prepared row that asks the table.
- * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/strategos-contracts, the fact table of the design, literal units and literal expected states
+ * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/bifrost-contracts/workflow, the fact table of the design, literal units and literal expected states
  */
-import { DESIGN_UNIT_LIFECYCLE, type DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import { DESIGN_UNIT_LIFECYCLE, type DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { describe, expect, it } from 'vitest';
 import { admitsUnitState, isTerminalState, nextUnitState } from '../../../../../src/projections/views/design-units/lifecycle.js';
 import { foldPreparedUnits, resolveUnitReference } from '../../../../../src/projections/views/design-units/store.js';

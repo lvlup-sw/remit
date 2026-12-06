@@ -3,10 +3,10 @@
  * The test replaces the table of the contract module with a changed table and keeps each other export real.
  * A false guard removes its transition from the rows, and a changed integer bound moves the states with it.
  * A fold that held a rule of its own for a state fails this test.
- * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/strategos-contracts, changed copies of that table, literal steps
+ * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/bifrost-contracts/workflow, changed copies of that table, literal steps
  */
-import type * as Contracts from '@lvlup-sw/strategos-contracts';
-import { DesignUnitLifecycleV1Schema, type ActionPredicateV1, type DesignUnitLifecycleV1 } from '@lvlup-sw/strategos-contracts';
+import type * as Contracts from '@lvlup-sw/bifrost-contracts/workflow';
+import { DesignUnitLifecycleV1Schema, type ActionPredicateV1, type DesignUnitLifecycleV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   oldRef, pin, settle, START, statesOf, supersede, transitionKey, transitionsOf, type UnitWorld,
@@ -15,7 +15,7 @@ import {
 /** The table that the mocked contract module gives. With no table, the module gives the real table. */
 const holder = vi.hoisted(() => ({ table: undefined as DesignUnitLifecycleV1 | undefined }));
 
-vi.mock('@lvlup-sw/strategos-contracts', async (importOriginal) => {
+vi.mock('@lvlup-sw/bifrost-contracts/workflow', async (importOriginal) => {
   const real = await importOriginal<typeof Contracts>();
   return {
     ...real,
@@ -26,7 +26,7 @@ vi.mock('@lvlup-sw/strategos-contracts', async (importOriginal) => {
 });
 
 /** The real table of the contract, read past the mock. */
-const REAL = (await vi.importActual<typeof Contracts>('@lvlup-sw/strategos-contracts')).DESIGN_UNIT_LIFECYCLE;
+const REAL = (await vi.importActual<typeof Contracts>('@lvlup-sw/bifrost-contracts/workflow')).DESIGN_UNIT_LIFECYCLE;
 
 /** The units whose transitions the test reads: a task, its requirement and the decision that applies to the requirement. */
 const TARGETS = [oldRef('T1'), oldRef('R'), oldRef('C')];
@@ -109,7 +109,7 @@ afterEach(() => {
 describe('the folds take each unit state from the lifecycle table', () => {
   /** The mock gives the real table when the test sets none, so the cases below start from the contract. */
   it('Mock_GivesTheRealTableByDefault', async () => {
-    const contracts = await import('@lvlup-sw/strategos-contracts');
+    const contracts = await import('@lvlup-sw/bifrost-contracts/workflow');
     expect(contracts.DESIGN_UNIT_LIFECYCLE).toBe(REAL);
     holder.table = copyOfTable();
     expect(contracts.DESIGN_UNIT_LIFECYCLE).toBe(holder.table);

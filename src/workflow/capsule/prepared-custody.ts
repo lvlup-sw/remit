@@ -6,7 +6,7 @@ import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/caps
 import { PREPARE_COMPILER_VERSION } from '../../contract/capsule/compiler-version.js';
 import type { RunBundleStore } from '../../events/bundle/run-bundle-store.js';
 import { WorkflowPreparedData, type WorkflowPrepared } from '../../events/schemas.js';
-import { WorkflowDefinitionV1Schema, type WorkflowDefinitionV1 } from '@lvlup-sw/strategos-contracts';
+import { WorkflowDefinitionV1Schema, type WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { readDesignRecord } from '../design-record/read.js';
 import type { DesignRecordSnapshot } from '../design-record/schema.js';
 import { validateDesignRecord } from '../design-record/validate.js';

@@ -3,7 +3,7 @@
  * Each step calls the real fold of prepare or of settle, with the cross-stream callbacks that the store gives.
  * The earlier workflow has a requirement `R`, the tasks `T1` and `T2` that implement it, and a decision `C` that applies to it.
  */
-import type { DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import type { DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { isTerminalState } from '../../../src/projections/views/design-units/lifecycle.js';
 import { foldSettledUnits, type SettledBatch } from '../../../src/projections/views/design-units/settled.js';
 import { foldPreparedUnits, resolveUnitReference, stateInOwnStream } from '../../../src/projections/views/design-units/store.js';

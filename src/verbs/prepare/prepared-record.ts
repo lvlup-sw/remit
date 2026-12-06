@@ -11,7 +11,7 @@
 
 import {
   type WorkflowDefinitionV1,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
 import {

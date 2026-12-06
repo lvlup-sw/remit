@@ -1452,6 +1452,14 @@ decisions:
       A file-backed design export keeps its kind and returns the references and digests in pages. Pass nextExportOffset as exportOffset to continue.
     status: "Built on design-units/g-checks."
 
+  - date: "2026-12-05"
+    source: "Bifrost #354 and Remit #2392"
+    decision: >-
+      Remit imports workflow schemas, types and the lifecycle table from @lvlup-sw/bifrost-contracts/workflow.
+      Bifrost Contracts 0.2.0 exposes Strategos Contracts 0.19.1 through that entry point.
+      Conformance reads the matching JSON from @lvlup-sw/bifrost-contracts/design-units/.
+    status: "Built on design-units/g-checks."
+
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:

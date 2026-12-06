@@ -6,7 +6,7 @@
 import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { TextDecoder } from 'node:util';
-import type { WorkflowAuthorityV1 } from '@lvlup-sw/strategos-contracts';
+import type { WorkflowAuthorityV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { appliesToIntersects } from '../../workflow/policy/project-catalog.js';
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import { MAX_DELEGATED_CHOICES } from '../../contract/capsule/remit-capsule.js';

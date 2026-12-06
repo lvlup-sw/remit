@@ -15,7 +15,7 @@ import {
   WorkflowAuthorityStatementV1Schema,
   WorkflowAuthorityV1Schema,
   WorkflowDefinitionV1Schema,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 import { zodToJsonSchema } from '../../utils/json-schema.js';
 import { VerificationProfileSchema } from '../../workflow/verification/profile.js';
 import { EdgeConditionDeclarationSchema, EdgeConditionNodeSchema } from './condition-schema.js';

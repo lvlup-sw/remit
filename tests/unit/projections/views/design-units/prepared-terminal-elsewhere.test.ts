@@ -2,10 +2,10 @@
  * The prepare fold gives the terminal state of a unit in another stream to the lifecycle table as the state before the row.
  * The test replaces the table of the contract module with a changed table and keeps each other export real.
  * A fold that dropped such a unit with a rule of its own fails this test.
- * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/strategos-contracts, a changed copy of that table, literal units and literal expected states
+ * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/bifrost-contracts/workflow, a changed copy of that table, literal units and literal expected states
  */
-import type * as Contracts from '@lvlup-sw/strategos-contracts';
-import { DesignUnitLifecycleV1Schema, type DesignUnitLifecycleV1, type DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import type * as Contracts from '@lvlup-sw/bifrost-contracts/workflow';
+import { DesignUnitLifecycleV1Schema, type DesignUnitLifecycleV1, type DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { foldPreparedUnits } from '../../../../../src/projections/views/design-units/store.js';
 import { EMPTY_DESIGN_UNIT_ROWS } from '../../../../../src/storage/sqlite/design-unit-rows.js';
@@ -13,7 +13,7 @@ import { EMPTY_DESIGN_UNIT_ROWS } from '../../../../../src/storage/sqlite/design
 /** The table that the mocked contract module gives. With no table, the module gives the real table. */
 const holder = vi.hoisted(() => ({ table: undefined as DesignUnitLifecycleV1 | undefined }));
 
-vi.mock('@lvlup-sw/strategos-contracts', async (importOriginal) => {
+vi.mock('@lvlup-sw/bifrost-contracts/workflow', async (importOriginal) => {
   const real = await importOriginal<typeof Contracts>();
   return {
     ...real,
@@ -24,7 +24,7 @@ vi.mock('@lvlup-sw/strategos-contracts', async (importOriginal) => {
 });
 
 /** The real table of the contract, read past the mock. */
-const REAL = (await vi.importActual<typeof Contracts>('@lvlup-sw/strategos-contracts')).DESIGN_UNIT_LIFECYCLE;
+const REAL = (await vi.importActual<typeof Contracts>('@lvlup-sw/bifrost-contracts/workflow')).DESIGN_UNIT_LIFECYCLE;
 
 /** The real table with one more transition: from `superseded` to `revised` at a prepared row that changes the text of the unit. */
 function tableWithTransitionOutOfSuperseded(): DesignUnitLifecycleV1 {

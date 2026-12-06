@@ -2,9 +2,9 @@
  * The design unit fold against the lifecycle table of the Strategos contract.
  * The test runs each short sequence of prepare, settle, revision and supersedes steps over two workflows.
  * Each state change of the fold must be a row of the table, and the steps must reach each row of the table.
- * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/strategos-contracts, literal units and literal batches
+ * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/bifrost-contracts/workflow, literal units and literal batches
  */
-import { DESIGN_UNIT_LIFECYCLE, type DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import { DESIGN_UNIT_LIFECYCLE, type DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { describe, expect, it } from 'vitest';
 import { foldSettledUnits, settledUnitFold, type SettledBatch } from '../../../../../src/projections/views/design-units/settled.js';
 import { foldPreparedUnits, resolveUnitReference, terminalStateOf } from '../../../../../src/projections/views/design-units/store.js';

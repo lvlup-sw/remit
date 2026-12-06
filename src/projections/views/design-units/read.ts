@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DesignUnitStateV1Schema, type DesignUnitStateV1, type DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import { DesignUnitStateV1Schema, type DesignUnitStateV1, type DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { z } from 'zod';
 import { contentDigest } from '../../../contract/capsule/capsule-digest.js';
 import type { DispatchContext } from '../../../dispatch/core/dispatch.js';

@@ -27,7 +27,7 @@ import {
   type DesignUnitResultV1,
   type DesignUnitStateV1,
   type DesignUnitV1,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 import { z } from 'zod';
 import { PREPARE_COMPILER_VERSION } from '../../../contract/capsule/compiler-version.js';
 import type { PreparedBundleV1 } from '../../../contract/capsule/prepared-bundle.js';

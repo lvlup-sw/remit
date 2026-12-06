@@ -20,7 +20,7 @@ import { getDispatchContext } from '../../dispatch/dispatch-context.js';
 import { evaluatePinnedPolicy, unevaluatedPolicy } from './evaluate-policy.js';
 import { createHash } from 'node:crypto';
 
-import type { WorkflowDefinitionV1 } from '@lvlup-sw/strategos-contracts';
+import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
 import { resolvePreparedCapsuleReferences } from '../../contract/capsule/capsule-references.js';

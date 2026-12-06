@@ -9,7 +9,7 @@ import {
   DesignUnitLinkV1Schema,
   DesignUnitStateV1Schema,
   DesignUnitV1Schema,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 import { afterEach, describe, expect, it } from 'vitest';
 import { contentDigest } from '../../src/contract/capsule/capsule-digest.js';
 import { decodePreparedBundle } from '../../src/contract/capsule/prepared-bundle.js';

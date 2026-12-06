@@ -1,9 +1,9 @@
 /**
- * The shared corpus of design units that the Strategos package ships.
+ * The shared corpus of design units that Bifrost Contracts ships.
  * Each example must parse with the schema of the package that the index names, and the parse must keep each field.
  * The design unit store must write each example as rows and read it back unchanged.
  * Each case must parse only when the index marks it valid, and the store must refuse each unit or result case that the package refuses.
- * @oracle-sources: design-units/index.json of @lvlup-sw/strategos-contracts, its examples and cases
+ * @oracle-sources: ../../../node_modules/@lvlup-sw/bifrost-contracts/dist/design-units/index.json, its examples and cases
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -19,7 +19,7 @@ import {
   type DesignUnitResultV1,
   type DesignUnitStateV1,
   type DesignUnitV1,
-} from '@lvlup-sw/strategos-contracts';
+} from '@lvlup-sw/bifrost-contracts/workflow';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { EventStore } from '../../../src/events/store.js';
@@ -36,7 +36,7 @@ import {
 import { makeTempDir, rmrfAsync } from '../../test-helpers/temp-dir.js';
 
 /** The directory of the corpus in the installed package. The package exports its files under `design-units/`. */
-const CORPUS = path.dirname(createRequire(import.meta.url).resolve('@lvlup-sw/strategos-contracts/design-units/index.json'));
+const CORPUS = path.dirname(createRequire(import.meta.url).resolve('@lvlup-sw/bifrost-contracts/design-units/index.json'));
 
 /** The schema of each name that the index can give. */
 const SCHEMAS = {

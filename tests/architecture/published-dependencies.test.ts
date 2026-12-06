@@ -82,7 +82,7 @@ function readRepoPackageJson(): PackageJson {
 
 describe('published dependencies resolve from npmjs.org', () => {
   it('Npmrc_DoesNotRouteLvlupPackagesAwayFromNpmjs', () => {
-    expect(isPublicRegistry(registryFor('@lvlup-sw/strategos-contracts', readRepoNpmrc()))).toBe(true);
+    expect(isPublicRegistry(registryFor('@lvlup-sw/bifrost-contracts', readRepoNpmrc()))).toBe(true);
   });
 
   it('PackageJson_InstalledDependencies_AllResolveFromNpmjs', () => {
@@ -95,16 +95,16 @@ describe('published dependencies resolve from npmjs.org', () => {
     const pkg = readRepoPackageJson();
     const seeded: PackageJson = {
       ...pkg,
-      dependencies: { ...pkg.dependencies, '@lvlup-sw/strategos-contracts': '0.14.0' },
+      dependencies: { ...pkg.dependencies, '@lvlup-sw/bifrost-contracts': '0.2.0' },
     };
     expect(foreignInstalledDependencies(seeded, parseNpmrcRegistries('@lvlup-sw:registry=https://npm.pkg.github.com'))).toEqual([
-      'dependencies.@lvlup-sw/strategos-contracts -> https://npm.pkg.github.com',
+      'dependencies.@lvlup-sw/bifrost-contracts -> https://npm.pkg.github.com',
     ]);
   });
 
   it('SeededAliasToARestrictedScope_IsNamed', () => {
     const seeded: PackageJson = {
-      dependencies: { contracts: 'npm:@lvlup-sw/strategos-contracts@0.14.0', zod: '^4.4.3' },
+      dependencies: { contracts: 'npm:@lvlup-sw/bifrost-contracts@0.2.0', zod: '^4.4.3' },
     };
     expect(foreignInstalledDependencies(seeded, parseNpmrcRegistries('@lvlup-sw:registry=https://npm.pkg.github.com'))).toEqual([
       'dependencies.contracts -> https://npm.pkg.github.com',
@@ -112,9 +112,9 @@ describe('published dependencies resolve from npmjs.org', () => {
   });
 
   it('SeededRestrictedPeerDependency_IsNamed', () => {
-    const seeded: PackageJson = { peerDependencies: { '@lvlup-sw/strategos-contracts': '0.14.0' } };
+    const seeded: PackageJson = { peerDependencies: { '@lvlup-sw/bifrost-contracts': '0.2.0' } };
     expect(foreignInstalledDependencies(seeded, parseNpmrcRegistries('@lvlup-sw:registry=https://npm.pkg.github.com'))).toEqual([
-      'peerDependencies.@lvlup-sw/strategos-contracts -> https://npm.pkg.github.com',
+      'peerDependencies.@lvlup-sw/bifrost-contracts -> https://npm.pkg.github.com',
     ]);
   });
 

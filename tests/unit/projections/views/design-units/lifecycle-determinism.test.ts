@@ -2,9 +2,9 @@
  * The guards of the lifecycle table under the evaluator of the stage guarantees of Remit.
  * For each state before, each trigger and each assignment of the declared facts, at most one transition holds.
  * No guard is unresolved when each declared fact is present.
- * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/strategos-contracts, ../../../../../src/workflow/stages/evaluate.ts
+ * @oracle-sources: DESIGN_UNIT_LIFECYCLE of @lvlup-sw/bifrost-contracts/workflow, ../../../../../src/workflow/stages/evaluate.ts
  */
-import { DESIGN_UNIT_LIFECYCLE } from '@lvlup-sw/strategos-contracts';
+import { DESIGN_UNIT_LIFECYCLE } from '@lvlup-sw/bifrost-contracts/workflow';
 import { describe, expect, it } from 'vitest';
 import { evaluatePredicate, type FactValue } from '../../../../../src/workflow/stages/evaluate.js';
 

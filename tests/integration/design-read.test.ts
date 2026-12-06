@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { DesignUnitV1 } from '@lvlup-sw/strategos-contracts';
+import type { DesignUnitV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { contentDigest } from '../../src/contract/capsule/capsule-digest.js';

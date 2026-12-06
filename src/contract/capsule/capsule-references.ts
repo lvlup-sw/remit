@@ -12,7 +12,7 @@
  */
 
 import { z } from 'zod';
-import { WorkflowDefinitionV1Schema } from '@lvlup-sw/strategos-contracts';
+import { WorkflowDefinitionV1Schema } from '@lvlup-sw/bifrost-contracts/workflow';
 import type { IrEdgeConditionNode } from './condition-schema.js';
 import type { RemitCapsuleV1 } from './remit-capsule.js';
 import { visitDeclaredObjects } from './kernel-derivation.js';
