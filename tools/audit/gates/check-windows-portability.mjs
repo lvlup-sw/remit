@@ -187,6 +187,9 @@ const SPAWN_HELPER_RE = /(?:utils[/\\]process|test-helpers[/\\]spawn)\.ts$/;
  */
 const CI_TOOLING_RE =
   /^(?:scripts[/\\]|tools[/\\]audit[/\\]|servers[/\\][^/\\]+[/\\]scripts[/\\])/;
+/** The pinned Linux conventions launcher and its native qualification fixture use resolved binaries. */
+const LINUX_CONVENTION_RUNNER_RE =
+  /^tools[/\\]conventions[/\\]typescript[/\\](?:run|tests[/\\]native)\.mjs$/;
 /** Harness files under `tests/` are not shipped runtime. They are not `*.test.ts` files, so rule 4 skips them by this path. */
 const UNDER_TESTS_RE = /^tests[/\\]/;
 
@@ -272,7 +275,7 @@ function main() {
           );
         }
       }
-      if (!SPAWN_HELPER_RE.test(file) && !isBench && !isCiTooling && !isUnderTests) {
+      if (!SPAWN_HELPER_RE.test(file) && !isBench && !isCiTooling && !isUnderTests && !LINUX_CONVENTION_RUNNER_RE.test(ciToolingRel)) {
         for (const m of src.matchAll(DYNAMIC_SPAWN_RE)) {
           record(
             file,

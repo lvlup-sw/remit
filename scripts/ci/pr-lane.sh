@@ -190,4 +190,14 @@ npm run "ci:pr:${suite}" -- --base "$base" --mode "$mode" --summary "$work/remit
 if [[ -f "$work/remit-summary.json" ]] && command -v buildkite-agent >/dev/null; then
   (cd "$work" && buildkite-agent artifact upload remit-summary.json)
 fi
+if [[ "$suite" == static ]]; then
+  phase "Checking shared TypeScript comment placement"
+  placement_status=0
+  node tools/conventions/typescript/check-comments.mjs --enrollment tools/conventions/enrollment.json --project remit-cli || placement_status=$?
+  case "$placement_status" in
+    0) ;;
+    1) echo "pr-lane: shared placement findings are advisory during enrollment" ;;
+    *) exit "$placement_status" ;;
+  esac
+fi
 exit "$status"
