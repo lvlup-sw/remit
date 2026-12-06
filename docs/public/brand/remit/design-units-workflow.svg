@@ -1,6 +1,6 @@
 <svg viewBox="0 0 1256 586" width="1256" height="586" role="img" aria-labelledby="du-title du-desc" xmlns="http://www.w3.org/2000/svg">
   <title id="du-title">From design questions to a settled capsule</title>
-  <desc id="du-desc">In the harness, decompose asks the author about open points and records approved decisions. execute-capsule calls prepare, recovers the pinned capsule, and gives each fresh worker a task packet. For a bound check the worker follows test-campaign to run the approved cases on the base and return evidence. The coordinator lands the work and calls settle. The engine replays the check on the landed commit and records the decision level. Later builders can read the history. A correction after settlement starts a new workflow.</desc>
+  <desc id="du-desc">In the harness, decompose asks the author about open points and records approved decisions. execute-capsule calls prepare, recovers the pinned capsule, and gives each fresh worker a task packet. For a bound check the worker follows test-campaign to run the approved cases on the base and return evidence. The coordinator lands the work and calls settle. The engine replays the check on the landed commit and records the decision level. A correction after settlement starts a new workflow.</desc>
   <style>
     .paper { fill: #fbf3e7; }
     .zone { fill: none; stroke-width: 1; }
@@ -45,7 +45,6 @@
   <path class="ar" d="M732,160 V248" marker-end="url(#du-arrow)"/>
   <path class="ar" d="M808,268 H864" marker-end="url(#du-arrow)"/>
   <path class="ar" d="M524,312 V316 Q524,324 532,324 H828 Q836,324 836,316 V304 Q836,296 844,296 H864" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M940,248 V160" marker-end="url(#du-arrow)"/>
   <path class="ar" d="M1072,280 H1016" marker-end="url(#du-arrow)"/>
   <path class="ar ar-d" d="M940,464 V468 Q940,476 932,476 H224 Q216,476 216,468 V136 Q216,128 224,128 H240" marker-end="url(#du-arrow)"/>
 
@@ -65,8 +64,6 @@
   <text class="lb" x="836" y="256">STATES</text>
   <rect class="mask" x="604" y="316" width="48" height="16" rx="2"/>
   <text class="lb" x="628" y="328">UNITS</text>
-  <rect class="mask" x="916" y="188" width="48" height="16" rx="2"/>
-  <text class="lb" x="940" y="200">READ</text>
   <rect class="mask" x="1018" y="256" width="52" height="16" rx="2"/>
   <text class="lb" x="1044" y="268">GUARDS</text>
   <rect class="mask" x="508" y="468" width="264" height="16" rx="2"/>
@@ -103,18 +100,13 @@
   <rect class="n-ext" x="656" y="96" width="152" height="64" rx="6"/>
   <text class="skill" x="732" y="112">execute-capsule</text>
   <text class="nm" x="732" y="132">Dispatch and land</text>
-  <text class="sb" x="732" y="149">pinned task packets</text>
+  <text class="sb" x="732" y="149">fresh worker packet</text>
 
-  <path class="ar" d="M808,115 H826 V90 H1040 V128 H1060" marker-end="url(#du-arrow)"/>
-  <rect class="n-ext" x="1060" y="96" width="164" height="64" rx="6"/>
-  <text class="skill" x="1142" y="112">test-campaign</text>
-  <text class="nm" x="1142" y="132">Run bound check</text>
-  <text class="sb" x="1142" y="149">if the packet has one</text>
-  <rect class="mask" x="864" y="96" width="152" height="64" rx="6"/>
-  <rect class="n-ext" x="864" y="96" width="152" height="64" rx="6"/>
-  <text class="nm" x="940" y="124">Later builder</text>
-  <text class="sb" x="940" y="142">reads, asks nothing</text>
-
+  <path class="ar" d="M808,128 H858" marker-end="url(#du-arrow)"/>
+  <rect class="n-ext" x="858" y="96" width="164" height="64" rx="6"/>
+  <text class="skill" x="940" y="112">test-campaign</text>
+  <text class="nm" x="940" y="132">Run bound check</text>
+  <text class="sb" x="940" y="149">if the packet has one</text>
   <rect class="mask" x="448" y="248" width="152" height="64" rx="6"/>
   <rect class="n" x="448" y="248" width="152" height="64" rx="6"/>
   <text class="nm" x="524" y="276">prepare</text>
