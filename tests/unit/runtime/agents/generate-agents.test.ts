@@ -37,7 +37,6 @@ import {
   FIXER,
   REVIEWER,
   SCAFFOLDER,
-  WORKTREE_BOUNDARY_COMMAND,
 } from '../../../../src/runtime/agents/definitions.js';
 import type { AgentSpec } from '../../../../src/runtime/agents/types.js';
 import { claudeAdapter } from '../../../../src/runtime/agents/adapters/claude.js';
@@ -355,24 +354,18 @@ describe('generateAgents', () => {
     );
   });
 
-  /**
-   * The PreToolUse worktree-boundary hook exists only on Claude. The other four tier-1 runtimes
-   * treat `isolation:worktree` as advisory and render no hooks, so they cannot enforce the boundary.
-   * The test pins this known gap. It fails when another adapter renders the guard command, which is
-   * the signal to wire the guard into that runtime.
-   */
-  describe('Worktree-boundary cross-runtime parity (#1301 / INV-4)', () => {
-    it('GenerateAgents_WorktreeBoundaryHook_RetiredAcrossAdapters', () => {
-      const claudeOut = claudeAdapter.lowerSpec(IMPLEMENTER).contents;
-      expect(claudeOut).not.toContain(WORKTREE_BOUNDARY_COMMAND);
-
-      for (const adapter of [codexAdapter, CursorAdapter, new CopilotAdapter(), OpenCodeAdapter]) {
-        const out = adapter.lowerSpec(IMPLEMENTER).contents;
-        expect(out, `${adapter.runtime} unexpectedly renders the boundary hook`).not.toContain(
-          WORKTREE_BOUNDARY_COMMAND,
-        );
+  /** Each adapter retains the checkout and base checks for workers without emitting the retired CLI hook. */
+  it('GenerateAgents_WorktreeBoundaryHook_RetiredAcrossAdapters', () => {
+    for (const adapter of ALL_ADAPTERS) {
+      for (const spec of CANONICAL_SPECS) {
+        const output = adapter.lowerSpec(spec).contents;
+        expect(output).not.toContain('remit verify-worktree-boundary');
+        if (spec.isolation === 'worktree') {
+          expect(output).toContain('git worktree list --porcelain');
+          expect(output).toContain('merge-base --is-ancestor');
+        }
       }
-    });
+    }
   });
 
   /**

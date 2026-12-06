@@ -10,31 +10,11 @@ import type { RiskTier } from '../../workflow/verification-policy.js';
 import { INCOMPLETE_CLAIM_STATUSES, type IncompleteClaimStatus } from '../../verbs/settle/adjudicate.js';
 import { MAX_CLAIM_REASON_LENGTH } from '../../verbs/settle/claim-codec.js';
 
-/**
- * The post-test command. The agent files ship static, so this command must not
- * hardcode npm or resolve at generation time. `remit run-tests` resolves the
- * test command of the consumer at runtime from its cwd, so the same string
- * works for each runtime and toolchain.
- */
-export const POST_TEST_COMMAND = 'remit run-tests';
-
-/**
- * The `pre-write` PreToolUse hook command of each `task-isolated` agent. The
- * guard reads the hook JSON on stdin. It denies (exit 2) a Write, Edit,
- * MultiEdit or NotebookEdit whose target is outside the agent worktree.
- */
-export const WORKTREE_BOUNDARY_COMMAND = 'remit verify-worktree-boundary';
-
-/**
- * The shared `pre-write` boundary rule. Its `command` makes the claude adapter
- * emit an enforced PreToolUse hook. `buildHooksFromRules` in
- * `adapters/claude.ts` emits no hook for a rule without a command.
- */
+/** The write boundary shared by all three task-isolated workers. */
 const WORKTREE_BOUNDARY_RULE = {
   trigger: 'pre-write',
   rule:
     'Writes must target the isolated worktree. Out-of-worktree paths (absolute parent-repo paths, `..` escapes) are denied (#1301, INV-11).',
-  command: WORKTREE_BOUNDARY_COMMAND,
 } as const;
 
 /**
@@ -399,7 +379,7 @@ An implementation task at any verification tier triggers the implementer agent.
       rule:
         'For medium/high-tier tasks, the change must be covered by tests that can fail (test-after is fine); low-tier static-analysis-only dispatches are exempt (#1587, PR #1535 CR-1)',
     },
-    { trigger: 'post-test', rule: 'All tests must pass', command: POST_TEST_COMMAND },
+    { trigger: 'post-test', rule: 'All tests must pass' },
   ],
   resumable: true,
   memoryScope: 'project',
@@ -454,7 +434,7 @@ ${CLAIM_COMPLETION_REPORT}`,
   skills: [],
   validationRules: [
     WORKTREE_BOUNDARY_RULE,
-    { trigger: 'post-test', rule: 'All tests must pass after fix', command: POST_TEST_COMMAND },
+    { trigger: 'post-test', rule: 'All tests must pass after fix' },
   ],
   resumable: false,
 };

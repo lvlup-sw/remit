@@ -139,26 +139,23 @@ describe('AgentSpec capability declarations', () => {
     expect(setupSection).toMatch(/Set-Location/);
   });
 
-  /**
-   * `remit run-tests` resolves the test command of the consumer at runtime, from its cwd. The
-   * agent files ship static, so a toolchain command resolved at generation time fails for a
-   * consumer on another toolchain.
-   */
-  it('Hooks_PostTestCommand_IsRuntimeResolvingRemitRunTests_NotBakedToolchain', () => {
+  it('BuiltInRules_PreserveWorkerObligationsWithoutHookCommands', () => {
     for (const spec of ALL_AGENT_SPECS) {
-      const postTestRules = (spec.validationRules ?? []).filter(
-        (r) => r.trigger === 'post-test' && typeof r.command === 'string',
-      );
-      for (const rule of postTestRules) {
-        const cmd = rule.command as string;
-        expect(cmd, `${spec.id} post-test command must be 'remit run-tests'`).toBe(
-          'remit run-tests',
-        );
-        expect(
-          /npm |yarn |pnpm |cargo |pytest|dotnet |\{\{testCommand\}\}/.test(cmd),
-          `${spec.id} post-test command must not bake a toolchain command: ${cmd}`,
-        ).toBe(false);
+      for (const rule of spec.validationRules) {
+        expect(rule, spec.id).not.toHaveProperty('command');
       }
+      if (spec.isolation === 'worktree') {
+        expect(spec.validationRules).toContainEqual({
+          trigger: 'pre-write',
+          rule: expect.stringContaining('Writes must target the isolated worktree'),
+        });
+      }
+    }
+    for (const spec of [IMPLEMENTER, FIXER]) {
+      expect(spec.validationRules).toContainEqual({
+        trigger: 'post-test',
+        rule: expect.stringContaining('All tests must pass'),
+      });
     }
   });
 
