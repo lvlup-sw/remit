@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "remit",
-  "version": "3.0.0-rc.2",
+  "version": "3.0.0-rc.3",
   "description": "Local design verification and workflow skills for coding agents, through the separately installed Remit CLI.",
   "author": {
     "name": "LevelUp Software"
@@ -9,5 +9,9 @@
   "homepage": "https://github.com/lvlup-sw/remit",
   "repository": "https://github.com/lvlup-sw/remit",
   "license": "Apache-2.0",
-  "keywords": ["workflow", "verification", "agent-skills"]
+  "keywords": [
+    "workflow",
+    "verification",
+    "agent-skills"
+  ]
 }

@@ -1,5 +1,7 @@
 # Remit release contract
 
+This document records the RC2 repository rename and cutover. For RC3, use the [RC3 release notes](../../../CHANGELOG.md#300-rc3) and the [release workflow](../../../.github/workflows/release.yml).
+
 The target is v3.0.0-rc.2. Reed Salus (@rsalus) owns publication and rollback. The signed RC1 tag points to `ca58f320611d6e7396796248638685e8f3bf34ba`.
 
 - Ship one CLI, one package, one plugin identity and one set of release assets under the Remit name.
