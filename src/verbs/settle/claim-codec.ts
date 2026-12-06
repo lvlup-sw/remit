@@ -15,7 +15,7 @@
 import { BaseDecisionRunsSchema } from '../../contract/verification/decision-run.js';
 import { InvariantAuditReviewSchema } from '../../contract/capsule/invariant-policy.js';
 import { z } from 'zod';
-import { MAX_CRITIC_DIMENSIONS } from '../../contract/capsule/remit-capsule.js';
+import { MAX_CRITIC_DIMENSIONS, MAX_DELEGATED_CHOICES } from '../../contract/capsule/remit-capsule.js';
 
 import {
   CLAIM_STATUSES,
@@ -33,7 +33,7 @@ export { MAX_CRITIC_DIMENSIONS };
 export const MAX_CLAIM_REASON_LENGTH = 280;
 
 /** The most delegated choices that one submitted claim records. The bound is on the request only. */
-export const MAX_RATIONALE_ENTRIES_PER_CLAIM = 4;
+export const MAX_RATIONALE_ENTRIES_PER_CLAIM = MAX_DELEGATED_CHOICES;
 
 /** The most characters that the statement of one submitted rationale entry holds. The bound is on the request only. */
 export const MAX_RATIONALE_STATEMENT_LENGTH = 280;
@@ -126,7 +126,7 @@ function evidenceOfRequest(raw: unknown, at: string): SettlementEvidence[] | str
 
 /**
  * The rationale list of one request entry, or the reason for the refusal. An absent list is an empty list.
- * The list holds at most four entries. The statement of an entry holds at most 280 characters, and its decision id at most 256.
+ * The list can hold a separate entry for every bound delegated choice. Each statement holds at most 280 characters.
  * The optional plan decision id holds at most 256 characters. The normal form holds it only when the entry gives it.
  *
  * Each text of an entry holds a character that is not white space.

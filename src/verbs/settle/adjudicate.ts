@@ -12,6 +12,7 @@
  * Adjudication returns every finding and does not stop at the first, so a caller can correct a rejected batch in one round trip.
  */
 
+import { PLAN_CHOICE_DELEGATION } from '../../workflow/stages/authority.js';
 import type { BaseDecisionRun } from '../../contract/verification/decision-run.js';
 import { SETTLEMENT_OUTCOME_VERIFIES, type SettlementOutcome } from '../../contract/settlement-outcomes.js';
 import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
@@ -409,10 +410,10 @@ function rationaleNotDelegated(
 function rationaleNamesNoPlanDecision(
   taskId: string,
   decision: string,
-  planDecisions: ReadonlySet<string>,
+  planDecisions: ReadonlyMap<string, ReadonlySet<string>>,
   at: string,
 ): SettlementFinding {
-  const ids = [...planDecisions].sort().map((id) => JSON.stringify(id));
+  const ids = [...planDecisions.keys()].sort().map((id) => JSON.stringify(id));
   return {
     kind: 'rationale-not-delegated',
     subject: decision,
@@ -523,11 +524,10 @@ export interface AdjudicationContext {
    */
   readonly checkTables?: (taskId: string) => readonly CheckTableMismatch[] | undefined;
   /**
-   * The ids of the decisions of the plan that the capsule pins. A rationale entry with a `decision` must name one of them.
-   * Without the set, the plan holds no decision, so each entry that names a decision gets a finding.
-   * An entry with no `decision` gets no check here.
+   * Each decision of the pinned plan maps to the tasks that can answer it.
+   * Approved and answered decisions have no such tasks.
    */
-  readonly planDecisions?: ReadonlySet<string>;
+  readonly planDecisions?: ReadonlyMap<string, ReadonlySet<string>>;
   /**
    * The verification outcome per task. It is absent on the shape pass, which decides whether verification runs.
    * On the final pass, a claim without a passing entry is not accepted.
@@ -757,7 +757,7 @@ export function adjudicateSettlement(
   const admissibleEvidence = new Set(capsule.contracts.evidenceKinds);
   const allowedDeviations = new Set(capsule.contracts.deviationEnvelope.allowedDeviationKinds);
   const delegated = delegatedDecisionIds(capsule);
-  const planDecisions = context.planDecisions ?? new Set<string>();
+  const planDecisions = context.planDecisions ?? new Map<string, ReadonlySet<string>>();
 
   const seen = new Set<string>();
   const claimedAsCompleted = tasksClaimedAsCompleted(claims);
@@ -891,10 +891,20 @@ export function adjudicateSettlement(
             rationaleNotDelegated(claim.taskId, entry.delegatedDecision, delegated, `${at}.rationale[${j}].delegatedDecision`),
           );
         }
-        if (entry.decision === undefined || planDecisions.has(entry.decision)) return;
-        findings.push(
-          rationaleNamesNoPlanDecision(claim.taskId, entry.decision, planDecisions, `${at}.rationale[${j}].decision`),
-        );
+        if (entry.decision === undefined) return;
+        const decisionPath = `${at}.rationale[${j}].decision`;
+        const coveredTasks = planDecisions.get(entry.decision);
+        if (coveredTasks === undefined) {
+          findings.push(rationaleNamesNoPlanDecision(claim.taskId, entry.decision, planDecisions, decisionPath));
+        } else if (delegated.has(entry.delegatedDecision)
+            && (entry.delegatedDecision !== PLAN_CHOICE_DELEGATION || !coveredTasks.has(claim.taskId))) {
+          findings.push({
+            kind: 'rationale-not-delegated',
+            subject: entry.decision,
+            at: decisionPath,
+            message: `Delegation ${JSON.stringify(entry.delegatedDecision)} does not cover decision ${JSON.stringify(entry.decision)} for task ${JSON.stringify(claim.taskId)}.`,
+          });
+        }
       });
 
       if (findings.length !== before) return;

@@ -9,7 +9,8 @@ import { TextDecoder } from 'node:util';
 import type { WorkflowAuthorityV1 } from '@lvlup-sw/strategos-contracts';
 import { appliesToIntersects } from '../../workflow/policy/project-catalog.js';
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
-import { boundDecisionText, delegatedDecisionStatement, type DesignRecordSnapshot } from '../../workflow/design-record/schema.js';
+import { MAX_DELEGATED_CHOICES } from '../../contract/capsule/remit-capsule.js';
+import { boundDecisionText, decisionReachesTask, delegatedDecisionStatement, type DesignRecordSnapshot } from '../../workflow/design-record/schema.js';
 import { checkTestgenRequest, uncoveredCheckLimits } from '../../workflow/design-record/decision-check.js';
 import type { CatalogInvariant } from './bind-authority.js';
 import type { DelegationBatch } from './partition-tasks.js';
@@ -18,8 +19,6 @@ import type { PreparedDecisionBinding, PrepareRefusal, UnboundDecision, Uncovere
 const MAX_RECORD_BYTES = 4096;
 /** The most bound decisions of one task. Knowledge files and plan decisions share this list. */
 const MAX_BOUND_DECISIONS = 16;
-/** The most delegated choices of one task. Authority statements and delegated points share this list. */
-const MAX_DELEGATED_CHOICES = 32;
 const RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** Read a selected decision once. The canonical path must stay under the checkout's knowledge directory. */
@@ -54,13 +53,6 @@ type BoundBatch = { readonly ok: true; readonly batch: DelegationBatch; readonly
   | { readonly ok: false; readonly refusal: PrepareRefusal };
 
 type PlanDecision = NonNullable<DesignRecordSnapshot['decisions']>[number];
-type PlanTask = DesignRecordSnapshot['tasks'][number];
-
-/** A decision reaches a task that it names, and each task that implements a requirement that it names. */
-function reaches(decision: PlanDecision, task: PlanTask): boolean {
-  return decision.appliesTo.some(id => id === task.id || task.implements.includes(id));
-}
-
 /**
  * The bound text of an approved or answered decision. The plan check refuses a bound text over the limit.
  * This throw guards a snapshot that skipped the plan check.
@@ -154,7 +146,7 @@ export async function bindTaskKnowledge(
       const fileChecks: { decisionId: string; path: string }[] = [];
       const checks: { decisionId: string; request: ReturnType<typeof checkTestgenRequest> }[] = [];
       for (const decision of snapshot.decisions ?? []) {
-        if (!reaches(decision, source)) continue;
+        if (!decisionReachesTask(decision, source)) continue;
         if (decision.status === 'delegated') {
           if (delegatedChoices.length < MAX_DELEGATED_CHOICES) {
             delegatedChoices.push({ id: decision.id, statement: delegatedDecisionStatement(decision) });

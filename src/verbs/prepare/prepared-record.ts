@@ -239,6 +239,12 @@ export async function commitPreparedCapsule(
               streamId, reducerId: 'prepare-bootstrap', expectedVersion: 0, actualVersion: snapshot.version, operationId,
             });
           }
+          const foldSequence = ctx.eventStore.readDesignUnitFoldPosition(streamId)?.sequence ?? 0;
+          if (designUnits !== undefined && foldSequence !== snapshot.version) {
+            throw new ConcurrencyError({
+              streamId, reducerId: 'prepare-design-units', expectedVersion: foldSequence, actualVersion: snapshot.version, operationId,
+            });
+          }
           if (commit.bootstrap !== undefined) {
             events.forEach((event, index) => validateEventRowData(
               WorkflowEventBase.parse({ ...event, streamId, sequence: index + 1 }),

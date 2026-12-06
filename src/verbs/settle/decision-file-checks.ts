@@ -2,7 +2,7 @@
 import { earlierCheckedDecisions } from '../../projections/views/design-units/read.js';
 import { settledBundleRefOf } from '../../projections/views/design-units/settled.js';
 import { decodeSettlementBundle } from './settlement-bundle.js';
-import { compareCheckTables } from './check-tables.js';
+import { compareCheckTables, MAX_CHANGED_BYTES, MAX_CHANGED_FILES, taskCheckPaths } from './check-tables.js';
 import type { SettlementClaim } from './adjudicate.js';
 import type { CheckedDecision } from '../../contract/verification/decision-run.js';
 import type { EventStore } from '../../events/store.js';
@@ -15,6 +15,7 @@ import { createGitObserver } from '../../utils/git-observer.js';
 export async function decisionFileFailure(
   eventStore: EventStore, capsule: RemitCapsuleV1, streamId: string, operationId: string,
   taskIds: readonly string[], claims: readonly SettlementClaim[], gitPath: string, tip: string,
+  coordinateOf: (taskId: string) => { diffBaseCommit: string; observedHeadCommit: string } | undefined,
 ): Promise<string | CheckedDecision[]> {
   const results: CheckedDecision[] = [];
   const tasks = capsule.graph.tasks.filter(task => taskIds.includes(task.taskId));
@@ -45,23 +46,24 @@ export async function decisionFileFailure(
   for (const task of tasks) {
     const generated = task.taskContext?.boundKnowledge?.checks;
     if (!generated?.length) continue;
-    const base = capsule.settlementContract.taskVerification?.[task.taskId]?.baseCommit;
-    if (!base) return `No base commit was pinned for ${task.taskId}.`;
-    const before = await observer.treePaths(scope, base);
+    const coordinate = coordinateOf(task.taskId);
+    if (!coordinate) return `No verified diff coordinate was recorded for ${task.taskId}.`;
+    const before = await observer.treePaths(scope, coordinate.diffBaseCommit);
     if (before.kind !== 'observed') return before.reason;
-    const named = new Set(task.taskContext?.testFiles);
-    const declared = [...files.value].filter(([path, oid]) => /\.(?:[cm]?[jt]s|cs)$/.test(path)
-      && (named.has(path) || oid !== before.value.get(path))).map(([path]) => path);
-    if (declared.length > 64) return `The decision check of ${task.taskId} exceeds the 64-file read limit.`;
-    const read = await observer.treeFiles(scope, tip, declared, 8 * 1024 * 1024);
+    const after = await observer.treePaths(scope, coordinate.observedHeadCommit);
+    if (after.kind !== 'observed') return after.reason;
+    const declared = taskCheckPaths(before.value, after.value, task.taskContext?.testFiles);
+    if (declared.length > MAX_CHANGED_FILES) return `The decision check of ${task.taskId} exceeds the ${MAX_CHANGED_FILES}-file read limit.`;
+    const read = await observer.treeFiles(scope, tip, declared.filter(path => files.value.has(path)), MAX_CHANGED_BYTES);
     if (read.kind !== 'observed') return read.reason;
     const sources = new Map([...read.value].map(([path, file]) => [path, file.bytes.toString('utf8')]));
-    for (const check of generated) {
-      const matching = [...sources].filter(([, source]) => source.includes(JSON.stringify(check.request.propertyRef)));
-      if (matching.length !== 1) return `Decision ${check.decisionId} needs exactly one declared emitted test at ${tip}.`;
-      const mismatch = compareCheckTables([check], new Map(matching))[0];
+    const { mismatches, paths } = compareCheckTables(generated, sources);
+    for (const { decisionId } of generated) {
+      const matching = paths.get(decisionId);
+      if (matching?.length !== 1) return `Decision ${decisionId} needs exactly one declared emitted test at ${tip}.`;
+      const mismatch = mismatches.find(finding => finding.decisionId === decisionId);
       if (mismatch) return mismatch.message;
-      checks.push({ decisionId: check.decisionId, path: matching[0]![0], taskId: task.taskId });
+      checks.push({ decisionId, path: matching[0]!, taskId: task.taskId });
     }
   }
   for (const { decisionId, path, taskId, priorBlob } of checks) {

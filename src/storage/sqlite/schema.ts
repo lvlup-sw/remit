@@ -19,6 +19,7 @@ export const STORE_REMOVAL_MESSAGE =
  * A trigger refuses an update, and the chain shows an update made with the trigger dropped.
  *
  * The five design unit tables are a fold of the ledger. Each open runs this text, so a v9 store gets them with no new stamp.
+ * The event order table saves insertion order for all streams. It copies existing rows by rowid at first open.
  * The full-text table `design_unit_text` indexes the title and the text of each unit row. It is a copy of `design_units`.
  */
 export const SCHEMA_DDL = `
@@ -36,6 +37,21 @@ CREATE TABLE IF NOT EXISTS events (
   row_hash       TEXT NOT NULL CHECK (length(row_hash) = 64),
   PRIMARY KEY (streamId, sequence)
 );
+CREATE TABLE IF NOT EXISTS design_unit_event_order (
+  commit_order INTEGER PRIMARY KEY,
+  streamId     TEXT NOT NULL,
+  sequence     INTEGER NOT NULL,
+  UNIQUE (streamId, sequence)
+);
+INSERT INTO design_unit_event_order (streamId, sequence)
+  SELECT streamId, sequence FROM events
+  WHERE NOT EXISTS (SELECT 1 FROM design_unit_event_order)
+  ORDER BY rowid;
+CREATE TRIGGER IF NOT EXISTS record_design_unit_event_order
+  AFTER INSERT ON events
+  BEGIN
+    INSERT INTO design_unit_event_order (streamId, sequence) VALUES (NEW.streamId, NEW.sequence);
+  END;
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(streamId, type);
 CREATE INDEX IF NOT EXISTS idx_events_time ON events(streamId, timestamp);
 CREATE INDEX IF NOT EXISTS idx_events_correlation ON events(correlation_id, sequence);
@@ -162,6 +178,23 @@ CREATE TABLE IF NOT EXISTS design_unit_folds (
   complete        INTEGER NOT NULL,
   reason          TEXT,
   capsule_version INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS design_unit_fold_revisions (
+  streamId    TEXT PRIMARY KEY,
+  revision    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS design_unit_removed (
+  streamId    TEXT NOT NULL,
+  position    INTEGER NOT NULL,
+  reference   TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  unit_id     TEXT NOT NULL,
+  design_version INTEGER NOT NULL,
+  title       TEXT NOT NULL,
+  digest      TEXT NOT NULL,
+  unit        TEXT NOT NULL,
+  PRIMARY KEY (streamId, position)
 );
 
 CREATE TABLE IF NOT EXISTS design_unit_results (

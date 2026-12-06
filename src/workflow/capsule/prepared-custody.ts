@@ -145,7 +145,7 @@ export function verifyPreparedCustody(selection: PreparedAuthoritySelection, bun
   const read = readDesignRecord(Buffer.from(bundle.designRecord.text, 'utf8'), bundle.designRecord.reference);
   if (read.kind !== 'typed') throw new CustodyCorruptError('Stored design record is not a valid typed plan');
   if (read.snapshot.digest !== record.planRecordDigest) throw new CustodyCorruptError('Stored design record digest mismatch');
-  const validation = validateDesignRecord(read.snapshot);
+  const validation = validateDesignRecord(read.snapshot, { stored: true });
   if (!validation.passed) throw new CustodyCorruptError(`Invalid whole plan: ${JSON.stringify(validation.findings)}`);
   return { ...bundle, selection, pinnedDefinition, skipPhases, kind: 'typed', snapshot: read.snapshot };
 }

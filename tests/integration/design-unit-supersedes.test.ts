@@ -216,19 +216,16 @@ describe('supersedes at prepare', () => {
     expect(readDesignUnit(s.events, `${EARLIER}#DR-1`)?.states.map(state => state.state)).toEqual(['approved']);
   });
 
-  /**
-   * The check of the plan resolves each value as of the time of the commit.
-   * A unit approved after that time refuses with PLAN_UNSOUND in the check, and the commit throws no plain error.
-   */
-  it('UnitApprovedAfterTheCommitTime_RefusesInTheCheck', async () => {
+  it('TargetApprovedFirstWithALaterTimestamp_ResolvesAtCommitAndRebuild', async () => {
     const s = await fixture();
     expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
     const later = await s.prepare(LATER, recordOf([{ id: 'DR-1', supersedes: [`${EARLIER}#DR-1`] }, 'DR-2'], TASKS),
       '2026-12-02T00:00:00.000Z');
-    expect(later.success).toBe(false);
-    expect(later.error?.code).toBe('PLAN_UNSOUND');
-    expect(JSON.stringify(later.error)).toContain('UNKNOWN_SUPERSEDES');
-    expect((await s.events.query(LATER)).filter(row => row.type === 'workflow.prepared')).toEqual([]);
+
+    expect(later.success, JSON.stringify(later.error)).toBe(true);
+    const written = s.events.readDesignUnits(LATER);
+    expect(written.states).toEqual(expect.arrayContaining([expect.objectContaining({ reference: `${EARLIER}#DR-1@1`, state: 'superseded' })]));
+    expect(await rebuildDesignUnits(s.events, LATER)).toEqual(written);
   });
 
   /**
@@ -247,14 +244,14 @@ describe('supersedes at prepare', () => {
     expect(JSON.stringify(second.error)).toContain(`${EARLIER}#DR-1@1 is superseded`);
     expect(JSON.stringify(second.error)).toContain(`${LATER}#DR-1@1 replaced it`);
     expect((await s.events.query('second-flow')).filter(row => row.type === 'workflow.prepared')).toEqual([]);
-    const again = await s.prepare(LATER, plan.replace('Keep all work.', 'Keep all the work.'));
+    const again = await s.prepare(LATER, plan + '\n');
     expect(again.success, JSON.stringify(again.error)).toBe(true);
     expect(readDesignUnit(s.events, `${EARLIER}#DR-1`)?.states.map(state => [state.state, state.trigger.streamId]))
       .toEqual([['approved', EARLIER], ['superseded', LATER]]);
   });
 
-  /** A unit that a second workflow superseded after the check gets no second superseded row from the commit. */
-  it('UnitSupersededAfterTheCheck_TheCommitWritesNoSecondSupersededRow', async () => {
+  /** A unit that a second workflow superseded after the check causes prepare to refuse the plan. */
+  it('UnitSupersededAfterTheCheck_RefusesTheCommit', async () => {
     const s = await fixture();
     expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
     const plan = recordOf([{ id: 'DR-1', supersedes: [`${EARLIER}#DR-1`] }, 'DR-2'], TASKS);
@@ -267,9 +264,8 @@ describe('supersedes at prepare', () => {
     });
     const second = await s.prepare('second-flow', plan);
     expect(reads).toBeGreaterThan(1);
-    expect(second.success, JSON.stringify(second.error)).toBe(true);
-    expect(s.events.readDesignUnits('second-flow').states.map(state => [state.reference, state.state]))
-      .toEqual(s.events.readDesignUnits('second-flow').units.map(unit => [unit.reference, 'approved']));
+    expect(second.error).toMatchObject({ code: 'PLAN_UNSOUND', message: expect.stringContaining('already terminal') });
+    expect((await s.events.query('second-flow')).filter(row => row.type === 'workflow.prepared')).toEqual([]);
     expect(read(`${EARLIER}#DR-1@1`).map(state => [state.state, state.streamId])).toEqual([['approved', EARLIER], ['superseded', LATER]]);
   });
 

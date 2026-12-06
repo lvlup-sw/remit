@@ -15,6 +15,7 @@
  * The rows of the move come before the settlement record.
  */
 
+import { decisionReachesTask } from '../../workflow/design-record/schema.js';
 import { getDispatchContext } from '../../dispatch/dispatch-context.js';
 import { evaluatePinnedPolicy, unevaluatedPolicy } from './evaluate-policy.js';
 import { createHash } from 'node:crypto';
@@ -54,7 +55,7 @@ import {
 import type { ToolResult } from '../../format.js';
 import { rowStatusByTask, foldGuardInput, foldWorkflowState } from '../../projections/guard-input/fold.js';
 import { settledUnitFold } from '../../projections/views/design-units/settled.js';
-import { backfillDesignUnits, terminalStateOf } from '../../projections/views/design-units/store.js';
+import { advanceDesignUnitFoldAtCommit, backfillDesignUnits, terminalStateOf } from '../../projections/views/design-units/store.js';
 import { designVersionNumber } from '../../projections/views/design-units/units.js';
 import { canonicalPath, processObservationalGitPath } from '../../utils/git-tree.js';
 import { observeConstrainedClaimedTree } from './claimed-tree.js';
@@ -1613,6 +1614,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
     const first = await observeIntegration(gitPath, scope, ref, heads);
     if (first.kind === 'refused') return { kind: 'refused', result: integrationRefusal(`The integration observation refused: ${first.reason}. Nothing was recorded.`) };
     let failure: IntegrationFailure | undefined;
+    let checkedDecisions: SettlementCall['checkedDecisions'];
     let bound: { readonly attemptId: string; readonly request: string; readonly evidenceDigest: string } | undefined;
     let stopped: ToolResult | undefined;
     if (first.unmerged.length > 0) {
@@ -1633,9 +1635,12 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
     }
     if (bound !== undefined && stopped === undefined) {
       const problem = await decisionFileFailure(call.ctx.eventStore, capsule, call.streamId, call.operationId,
-        judgement.verdict.acceptedTasks, call.inputs.claims, gitPath, first.tip);
+        judgement.verdict.acceptedTasks, call.inputs.claims, gitPath, first.tip, taskId => {
+          const run = call.runs.get(taskId);
+          return run?.kind === 'ran' ? run.coordinate : call.inputs.acceptedStanding?.get(taskId)?.coordinate;
+        });
       if (typeof problem === 'string') failure = { ref, message: problem };
-      else call.checkedDecisions = problem;
+      else checkedDecisions = problem;
     }
     const final = await observeIntegration(gitPath, scope, ref, heads);
     if (final.kind === 'refused') return { kind: 'refused', result: integrationRefusal(`The integration observation refused: ${final.reason}. Nothing was recorded.`) };
@@ -1650,6 +1655,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       call.integrationMoved = true;
       continue;
     }
+    call.checkedDecisions = failure === undefined ? checkedDecisions : undefined;
     call.integration = { ref, tip: final.tip, observedAt: final.observedAt,
       ...(bound === undefined ? {} : { attemptBinding: bound.attemptId, suiteEvidenceDigest: bound.evidenceDigest }) };
 
@@ -1905,7 +1911,7 @@ function executorAgentId(executor: SettlementExecutor | undefined): string | und
 /**
  * Puts the bundle of a judgement in custody, then commits its record. The commit folds the rows of its
  * write transaction and judges the batch
- * again. A changed key, a needed segment or a needed evidence check throws `SettlementReadsChanged`.
+ * again. A changed key, a needed segment, a needed evidence check or a gap in the design fold throws `SettlementReadsChanged`.
  * Then the transaction appends nothing, and the bundle stays as an orphan blob.
  *
  * The revision of a decision round takes its content from the judgement inside the commit, and its
@@ -1972,9 +1978,7 @@ async function commitJudgement(
   const bundles = deps.bundleStore ?? ctx.eventStore.bundleStore;
   await backfillDesignUnits(ctx.eventStore, streamId, bundles);
   const unitVersion = designVersionNumber(identity.designVersion);
-  const foldsUnits = unitVersion !== undefined
-    && ctx.eventStore.readDesignUnits(streamId).units.some(unit => unit.designVersion === unitVersion);
-  const bundleDocument: unknown = foldsUnits ? JSON.parse(Buffer.from(bytes).toString('utf8')) : undefined;
+  const bundleDocument: unknown = unitVersion === undefined ? undefined : JSON.parse(Buffer.from(bytes).toString('utf8'));
   const artifactId = settlementBundleArtifactId(identity.batchId, identity.capsuleVersion);
   const outer = outerCorrelation(ctx);
 
@@ -2058,6 +2062,9 @@ async function commitJudgement(
           .decideOnce<SettlementReceipt>(operationId, requestDigest, (tx) => {
             const snapshot = tx.readStream(streamId);
             const rows = snapshot.events;
+            if (!advanceDesignUnitFoldAtCommit(ctx.eventStore, streamId, rows)) {
+              throw new SettlementReadsChanged(batchLabel);
+            }
             if (call.heldOrigin !== undefined && !call.heldOrigin(rows,
               id => ctx.eventStore.getAppender().ensureSqliteBackendSync().lookupOperationClaim(id))) {
               throw new SettlementReadsChanged(batchLabel);
@@ -2134,11 +2141,13 @@ async function commitJudgement(
               ...phaseRows,
               settledRow,
             ];
+            const foldsUnits = unitVersion !== undefined
+              && ctx.eventStore.readDesignUnits(streamId).units.some(unit => unit.designVersion === unitVersion);
             return {
               streamId,
               events,
-              ...(foldsUnits ? { designUnits: settledUnitFold(bundleDocument, rows, (reference, asOf) => terminalStateOf(
-                ref => ctx.eventStore.readDesignUnitStatesOf(ref), reference, { asOf, except: streamId })?.state) } : {}),
+              ...(foldsUnits ? { designUnits: settledUnitFold(bundleDocument, rows, reference => terminalStateOf(
+                ref => ctx.eventStore.readDesignUnitStatesOf(ref), reference, { except: streamId })?.state) } : {}),
               result: {
                 operationId,
                 streamId,
@@ -2515,7 +2524,12 @@ export async function handleSettle(
     const observations = new Map<string, ClaimedTree>();
     const documentObservations: ReadonlyMap<string, DocumentObservation> | undefined = documents === undefined ? undefined
       : await observeBatchDocuments(capsule, documents, processObservationalGitPath());
-    const planDecisions = new Set((pinned.snapshot.decisions ?? []).map((decision) => decision.id));
+    const planDecisions = new Map((pinned.snapshot.decisions ?? []).map(decision => [
+      decision.id,
+      new Set(decision.status === 'delegated'
+        ? pinned.snapshot.tasks.filter(task => decisionReachesTask(decision, task)).map(task => task.id)
+        : []),
+    ]));
     let inputs: SettlementInputs = { capsule, claims, deviations, decided, round, evidenceChecks: new Map(), observations, planDecisions,
       ...(critic === undefined ? {} : { critic }),
       ...(documents === undefined || documentObservations === undefined ? {} : { documents, documentObservations }) };
@@ -2553,9 +2567,14 @@ export async function handleSettle(
         if (!(error instanceof SettlementStandingCorrupt)) throw error;
         return (await replay()) ?? refused('SEGMENT_INPUT_REFUSED', error.message);
       }
-      const observed = claims.filter(claim => !call.runs.has(claim.taskId) && !call.recoveredInputs.has(claim.taskId)
-        && !call.inputs.acceptedStanding?.has(claim.taskId));
+      const observed = claims.filter(claim => !call.runs.has(claim.taskId) && !call.inputs.acceptedStanding?.has(claim.taskId));
       const observations = await observeClaimedTrees(ctx, capsule, observed);
+      const unobservable = observed.find(claim => claim.status === undefined && call.recoveredInputs.has(claim.taskId)
+        && observations.get(claim.taskId)?.observed.kind !== 'tree');
+      if (unobservable !== undefined) {
+        return (await replay()) ?? refused('SEGMENT_INPUT_REFUSED',
+          `Task ${unobservable.taskId} has recovered verification input and needs an observable checkout in the pinned repository.`);
+      }
       const checkTables = await observeCheckTables(processObservationalGitPath(), capsule, observed, observations);
       call.inputs = { ...call.inputs, observations, ...(checkTables.size === 0 ? {} : { checkTables }) };
     }

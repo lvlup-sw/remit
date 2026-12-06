@@ -7,7 +7,9 @@ import { symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RemitCapsuleV1 } from '../../src/contract/capsule/remit-capsule.js';
+import { compareCheckTables } from '../../src/verbs/settle/check-tables.js';
 import { dispatch as testgen } from '../../src/testgen/contract/operations.js';
+import { qualifiedVersions } from '../../src/testgen/contract/targets.js';
 import type { DesignDecision } from '../../src/workflow/design-record/schema.js';
 import {
   STREAM,
@@ -41,12 +43,19 @@ function checkCapsule(): RemitCapsuleV1 {
   return { ...capsule, identity: { ...capsule.identity, designVersion: 'design-v1' } };
 }
 
-/** The text of the test file that testgen emits for the request that the capsule binds to `task-verify`. */
-function emittedTest(): string {
-  const request = preparedCapsules.get(VERSION)?.graph.tasks.find(node => node.taskId === 'task-verify')?.taskContext?.boundKnowledge?.checks?.[0]?.request;
-  if (request === undefined) throw new Error('the capsule binds no check to task-verify');
-  const result = testgen('generate_property_tests', { ...request, framework: 'vitest', frameworkVersion: '3.2.7',
-    target: { path: EMITTED, bindingModule: 'src/badge-binding.ts' } });
+/** The check that the capsule binds to `task-verify`. */
+function boundCheck() {
+  const check = preparedCapsules.get(VERSION)?.graph.tasks.find(node => node.taskId === 'task-verify')?.taskContext?.boundKnowledge?.checks?.[0];
+  if (check === undefined) throw new Error('the capsule binds no check to task-verify');
+  return check;
+}
+
+/** The text of a test that testgen emits for the request and framework. */
+function emittedTest(request = boundCheck().request, framework: keyof typeof qualifiedVersions = 'vitest'): string {
+  const target = framework === 'tunit'
+    ? { path: 'tests/BadgeTests.cs', project: 'tests/Tests.csproj', namespace: 'Badge.Tests', className: 'BadgeTests', binding: 'Badge.Binding' }
+    : { path: EMITTED, bindingModule: 'src/badge-binding.ts' };
+  const result = testgen('generate_property_tests', { ...request, framework, frameworkVersion: qualifiedVersions[framework][0], target });
   if (!result.ok) throw new Error(JSON.stringify(result));
   const lines = result.patch.split('\n');
   return `${lines.slice(lines.findIndex(line => line.startsWith('@@')) + 1).filter(line => line.startsWith('+')).map(line => line.slice(1)).join('\n')}\n`;
@@ -112,6 +121,44 @@ describe('a decision check at settle', () => {
     await commitEmitted(emittedTest(), 100);
     const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-red', claims: [passingClaim()] }));
     expect(receipt.findings).toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('Decision D-badge failed') })]));
+  });
+
+  it('compares the tables of two checks in the same file independently', () => {
+    const first = boundCheck();
+    const second = { decisionId: 'D-other', request: { ...first.request, propertyRef: `${STREAM}#D-other@1`,
+      cases: TABLE.slice(0, 2) } };
+    const source = `${emittedTest(first.request)}
+${emittedTest(second.request)}`;
+    const unrelated = `export const ref = ${JSON.stringify(first.request.propertyRef)};
+${String.raw`export const record = { version: 2, propertyRef: "\x41", method: "property" };`}`;
+    const files = new Map([[EMITTED, source], ['src/other.ts', unrelated]]);
+    expect(compareCheckTables([first, second], files)).toEqual({
+      mismatches: [], paths: new Map([[first.decisionId, [EMITTED]], [second.decisionId, [EMITTED]]]),
+    });
+    files.set(EMITTED, `${emittedTest(first.request)}
+${emittedTest({ ...second.request, cases: TABLE })}`);
+    expect(compareCheckTables([first, second], files).mismatches.map(mismatch => mismatch.decisionId)).toEqual(['D-other']);
+  });
+
+  it.each(['vitest', 'node-test', 'bun-test', 'tunit'] as const)(
+    'reads generated %s cases for an escaped property reference',
+    (framework) => {
+      const check = boundCheck();
+      const escaped = { ...check, request: { ...check.request, propertyRef: 'feature#D-"\\é@1\u2028' } };
+      const path = framework === 'tunit' ? 'tests/BadgeTests.cs' : EMITTED;
+      const files = new Map([[path, emittedTest(escaped.request, framework)]]);
+      expect(compareCheckTables([escaped], files)).toEqual({ mismatches: [], paths: new Map([[escaped.decisionId, [path]]]) });
+    },
+  );
+
+  it('accepts a task with a small diff when the integration tip has more than 64 unrelated source changes', async () => {
+    await commitEmitted(emittedTest());
+    await repository.worktreeFor('unrelated', Object.fromEntries(Array.from({ length: 65 }, (_, index) =>
+      [`src/unrelated-${index}.ts`, 'export {};\n'])));
+    await repository.land('unrelated');
+    const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-other-files', claims: [passingClaim()] }));
+    expect(receipt.findings).toEqual([]);
+    expect(receipt.acceptedTasks).toEqual(['task-verify']);
   });
 
   /** An emitted test that holds each approved case gives no finding, and the batch accepts the task. */

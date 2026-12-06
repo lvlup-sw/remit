@@ -1173,7 +1173,7 @@ decisions:
     known: >-
       The composite router still reaches an internal step for an in-process caller of handleOrchestrate. Dispatch refuses the name, because it validates against the registry, and the adapters refuse it first. Fourteen suites that prove gate admission through dispatch mock the registry module with tests/helpers/internal-step-registry.ts. The integration tier must not mock the wiring, so the three governance suites among them (boundary-leg-composed, evidence-provenance, gate-before-completion) moved from tests/core/integration/governance to tests/core/governance.
       execute_intent with intent task-completion is still a registered route. It compiles the task-completion runbook and runs check_static_analysis and task_complete outside settle, until execute_intent is deleted in slice 10. The runbook action still lists the task-completion runbook, and the detail of task-completion, task-fix and agent-teams-saga resolves their internal steps with full schemas, as if an agent could call them. The runbook action and agent-teams-saga retire in slice 6.
-      The observed call counter counts a recorded call that has a retired row by its role, not as unregistered, because historical action names stay readable as data (R2).
+      The observed call counter counts a recorded call that has a removed row by its role, not as unregistered, because historical action names stay readable as data (R2).
       check-event-emissions.ts stays, because the telemetry middleware reads its hints. extractFiles and extractDependencies move into parse-task-stamps.ts for prepare_delegation, which retires in slice 6.
       The live action contract closure walks only the registry, so tests/unit/registry/internal-steps.test.ts checks the closure of the eight step contracts. The all-tasks-complete guard and the playbooks name settle, not task_complete or a retired check.
       The process race Race_NewPinDuringTransition_RejectsOldPlanAdmission left with the CLI task_complete route that its setup used. transition still refuses an old-plan admission when a newer pin lands during the move, and no test proves it until transition retires in slice 7.
@@ -1440,6 +1440,16 @@ decisions:
     source: "Reed, on #2392: 'Yes, add it' (the dated change of DR-1 in reports/differential-settlement/ask-design.md)"
     decision: >-
       The decompose skill also asks about the open points before the approval. The README names that skill as the way to prepare a design, and the first build put the ask only in the plan and oneshot skills. The skill reads the live design units for the files of the change one time before it asks, records each point in the decisions list of the plan block, reports each delegated point after settle and states the correction rule. A point that the source delegates is not a question: it is recorded as delegated, and the reply approve alone does not change it. The typed record reference of the skill holds the format of a decision entry, so the skill needs no file of another skill for the list. A rationale entry of a delegated point names the point in its decision field, because settle links a choice to its decision unit only through that field. The oneshot skill now says the same.
+    status: "Built on design-units/g-checks."
+
+  - date: "2026-12-05"
+    source: "Design-unit review on remit#2392"
+    decision: >-
+      A task can record 32 delegated choices. Each plan choice has its own rationale with the point ID and the task's delegation.
+      If a partial reply skips a question, decompose keeps the stated default and asks for approval of the exact file.
+      Prepare preserves the text of an approved unit reference. A correction to it goes through a deviation and design revision.
+      Cross-stream replay follows commit order, including when two events share a timestamp.
+      A file-backed design export keeps its kind and returns the references and digests in pages. Pass nextExportOffset as exportOffset to continue.
     status: "Built on design-units/g-checks."
 
 build_order:

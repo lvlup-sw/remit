@@ -247,6 +247,15 @@ describe('remit design beats the file read', () => {
     expect(data.message).toMatch(/^The file read is cheaper/u);
     expect(data.markdown).toBeUndefined();
     expect(bytes).toBeLessThan(1024);
+    const index = [...data.exported as { reference: string; digest: string }[]];
+    let next = data.nextExportOffset;
+    while (typeof next === 'number') {
+      expect(next).toBe(index.length);
+      const page = await timedRead({ featureId: record.stream, export: 'record', exportOffset: next }, record.checkout);
+      index.push(...page.data.exported as typeof index);
+      next = page.data.nextExportOffset;
+    }
+    expect(index).toEqual(events.readDesignUnits(record.stream).units.map(({ reference, digest }) => ({ reference, digest })));
   }, CASE_TIMEOUT_MS);
 
   /** A record under 4 KB gives the path and the digest of the file for one unit. The unit keeps its state and has no intent part. */

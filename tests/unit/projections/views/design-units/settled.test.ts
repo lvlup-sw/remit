@@ -328,7 +328,7 @@ describe('settlement fold', () => {
 
   /**
    * The batch accepts only `index`. The requirement `keep`, its tasks and the decision `store-choice` get no state row.
-   * The claim of `index` names `parser-choice`, whose task the batch does not reach. That decision gets no state and still gets its result.
+   * The claim of `index` names `parser-choice`, which applies only to `parse`. The fold records no choice for it.
    */
   it('BatchThatReachesNoTaskOfAUnit_GivesItNoState', () => {
     const data = record('op-30');
@@ -339,35 +339,21 @@ describe('settlement fold', () => {
     expect(addedStates(rows).map(([reference, state]) => [reference, state])).toEqual([
       ['f#index@1', 'settled'], ['f#name@1', 'settled'], ['f#index-choice@1', 'settled'],
     ]);
-    expect(resultsOf(rows).find(result => result.reference === 'f#parser-choice@1')).toEqual({
-      kind: 'decision', reference: 'f#parser-choice@1', batchId: 'batch-30', level: 'chosen',
-      choices: [{ decision: 'f#parser-choice@1', statement: 'A map.' }],
-    });
+    expect(resultsOf(rows).find(result => result.reference === 'f#parser-choice@1')).toBeUndefined();
+    expect(resultsOf(rows).find(result => result.reference === 'f#index@1')?.choices).toEqual([]);
   });
 
-  /**
-   * The decision `store-choice` is approved, and the rows already hold the states of its tasks `parse` and `emit`.
-   * The batch reaches neither task. It accepts `index`, whose claim states a choice for `store-choice`, so that task counts as reached.
-   * The decision takes the state of its tasks: settled when both are settled, unresolved when one is unresolved.
-   */
-  it('AcceptedChoiceNamesADecisionWhoseTasksTheBatchDoesNotReach_DecisionTakesTheStateOfItsTasks', () => {
+  /** A historical bundle can name an approved decision. The fold records the approved answer without the claim's choice. */
+  it('AcceptedClaimNamesAnApprovedDecision_RecordsNoChoice', () => {
     const data = record('op-34');
-    const document = bundle('batch-34', ['index'], [
-      claim('index', [], [{ delegatedDecision: 'implementation-approach', statement: 'One file.', decision: 'store-choice' }]),
+    const document = bundle('batch-34', ['parse'], [
+      claim('parse', [], [{ delegatedDecision: 'implementation-approach', statement: 'One file.', decision: 'store-choice' }]),
     ]);
-    for (const [emit, expected] of [['settled', 'settled'], ['unresolved', 'unresolved']] as const) {
-      const base = prepared();
-      const taskRows = [['f#parse@1', 'settled'], ['f#emit@1', emit]].map(([reference, state]) => ({
-        reference, state, sequence: 3, eventType: 'execution.settled', timestamp: 't3' }));
-      const rows = foldSettledUnits({ ...base, states: [...base.states, ...taskRows] }, settledBatchOf(data, document), settledRow(34, data), [], new Map());
-      expect(addedStates(rows).slice(taskRows.length).map(([reference, state]) => [reference, state])).toEqual([
-        ['f#index@1', 'settled'], ['f#name@1', 'settled'], ['f#store-choice@1', expected], ['f#index-choice@1', 'settled'],
-      ]);
-      expect(resultsOf(rows).find(result => result.reference === 'f#store-choice@1')).toEqual({
-        kind: 'decision', reference: 'f#store-choice@1', batchId: 'batch-34', level: 'settled-under',
-        choices: [{ decision: 'f#store-choice@1', statement: 'One file.' }],
-      });
-    }
+    const rows = foldSettledUnits(prepared(), settledBatchOf(data, document), settledRow(34, data), [], new Map());
+    expect(resultsOf(rows).find(result => result.reference === 'f#parse@1')?.choices).toEqual([]);
+    expect(resultsOf(rows).find(result => result.reference === 'f#store-choice@1')).toEqual({
+      kind: 'decision', reference: 'f#store-choice@1', batchId: 'batch-34', level: 'settled-under',
+    });
   });
 
   /**

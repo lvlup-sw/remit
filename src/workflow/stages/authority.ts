@@ -9,6 +9,9 @@
 
 import type { RemitCapsuleAuthorityV1 } from '../../contract/capsule/remit-capsule.js';
 
+/** The authority for implementation choices, including a plan point delegated to its implementing task. */
+export const PLAN_CHOICE_DELEGATION = 'implementation-approach';
+
 /** The authority block shared by every built-in workflow's compiled work. */
 export function builtInWorkflowAuthority(): RemitCapsuleAuthorityV1 {
   return {
@@ -43,7 +46,7 @@ export function builtInWorkflowAuthority(): RemitCapsuleAuthorityV1 {
     ],
     delegatedDecisions: [
       {
-        id: 'implementation-approach',
+        id: PLAN_CHOICE_DELEGATION,
         statement: 'How a task is implemented, within its declared result shape.',
       },
       {

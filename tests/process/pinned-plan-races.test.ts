@@ -56,7 +56,7 @@ describe('packaged prepared authority', () => {
         expect(midway.rows.filter(row => row.type === 'execution.settled')).toEqual([]);
         expect(transitionRows(fixture)).toEqual([]);
         if (changed) {
-          await fixture.writePlan(request.bytes.toString() + '\nNewly approved plan text.\n');
+          await fixture.writePlan(request.bytes.toString() + '\n## Additional rationale\nNewly approved plan text.\n');
           const updated = await prepareRequest(fixture, { mode: 'compile' });
           const next = data((await fixture.cli(updated.cli)).envelope);
           expect(next).toMatchObject({ capsuleVersion: 2, capsule: { provenance: { compilerVersion: 'remit-prepare-10' }, graph: { tasks: TASKS.map(taskId => ({ taskId })) }, settlementContract: { requiredResults: TASKS } } });

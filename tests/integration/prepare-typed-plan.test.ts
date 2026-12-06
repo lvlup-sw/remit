@@ -243,7 +243,7 @@ describe('typed prepare', () => {
     const text = textOf([task(A)]);
     await s.write(text);
     const first = receipt(await s.call(compile(text)));
-    const changed = text + '\nRevised rationale.\n';
+    const changed = text + '\n## Additional rationale\nRevised rationale.\n';
     await s.write(changed);
     await refuse(s, compile(text), 'DESIGN_APPROVAL_MISMATCH');
     const next = receipt(await s.call(compile(changed)));
@@ -442,6 +442,11 @@ describe('typed prepare', () => {
     expect(result.error?.planFindings?.map(({ code, decisionIds }) => [code, decisionIds])).toEqual([
       ['INVALID_DECISION_CHECK', ['D-1']], ['INVALID_DECISION_CHECK', ['D-2']],
     ]);
+    const longId = 'x'.repeat(250);
+    const tooLong = withDecisions([{ ...entry, id: longId, check: check(table) }]);
+    await s.write(tooLong);
+    const badReference = await refuse(s, compile(tooLong), 'PLAN_UNSOUND');
+    expect(badReference.error?.planFindings).toMatchObject([{ code: 'INVALID_DECISION_CHECK', decisionIds: [longId] }]);
     const sound = withDecisions([{ ...entry, check: check(table) }, { ...entry, id: 'D-2', check: { kind: 'test', path: 'tests/unit/badge.test.ts' } }]);
     const edited = withDecisions([{ ...entry, check: check(table.map((row) => row.input === '100' ? { ...row, expected: '100' } : row)) },
       { ...entry, id: 'D-2', check: { kind: 'test', path: 'tests/unit/badge.test.ts' } }]);
@@ -570,7 +575,7 @@ describe('typed prepare', () => {
         await s.patch({ tasks: projected, 'artifacts.plan': 'changed-projected-reference.md' });
         const replay = receipt(await s.call(compile(text, { designDepth: 'standard', baseRef: BASE, workflowType: 'feature' })));
         expect(replay).toEqual(first);
-        const changed = text + '\n' + JSON.stringify(prose);
+        const changed = text + '\n## Additional rationale\n' + JSON.stringify(prose);
         await s.write(changed);
         const next = receipt(await s.call(compile(changed)));
         expect(ids(next)).toEqual(authored);

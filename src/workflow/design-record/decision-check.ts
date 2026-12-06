@@ -47,6 +47,9 @@ export const CheckCaseSchema = z.strictObject({ input: CheckJsonValueSchema, exp
 /** The most rows of one table. It is the case limit of a testgen request. */
 export const CHECK_CASES_MAX = 256;
 
+/** The maximum length of a property reference in a typed testgen request. */
+export const TYPED_PROPERTY_REF_MAX_LENGTH = 250;
+
 /** The domains of a `testgen` check: one for the input and one for the expected value. */
 export const CheckDomainPairSchema = z.strictObject({ input: CheckDomainSchema, expected: CheckDomainSchema });
 

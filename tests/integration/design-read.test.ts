@@ -297,6 +297,10 @@ describe('remit design', () => {
     const stateOnly = await atCheckout({ id: ['feat#DR-1'], parts: ['state'] });
     expect(stateOnly.fileRead).toBeUndefined();
     expect(stateOnly.units).toEqual([expect.objectContaining({ reference: 'feat#DR-1@1', state: expect.objectContaining({ state: 'approved' }) })]);
+    const exported = await atCheckout({ featureId: 'feat', export: 'decisions' });
+    expect(exported).toMatchObject({ export: 'decisions', fileRead: { path: 'plan.md' },
+      exported: DECISIONS.map(decision => ({ reference: `feat#${decision.id}@1`, digest: expect.any(String) })) });
+    expect(exported.markdown).toBeUndefined();
     const whole = await atCheckout({ id: ['feat#DR-1', 'feat#nothing'] });
     expect(whole.fileRead).toMatchObject({ path: 'plan.md', reason: 'small-record' });
     expect(whole.missing).toEqual(['feat#nothing']);
@@ -306,6 +310,31 @@ describe('remit design', () => {
     expect(units[0]?.state).toMatchObject({ state: 'approved' });
     const again = await atCheckout({ id: ['feat#DR-1', 'feat#nothing'], ifDigest: whole.digest });
     expect(again).toEqual({ read: 'unit', digest: whole.digest, unchanged: true });
+  });
+
+  it('chooses a matching file before fitting the intent into the budget', async () => {
+    const s = await fixture();
+    const instructions = 'é'.repeat(3500);
+    const checkout = await s.prepare('feat', recordOf('Feat', [task('solo', {
+      instructions, implements: ['DR-1', 'DR-2', 'DR-3'],
+    })], []));
+    const args = { id: ['feat#solo'], budget: 600 };
+    expect((await s.read(args)).omitted).toMatchObject([{ reference: 'feat#solo@1' }]);
+    const result = await handleDesign(args, { ...s.ctx, cwd: checkout });
+    expect(result.data).toMatchObject({ fileRead: { path: 'plan.md', reason: 'large-answer' }, units: [{ reference: 'feat#solo@1' }] });
+  });
+
+  it('keeps a removed unit in history while excluding it from current reads', async () => {
+    const s = await fixture();
+    const unit = unitOf('task', 'T-1', 1, 'Build it.');
+    const rows = foldPreparedUnits(EMPTY_DESIGN_UNIT_ROWS,
+      { sequence: 1, type: 'workflow.prepared', timestamp: '2026-12-01T00:00:00.000Z' },
+      { designVersion: 1, units: [unit], links: [{ kind: 'touches', from: unit.reference, to: 'src/x.ts' }] });
+    s.events.replaceDesignUnits('old', foldPreparedUnits(rows,
+      { sequence: 2, type: 'workflow.prepared', timestamp: '2026-12-02T00:00:00.000Z' },
+      { designVersion: 1, units: [], links: [] }));
+    expect((await s.read({ current: true, path: 'src/x.ts' })).empty).toBe(true);
+    expect((await s.read({ history: unit.reference })).versions).toMatchObject([{ reference: unit.reference, digest: unit.digest }]);
   });
 
   /** A current read that points to the file keeps its liveness filter, so a unit that a later workflow superseded is not in the answer. */
@@ -344,6 +373,22 @@ describe('remit design', () => {
     const data = result.data as { heads: { reference: string }[]; omitted: { reference: string }[] };
     expect(data.omitted.length).toBeGreaterThan(0);
     expect([...data.heads, ...data.omitted].map(entry => entry.reference)).toEqual(units.map(unit => unit.reference));
+  });
+
+  it('refuses an outline whose omission references alone exceed the response ceiling', async () => {
+    const s = await fixture();
+    const units = Array.from({ length: 2000 }, (_, i) => unitOf('requirement', `DR-${i}`, 1, 'Text.'));
+    s.events.replaceDesignUnits('old', foldPreparedUnits(EMPTY_DESIGN_UNIT_ROWS,
+      { sequence: 1, type: 'workflow.prepared', timestamp: '2026-12-01T00:00:00.000Z' }, { designVersion: 1, units, links: [] }));
+    const result = await handleDesign({ featureId: 'old', budget: 1 }, s.ctx);
+    expect(result.error?.message).toContain('Narrow the read');
+  });
+
+  it('backfills a stream first encountered through an unscoped read and normalizes its task paths', async () => {
+    const s = await fixture();
+    await s.prepare('feat', recordOf('Feat', [task('solo', { files: ['./src/file.ts'], implements: ['DR-1', 'DR-2', 'DR-3'] })], []));
+    s.events.replaceDesignUnits('feat', EMPTY_DESIGN_UNIT_ROWS);
+    expect(referencesOf(await s.read({ files: ['src/file.ts'] }))).toContain('feat#solo@1');
   });
 
   /** An empty answer says that it is empty. */

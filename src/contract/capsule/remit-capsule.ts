@@ -24,6 +24,9 @@ import { CHECK_CASES_MAX, CheckDomainSchema, CheckJsonValueSchema } from '../../
 import { CapsuleInvariantPolicySchema } from './invariant-policy.js';
 import { deepStrictify, requireNonEmptyArrayFields, unwrapOptional } from './kernel-derivation.js';
 
+/** The most delegated choices that prepare can bind to one task. */
+export const MAX_DELEGATED_CHOICES = 32;
+
 /** The capsule format version. It versions the shape of this file, not one compilation. */
 export const CAPSULE_FORMAT_VERSION: '1' = '1';
 
@@ -135,7 +138,7 @@ const CapsuleBoundKnowledgeSchema = z.object({
   mustPreserve: z.array(CapsuleStatementSchema).max(64),
   rationale: z.array(CapsuleStatementSchema).max(32),
   assumptions: z.array(CapsuleStatementSchema).max(32),
-  delegatedChoices: z.array(CapsuleStatementSchema).max(32),
+  delegatedChoices: z.array(CapsuleStatementSchema).max(MAX_DELEGATED_CHOICES),
   escalationTriggers: z.array(CapsuleStatementSchema).max(32),
   decisions: z.array(z.object({
     reference: CapsuleContextPathSchema, digest: KernelDigestSchema, text: z.string().min(1).max(4096),

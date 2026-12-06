@@ -35,6 +35,7 @@ export interface DesignUnitStateRow {
 /** One state row with the stream whose ledger row set it. */
 export interface DesignUnitStateOfStream extends DesignUnitStateRow {
   readonly streamId: string;
+  readonly commitOrder?: number;
 }
 
 /** One result row, with the ledger row that set the result. `result` is the JSON text of the result. */
@@ -60,6 +61,8 @@ export interface DesignUnitRelatedRow {
 /** The complete design unit rows of one stream. */
 export interface DesignUnitRowSet {
   readonly units: readonly DesignUnitRow[];
+  /** Units absent from the current pin. Their digests still bind their original references. */
+  readonly removedUnits?: readonly DesignUnitRow[];
   readonly links: readonly DesignUnitLinkRow[];
   readonly states: readonly DesignUnitStateRow[];
   readonly results: readonly DesignUnitResultRow[];
@@ -68,6 +71,7 @@ export interface DesignUnitRowSet {
 
 /** One ledger row of a commit, as a design unit fold reads it. `data` is the payload of the row. */
 export interface CommittedRow {
+  readonly commitOrder?: number;
   readonly sequence: number;
   readonly type: string;
   readonly timestamp: string;
@@ -120,9 +124,11 @@ function integer(row: Record<string, unknown>, key: string): number {
 /** Reads the rows of one stream in their stored order. */
 export function readDesignUnitRows(db: Database, streamId: string): DesignUnitRowSet {
   const all = (sql: string) => rowsOf(db.prepare(sql).all(streamId));
-  const units = all('SELECT reference, kind, unit_id, design_version, title, digest, unit FROM design_units WHERE streamId = ? ORDER BY position')
+  const unitsFrom = (table: 'design_units' | 'design_unit_removed') => all(`SELECT reference, kind, unit_id, design_version, title, digest, unit FROM ${table} WHERE streamId = ? ORDER BY position`)
     .map(row => ({ reference: text(row, 'reference'), kind: text(row, 'kind'), unitId: text(row, 'unit_id'),
       designVersion: integer(row, 'design_version'), title: text(row, 'title'), digest: text(row, 'digest'), unit: text(row, 'unit') }));
+  const units = unitsFrom('design_units');
+  const removedUnits = unitsFrom('design_unit_removed');
   const links = all('SELECT kind, from_ref, to_ref FROM design_unit_links WHERE streamId = ? ORDER BY position')
     .map(row => ({ kind: text(row, 'kind'), from: text(row, 'from_ref'), to: text(row, 'to_ref') }));
   const states = all('SELECT reference, state, sequence, event_type, timestamp FROM design_unit_states WHERE streamId = ? ORDER BY position')
@@ -134,27 +140,39 @@ export function readDesignUnitRows(db: Database, streamId: string): DesignUnitRo
   const related = all('SELECT reference, sequence, event_type, timestamp FROM design_unit_related WHERE streamId = ? ORDER BY position')
     .map(row => ({ reference: text(row, 'reference'), sequence: integer(row, 'sequence'), eventType: text(row, 'event_type'),
       timestamp: text(row, 'timestamp') }));
-  return { units, links, states, results, related };
+  return { units, links, states, results, related, ...(removedUnits.length === 0 ? {} : { removedUnits }) };
 }
 
 /**
- * Reads each state row of one unit reference in every stream, in the order of time.
+ * Reads each state row of one unit reference in commit order. Synthetic rows fall back to timestamp order.
  * A later workflow writes the `superseded` state of an earlier unit in its own rows, so one stream does not hold each state.
  */
 export function readDesignUnitStatesOfReference(db: Database, reference: string): DesignUnitStateOfStream[] {
-  const rows = rowsOf(db.prepare('SELECT streamId, reference, state, sequence, event_type, timestamp FROM design_unit_states WHERE reference = ? ORDER BY timestamp, streamId, position')
-    .all(reference));
+  const rows = rowsOf(db.prepare(`
+    SELECT s.streamId, s.reference, s.state, s.sequence, s.event_type, s.timestamp, o.commit_order
+    FROM design_unit_states s
+    LEFT JOIN events e ON e.streamId = s.streamId AND e.sequence = s.sequence AND e.type = s.event_type AND e.timestamp = s.timestamp
+    LEFT JOIN design_unit_event_order o ON o.streamId = e.streamId AND o.sequence = e.sequence
+    WHERE s.reference = ?
+    ORDER BY CASE WHEN COUNT(o.commit_order) OVER () = COUNT(*) OVER () THEN o.commit_order END,
+      s.timestamp, s.streamId, s.position
+  `).all(reference));
   return rows.map(row => ({ streamId: text(row, 'streamId'), reference: text(row, 'reference'), state: text(row, 'state'),
-    sequence: integer(row, 'sequence'), eventType: text(row, 'event_type'), timestamp: text(row, 'timestamp') }));
+    sequence: integer(row, 'sequence'), eventType: text(row, 'event_type'), timestamp: text(row, 'timestamp'),
+    ...(typeof row['commit_order'] === 'number' ? { commitOrder: row['commit_order'] } : {}) }));
 }
 
 /** Replaces the rows of one stream. The caller holds the transaction. */
 export function replaceDesignUnitRows(db: Database, streamId: string, rows: DesignUnitRowSet): void {
-  for (const table of ['design_units', 'design_unit_links', 'design_unit_states', 'design_unit_results', 'design_unit_related']) {
+  for (const table of ['design_units', 'design_unit_removed', 'design_unit_links', 'design_unit_states', 'design_unit_results', 'design_unit_related']) {
     db.prepare(`DELETE FROM ${table} WHERE streamId = ?`).run(streamId);
   }
-  const unit = db.prepare('INSERT INTO design_units (streamId, position, reference, kind, unit_id, design_version, title, digest, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  rows.units.forEach((row, index) => unit.run(streamId, index, row.reference, row.kind, row.unitId, row.designVersion, row.title, row.digest, row.unit));
+  const writeUnits = (table: 'design_units' | 'design_unit_removed', units: readonly DesignUnitRow[]) => {
+    const unit = db.prepare(`INSERT INTO ${table} (streamId, position, reference, kind, unit_id, design_version, title, digest, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    units.forEach((row, index) => unit.run(streamId, index, row.reference, row.kind, row.unitId, row.designVersion, row.title, row.digest, row.unit));
+  };
+  writeUnits('design_units', rows.units);
+  writeUnits('design_unit_removed', rows.removedUnits ?? []);
   const link = db.prepare('INSERT INTO design_unit_links (streamId, position, kind, from_ref, to_ref) VALUES (?, ?, ?, ?, ?)');
   rows.links.forEach((row, index) => link.run(streamId, index, row.kind, row.from, row.to));
   const state = db.prepare('INSERT INTO design_unit_states (streamId, position, reference, state, sequence, event_type, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -261,6 +279,10 @@ export function readIncompleteDesignUnitFolds(db: Database): DesignUnitFoldOfStr
 
 /** Writes the fold position of one stream, or removes it when `position` is `undefined`. The caller holds the transaction. */
 export function writeDesignUnitFoldPosition(db: Database, streamId: string, position: DesignUnitFoldPosition | undefined): void {
+  db.prepare(`
+    INSERT INTO design_unit_fold_revisions (streamId, revision) VALUES (?, 1)
+    ON CONFLICT(streamId) DO UPDATE SET revision = revision + 1
+  `).run(streamId);
   if (position === undefined) {
     db.prepare('DELETE FROM design_unit_folds WHERE streamId = ?').run(streamId);
     return;

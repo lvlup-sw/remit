@@ -35,6 +35,7 @@ import type {
   DesignUnitStateRow,
 } from '../../../storage/sqlite/design-unit-rows.js';
 import { admitsUnitState, isTerminalState, nextUnitState, type UnitFacts } from './lifecycle.js';
+import { PLAN_CHOICE_DELEGATION } from '../../../workflow/stages/authority.js';
 import { designVersionNumber } from './units.js';
 
 /** The ledger row of a settlement. Its bundle holds the claims and the verification of the batch. */
@@ -198,29 +199,32 @@ function distinct<T>(entries: readonly T[]): T[] {
 
 /**
  * The choices that one claim states. A choice that names a decision unit of the design version names it by reference.
- * Any other choice keeps the capsule id of its delegated decision. A choice with a blank statement or a blank id is left out.
+ * An untyped choice keeps the capsule delegation ID. The fold omits blank entries and typed entries outside the task's delegation.
  */
 function choicesOf(claim: SettledClaim | undefined, decisionRef: (id: string) => string | undefined): DesignChoiceV1[] {
   const stated = (claim?.rationale ?? []).filter(entry => isNonBlank(entry.statement) && isNonBlank(entry.delegatedDecision));
-  return stated.map((entry) => {
-    const reference = entry.decision === undefined ? undefined : decisionRef(entry.decision);
-    return reference === undefined
-      ? { delegatedDecision: entry.delegatedDecision, statement: entry.statement }
-      : { decision: reference, statement: entry.statement };
-  });
+  const choices: DesignChoiceV1[] = [];
+  for (const entry of stated) {
+    if (entry.decision === undefined) {
+      choices.push({ delegatedDecision: entry.delegatedDecision, statement: entry.statement });
+    } else if (entry.delegatedDecision === PLAN_CHOICE_DELEGATION) {
+      const reference = decisionRef(entry.decision);
+      if (reference !== undefined) choices.push({ decision: reference, statement: entry.statement });
+    }
+  }
+  return choices;
 }
 
 /**
  * The facts of one unit at a settlement row, by the fact names of the lifecycle table.
  * `tasks` are the tasks of the unit. `reached` holds the tasks that the batch accepts or leaves unresolved.
  * `stateOf` gives the state of a task in this stream after the row.
- * `choosers` holds the accepted tasks that state a choice for a decision. Each also counts as a reached task of that decision.
  */
 function settledFacts(
-  tasks: readonly string[], reached: ReadonlySet<string>, stateOf: (task: string) => string | undefined, choosers: ReadonlySet<string> = new Set(),
+  tasks: readonly string[], reached: ReadonlySet<string>, stateOf: (task: string) => string | undefined,
 ): SettledFacts {
   return {
-    'batch.reachedTasks': new Set([...tasks.filter(task => reached.has(task)), ...choosers]).size,
+    'batch.reachedTasks': tasks.filter(task => reached.has(task)).length,
     'tasks.count': tasks.length,
     'tasks.unresolved': tasks.filter(task => stateOf(task) === 'unresolved').length,
     'tasks.notSettled': tasks.filter(task => stateOf(task) !== 'settled').length,
@@ -324,7 +328,7 @@ function foldRelatedRows(step: FoldStep, version: VersionUnits, related: readonl
  * A batch that verifies nothing reaches no task and writes no state row. Only its decision rows and its revision row add related rows.
  *
  * A task gets a result when the batch holds its claim or its verification. A requirement gets a result when the table admits `settled` for its facts.
- * A decision gets a result when the batch accepts a task that it reaches, or when an accepted claim names it.
+ * A decision gets a result when the batch accepts a task that it reaches.
  * A matched base failure and final pass produce `verified`. A delegated choice produces `chosen`. Other accepted decisions are `settled-under`.
  *
  * The lifecycle table picks each state from the state of the unit before the row and its facts at the row.
@@ -341,13 +345,20 @@ export function foldSettledUnits(
   if (version.tasks.size === 0 && version.requirements.length === 0 && version.decisions.length === 0) return current;
   const step = new FoldStep(current, trigger, elsewhere);
   foldRelatedRows(step, version, related, proposals);
-  const decisionRefs = new Map(version.decisions.map(decision => [decision.id, decision.reference]));
+  const implementers = new Map<string, string[]>();
+  for (const link of current.links) {
+    if (link.kind === 'implements' && version.tasks.has(link.from)) implementers.set(link.to, [...(implementers.get(link.to) ?? []), link.from]);
+  }
+  const decisionTasks = new Map(version.decisions.map(decision => {
+    const targets = current.links.filter(link => link.kind === 'appliesTo' && link.from === decision.reference).map(link => link.to);
+    return [decision.id, new Set(targets.flatMap(target => version.tasks.has(target) ? [target] : implementers.get(target) ?? []))];
+  }));
+  const delegatedDecisions = new Map(version.decisions.filter(decision => decision.delegated).map(decision => [decision.id, decision.reference]));
   const tip = batch.integrationTip === undefined ? {} : { integrationTip: batch.integrationTip };
   const reached = new Set<string>();
   const accepted = new Set<string>();
   const evidenceByTask = new Map<string, readonly DesignEvidenceV1[]>();
   const named = new Map<string, DesignChoiceV1[]>();
-  const choosers = new Map<string, Set<string>>();
   for (const [reference, taskId] of version.tasks) {
     const settled = batch.accepted.has(taskId);
     if (!settled && !batch.unresolved.has(taskId)) continue;
@@ -358,19 +369,14 @@ export function foldSettledUnits(
     const verification = batch.verification.get(taskId);
     if (claim === undefined && verification === undefined) continue;
     const evidence = evidenceOf(claim);
-    const choices = choicesOf(claim, id => decisionRefs.get(id));
+    const choices = choicesOf(claim, id => decisionTasks.get(id)?.has(reference) ? delegatedDecisions.get(id) : undefined);
     evidenceByTask.set(reference, evidence);
     for (const choice of settled ? choices : []) {
       if (!('decision' in choice)) continue;
       named.set(choice.decision, [...(named.get(choice.decision) ?? []), choice]);
-      choosers.set(choice.decision, new Set([...(choosers.get(choice.decision) ?? []), reference]));
     }
     step.addResult({ kind: 'task', reference, batchId: batch.batchId, status: claim?.status ?? 'completed', evidence,
       verification: verification === undefined ? [] : [...verification], ...tip, choices });
-  }
-  const implementers = new Map<string, string[]>();
-  for (const link of current.links) {
-    if (link.kind === 'implements' && version.tasks.has(link.from)) implementers.set(link.to, [...(implementers.get(link.to) ?? []), link.from]);
   }
   for (const requirement of version.requirements) {
     const tasks = implementers.get(requirement) ?? [];
@@ -382,11 +388,10 @@ export function foldSettledUnits(
     }
   }
   for (const decision of version.decisions) {
-    const targets = current.links.filter(link => link.kind === 'appliesTo' && link.from === decision.reference).map(link => link.to);
-    const tasks = [...new Set(targets.flatMap(target => (version.tasks.has(target) ? [target] : implementers.get(target) ?? [])))];
+    const tasks = [...(decisionTasks.get(decision.id) ?? [])];
     const choices = distinct(named.get(decision.reference) ?? []);
-    step.advance(decision.reference, settledFacts(tasks, reached, task => step.ownStateOf(task), choosers.get(decision.reference)));
-    if (!tasks.some(task => accepted.has(task)) && choices.length === 0) continue;
+    step.advance(decision.reference, settledFacts(tasks, reached, task => step.ownStateOf(task)));
+    if (!tasks.some(task => accepted.has(task))) continue;
     const runs = batch.checkedDecisions?.filter(run => run.decisionId === decision.id && run.finalCommit === batch.integrationTip
       && batch.accepted.has(run.taskId)) ?? [];
     const result = { kind: 'decision' as const, reference: decision.reference, batchId: batch.batchId,

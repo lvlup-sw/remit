@@ -1,7 +1,7 @@
 /**
  * The design unit store is a fold of the ledger and the bundle store.
  * Each `workflow.prepared` row adds the units of its bundle. A new unit gets the state `approved`, with that row as its trigger.
- * A unit that a later row pins again takes the new content and keeps its state.
+ * A later row can repin an unchanged unit or drop it from the current version. Its approval remains in history.
  *
  * A new design version marks each earlier version of a unit with a changed text as `revised`.
  * A unit that the plan of a later workflow supersedes gets the state `superseded` in the rows of that later workflow.
@@ -65,24 +65,29 @@ export type DesignUnitStatesOf = (reference: string) => readonly DesignUnitState
 
 /**
  * The first terminal state row of a unit, or `undefined` when the unit is live.
- * With `asOf`, only a row at or before that time counts. A row of the stream `except` does not count.
+ * Replay uses commit order when both events have it. A row of the stream `except` does not count.
  */
 export function terminalStateOf(
-  statesOf: DesignUnitStatesOf, reference: string, options: { readonly asOf?: string; readonly except?: string } = {},
+  statesOf: DesignUnitStatesOf, reference: string, options: { readonly asOf?: string; readonly beforeOrder?: number | undefined; readonly except?: string } = {},
 ): DesignUnitStateOfStream | undefined {
-  return statesOf(reference).find(state => isTerminalState(state.state) && state.streamId !== options.except
-    && (options.asOf === undefined || state.timestamp <= options.asOf));
+  const terminal = statesOf(reference).filter(state => isTerminalState(state.state) && state.streamId !== options.except
+    && (options.beforeOrder !== undefined && state.commitOrder !== undefined
+      ? state.commitOrder < options.beforeOrder
+      : options.asOf === undefined || state.timestamp <= options.asOf));
+  return terminal.reduce<DesignUnitStateOfStream | undefined>((first, state) => first === undefined
+    || (state.commitOrder !== undefined && first.commitOrder !== undefined && state.commitOrder < first.commitOrder)
+    ? state : first, undefined);
 }
 
 /**
- * The terminal state of a unit in the other streams for a fold step of `feature` at the time `asOf`, or `undefined`.
+ * The terminal state of a unit in the other streams before the trigger, or `undefined`.
  * The rows of `feature` come from the fold itself, so the reader reads only the rows of the other streams.
  */
 function terminalInOtherStreams(
-  statesOf: DesignUnitStatesOf | undefined, feature: string, asOf: string,
+  statesOf: DesignUnitStatesOf | undefined, feature: string, trigger: CommittedRow,
 ): ((reference: string) => string | undefined) | undefined {
   if (statesOf === undefined) return undefined;
-  return reference => terminalStateOf(statesOf, reference, { asOf, except: feature })?.state;
+  return reference => terminalStateOf(statesOf, reference, { asOf: trigger.timestamp, beforeOrder: trigger.commitOrder, except: feature })?.state;
 }
 
 /** The parts of a unit reference: the feature, the unit id and the optional design version. */
@@ -146,6 +151,14 @@ export class UnresolvedSupersedesError extends Error {
   }
 }
 
+/** Refuses a prepare that changes approved text or tries to supersede a terminal unit. */
+export class DesignUnitApprovalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DesignUnitApprovalError';
+  }
+}
+
 /** The exact references that each superseding unit names, or an empty map when the fold resolves no reference. */
 function resolvedSupersedes(built: PreparedDesignUnits, resolve: ((reference: string) => string | undefined) | undefined): Map<string, string[]> {
   const resolved = new Map<string, string[]>();
@@ -174,20 +187,44 @@ function resolvedSupersedes(built: PreparedDesignUnits, resolve: ((reference: st
  * The lifecycle table picks each new state from the facts of the unit at the row and its state before the row.
  * `ownState` gives the state of a resolved unit of another stream in its own stream before the row.
  * With no `ownState`, such a unit has the initial state before the row, because the resolution gives only an approved unit.
+ *
+ * A live prepare refuses reuse of a reference for new text. Replay keeps the text of the original approval.
  */
 export function foldPreparedUnits(
   current: DesignUnitRowSet, trigger: CommittedRow, built: PreparedDesignUnits,
   resolve?: (reference: string) => string | undefined, terminal: (reference: string) => string | undefined = () => undefined,
   ownState?: (reference: string) => string | undefined,
+  validateApproval = false,
 ): DesignUnitRowSet {
   const superseding = resolvedSupersedes(built, resolve);
+  if (validateApproval) {
+    for (const targets of superseding.values()) {
+      for (const reference of targets) {
+        if (isTerminalState(terminal(reference)) || isTerminalState(ownState?.(reference))) {
+          throw new DesignUnitApprovalError(`The supersedes target ${reference} is already terminal. Name a live unit.`);
+        }
+      }
+    }
+  }
+  const known = new Map([...current.units, ...(current.removedUnits ?? [])].map(row => [row.reference, row]));
   const rows = built.units.map((unit) => {
+    const old = known.get(unit.reference);
+    if (old !== undefined && old.digest !== unit.digest) {
+      if (validateApproval) throw new DesignUnitApprovalError(
+        `The approved text of ${unit.reference} changed. Record a design revision before preparing the change.`,
+      );
+      return old;
+    }
     const targets = superseding.get(unit.reference);
     return unitRow(targets === undefined ? unit : DesignUnitV1Schema.parse({ ...unit, supersedes: targets }));
   });
   const pinned = new Map(rows.map(row => [row.reference, row]));
-  const known = new Set(current.units.map(row => row.reference));
   const added = rows.filter(row => !known.has(row.reference));
+  const replaced = new Set(current.units.filter(row => row.designVersion === built.designVersion).map(row => row.reference));
+  const removedUnits = [
+    ...(current.removedUnits ?? []).filter(row => !pinned.has(row.reference)),
+    ...current.units.filter(row => replaced.has(row.reference) && !pinned.has(row.reference)),
+  ];
   const supersedesLinks = [...superseding].flatMap(([from, targets]) => targets.map(to => ({ kind: 'supersedes', from, to })));
   const stateRows = touchedUnits(current, added, superseding).flatMap(({ reference, facts, fromOtherStream }) => {
     const elsewhere = facts['unit.pinned'] === true ? undefined : terminal(reference);
@@ -195,10 +232,12 @@ export function foldPreparedUnits(
     const state = nextUnitState(before, trigger.type, facts);
     return state === undefined ? [] : [{ reference, state, sequence: trigger.sequence, eventType: trigger.type, timestamp: trigger.timestamp }];
   });
+  const { removedUnits: _removedUnits, ...active } = current;
   return {
-    ...current,
-    units: [...current.units.map(row => pinned.get(row.reference) ?? row), ...added],
-    links: [...current.links.filter(link => !pinned.has(link.from)), ...built.links.map(({ kind, from, to }) => ({ kind, from, to })),
+    ...active,
+    units: [...current.units.filter(row => !replaced.has(row.reference)), ...rows],
+    ...(removedUnits.length === 0 ? {} : { removedUnits }),
+    links: [...current.links.filter(link => !replaced.has(link.from)), ...built.links.map(({ kind, from, to }) => ({ kind, from, to })),
       ...supersedesLinks],
     states: [...current.states, ...stateRows.sort((a, b) => stateOrder(a.state) - stateOrder(b.state))],
   };
@@ -240,11 +279,11 @@ function touchedUnits(current: DesignUnitRowSet, added: readonly DesignUnitRow[]
  * The state of a unit in the rows of its own stream as of the time `asOf`, or `undefined`.
  * It is the terminal state when the unit has one, or else its newest state.
  */
-export function stateInOwnStream(rowsOf: DesignUnitRowsOf, reference: string, asOf: string): string | undefined {
+export function stateInOwnStream(rowsOf: DesignUnitRowsOf, reference: string, asOf?: string): string | undefined {
   const feature = parseUnitReference(reference)?.feature;
   if (feature === undefined) return undefined;
   const rows = rowsOf(feature);
-  return stateInStream({ ...rows, states: rows.states.filter(state => state.timestamp <= asOf) }, reference);
+  return stateInStream({ ...rows, states: asOf === undefined ? rows.states : rows.states.filter(state => state.timestamp <= asOf) }, reference);
 }
 
 /** The state of a unit in the rows of this stream: its terminal state when it has one, or else its newest state. */
@@ -259,7 +298,7 @@ function stateInStream(current: DesignUnitRowSet, reference: string): string | u
 /**
  * The fold step of a prepare commit, or `undefined` for a bundle with no units.
  * The units are built before the transaction, so a unit that the contract refuses fails the prepare before custody.
- * The step resolves each `supersedes` value against `rowsOf` as of the prepared row, inside the write transaction.
+ * The step resolves each `supersedes` value against the current store inside the write transaction.
  */
 export function preparedUnitFold(
   feature: string, bundle: PreparedBundleV1, rowsOf: DesignUnitRowsOf, statesOf?: DesignUnitStatesOf,
@@ -269,16 +308,17 @@ export function preparedUnitFold(
   return (current, committed) => {
     const trigger = [...committed].reverse().find(row => row.type === PREPARED_TYPE);
     if (trigger === undefined) throw new Error('A design unit fold needs the prepared row of its commit.');
-    return foldPreparedUnits(current, trigger, built, reference => resolveUnitReference(rowsOf, reference, trigger.timestamp),
-      terminalInOtherStreams(statesOf, feature, trigger.timestamp), reference => stateInOwnStream(rowsOf, reference, trigger.timestamp));
+    return foldPreparedUnits(current, trigger, built, reference => resolveUnitReference(rowsOf, reference),
+      statesOf === undefined ? undefined : reference => terminalStateOf(statesOf, reference, { except: feature })?.state,
+      reference => stateInOwnStream(rowsOf, reference), true);
   };
 }
 
 /** The ledger rows of one stream, as the fold reads them. */
-type LedgerRows = readonly { readonly sequence: number; readonly type: string; readonly timestamp: string; readonly data?: unknown }[];
+type LedgerRows = readonly CommittedRow[];
 
 /** The rows of an earlier workflow, folded from its ledger, for the resolution of a `supersedes` value. */
-export type EarlierWorkflowRows = (feature: string) => Promise<DesignUnitRowSet>;
+export type EarlierWorkflowRows = (feature: string, trigger: CommittedRow) => Promise<DesignUnitRowSet>;
 
 /** One ledger row that a fold did not read: its ledger sequence, its capsule version and the reason. A row whose data does not parse can have no capsule version. */
 export interface DesignUnitFoldIssue {
@@ -434,8 +474,7 @@ async function foldSettlementRow(
   }
   const before = rows.filter(entry => entry.sequence < row.sequence);
   const related = before.filter(entry => isRelatedRow(entry, batch.operationId));
-  const elsewhere = (reference: string) => (statesOf === undefined ? undefined
-    : terminalStateOf(statesOf, reference, { asOf: row.timestamp, except: feature })?.state);
+  const elsewhere = terminalInOtherStreams(statesOf, feature, row);
   return { rows: foldSettledUnits(folded, batch, row, related, proposedDeviationsOf(before), elsewhere) };
 }
 /**
@@ -476,7 +515,7 @@ async function foldLedger(
     }
     const built = units.built;
     if (built === undefined) continue;
-    const terminal = terminalInOtherStreams(statesOf, feature, row.timestamp);
+    const terminal = terminalInOtherStreams(statesOf, feature, row);
     if (earlier === undefined) {
       folded = foldPreparedUnits(folded, row, built, undefined, terminal);
       continue;
@@ -485,11 +524,11 @@ async function foldLedger(
     for (const entry of built.supersedes ?? []) {
       for (const reference of entry.references) {
         const target = parseUnitReference(reference)?.feature;
-        if (target !== undefined && !targets.has(target)) targets.set(target, await earlier(target));
+        if (target !== undefined && !targets.has(target)) targets.set(target, await earlier(target, row));
       }
     }
     const rowsOf: DesignUnitRowsOf = (target) => targets.get(target) ?? EMPTY_DESIGN_UNIT_ROWS;
-    const resolve = (reference: string) => resolveUnitReference(rowsOf, reference, row.timestamp);
+    const resolve = (reference: string) => resolveUnitReference(rowsOf, reference, row.commitOrder === undefined ? row.timestamp : undefined);
     const unresolved = (built.supersedes ?? []).flatMap(entry => entry.references).filter(reference => resolve(reference) === undefined);
     if (unresolved.length > 0) {
       issues.push({ sequence: row.sequence, capsuleVersion: record.capsuleVersion,
@@ -498,17 +537,32 @@ async function foldLedger(
       continue;
     }
     folded = foldPreparedUnits(folded, row, built, resolve, terminal, (reference) => {
-      const state = stateInOwnStream(rowsOf, reference, row.timestamp);
+      const state = stateInOwnStream(rowsOf, reference, row.commitOrder === undefined ? row.timestamp : undefined);
       return statesOf === undefined && isTerminalState(state) ? undefined : state;
     });
   }
   return { rows: folded, issues };
 }
 
-/** The tolerant fold of an earlier workflow from its own ledger. A row that the fold cannot read does not stop it. */
+/** Pairs the queried events with the cross-stream order stored at their insertion. */
+function withEventOrder(eventStore: EventStore, streamId: string, rows: LedgerRows): LedgerRows {
+  const order = eventStore.readDesignUnitEventOrder(streamId);
+  return rows.map(row => {
+    const commitOrder = order.get(row.sequence);
+    return commitOrder === undefined ? row : { ...row, commitOrder };
+  });
+}
+
+/** The tolerant fold of an earlier workflow from the ledger that preceded the referring event. */
 function earlierFromLedger(eventStore: EventStore, bundles: Pick<RunBundleStore, 'resolve'>): EarlierWorkflowRows {
   const statesOf: DesignUnitStatesOf = reference => eventStore.readDesignUnitStatesOf(reference);
-  return async (feature) => (await foldLedger(feature, await eventStore.query(feature), bundles, undefined, undefined, statesOf)).rows;
+  return async (feature, trigger) => {
+    const ledger = withEventOrder(eventStore, feature, await eventStore.query(feature));
+    const before = ledger.filter(row => row.commitOrder !== undefined && trigger.commitOrder !== undefined
+      ? row.commitOrder < trigger.commitOrder
+      : row.timestamp <= trigger.timestamp);
+    return (await foldLedger(feature, before, bundles, undefined, undefined, statesOf)).rows;
+  };
 }
 
 /**
@@ -532,18 +586,19 @@ export async function designUnitRowsFromLedger(
 
 /**
  * Rebuilds the store of one stream from the ledger and the bundle store, and returns the new rows.
- * An earlier workflow that a `supersedes` value names is folded from its own ledger, so the rebuild reads no stored row.
+ * An earlier workflow that a `supersedes` value names is folded from the ledger that existed at the trigger.
  * A rebuild is loud. When the fold cannot read a prepared row, it throws a `DesignUnitFoldError` that names each such row, and writes nothing.
  * A successful rebuild marks the fold of the stream complete up to the last row that it read.
  */
 export async function rebuildDesignUnits(eventStore: EventStore, streamId: string, bundles?: Pick<RunBundleStore, 'resolve'>): Promise<DesignUnitRowSet> {
   const custody = bundles ?? eventStore.bundleStore;
-  const ledger = await eventStore.query(streamId);
-  const fold = await foldLedger(streamId, ledger, custody, earlierFromLedger(eventStore, custody), undefined,
-    reference => eventStore.readDesignUnitStatesOf(reference));
-  if (fold.issues.length > 0) throw new DesignUnitFoldError(streamId, fold.issues);
-  eventStore.replaceDesignUnits(streamId, fold.rows, { sequence: ledger.at(-1)?.sequence ?? 0, complete: true });
-  return fold.rows;
+  for (;;) {
+    const ledger = withEventOrder(eventStore, streamId, await eventStore.query(streamId));
+    const fold = await foldLedger(streamId, ledger, custody, earlierFromLedger(eventStore, custody), undefined,
+      reference => eventStore.readDesignUnitStatesOf(reference));
+    if (fold.issues.length > 0) throw new DesignUnitFoldError(streamId, fold.issues);
+    if (eventStore.publishDesignUnitRebuild(streamId, fold.rows, ledger.at(-1)?.sequence ?? 0)) return fold.rows;
+  }
 }
 
 /**
@@ -564,14 +619,38 @@ function nextPosition(stored: DesignUnitFoldPosition | undefined, sequence: numb
 
 /**
  * The rows of an earlier workflow for a backfill: the stored rows, after a backfill of that workflow.
- * The backfill reads only the ledger rows after the stored position, so it reads no custody of an older capsule version.
+ * If the store holds removed units, replay reads the earlier ledger to recover the units active at the trigger.
  * `seen` holds each stream that this backfill already folded, so a cycle of `supersedes` values ends.
  */
 function earlierFromStore(eventStore: EventStore, bundles: Pick<RunBundleStore, 'resolve'>, seen: Set<string>): EarlierWorkflowRows {
-  return async (feature) => {
+  return async (feature, trigger) => {
     if (!seen.has(feature)) await backfillStream(eventStore, feature, bundles, seen);
-    return eventStore.readDesignUnits(feature);
+    const rows = eventStore.readDesignUnits(feature);
+    const beforeOrder = trigger.commitOrder;
+    if (beforeOrder === undefined) return rows;
+    if (rows.removedUnits !== undefined) return earlierFromLedger(eventStore, bundles)(feature, trigger);
+    const order = eventStore.readDesignUnitEventOrder(feature);
+    const states = rows.states.filter(state => {
+      const commitOrder = order.get(state.sequence);
+      return commitOrder === undefined ? state.timestamp <= trigger.timestamp : commitOrder < beforeOrder;
+    });
+    const approved = new Set(states.filter(state => isInitialState(state.state)).map(state => state.reference));
+    return { ...rows, states, units: rows.units.filter(unit => approved.has(unit.reference)) };
   };
+}
+
+/**
+ * Advances an existing write transaction's fold through rows that do not change units.
+ * A gap that needs custody must be backfilled before the next write attempt.
+ */
+export function advanceDesignUnitFoldAtCommit(eventStore: EventStore, streamId: string, rows: LedgerRows): boolean {
+  const stored = eventStore.readDesignUnitFoldPosition(streamId);
+  const after = stored?.sequence ?? 0;
+  const last = rows.at(-1)?.sequence ?? 0;
+  if (last === after) return true;
+  if (last < after || rows.some(row => row.sequence > after && canChangeUnits(row))) return false;
+  return eventStore.advanceDesignUnits(streamId, eventStore.readDesignUnitFoldRevision(streamId), undefined,
+    nextPosition(stored, last, []));
 }
 
 /** One backfill of one stream, as `backfillDesignUnits` describes. `seen` holds each stream that the backfill already folded. */
@@ -579,21 +658,25 @@ async function backfillStream(
   eventStore: EventStore, streamId: string, custody: Pick<RunBundleStore, 'resolve'>, seen: Set<string>, read?: LedgerRows,
 ): Promise<void> {
   seen.add(streamId);
-  const stored = eventStore.readDesignUnitFoldPosition(streamId);
-  if (read === undefined && stored !== undefined && await eventStore.tailSequence(streamId) <= stored.sequence) return;
-  const ledger = read ?? await eventStore.query(streamId);
-  const after = stored?.sequence ?? 0;
-  const last = ledger.at(-1)?.sequence;
-  if (last === undefined || last <= after) return;
-  const pending = ledger.filter(row => row.sequence > after);
-  if (!pending.some(canChangeUnits)) {
-    eventStore.advanceDesignUnits(streamId, stored?.sequence, undefined, nextPosition(stored, last, []));
-    return;
+  for (;;) {
+    const revision = eventStore.readDesignUnitFoldRevision(streamId);
+    const stored = eventStore.readDesignUnitFoldPosition(streamId);
+    if (read === undefined && stored !== undefined && await eventStore.tailSequence(streamId) <= stored.sequence) return;
+    const ledger = read ?? await eventStore.query(streamId);
+    const after = stored?.sequence ?? 0;
+    const last = ledger.at(-1)?.sequence;
+    if (last === undefined || last <= after) return;
+    const pending = ledger.filter(row => row.sequence > after);
+    if (!pending.some(canChangeUnits)) {
+      if (eventStore.advanceDesignUnits(streamId, revision, undefined, nextPosition(stored, last, []))) return;
+    } else {
+      const start = stored === undefined ? EMPTY_DESIGN_UNIT_ROWS : eventStore.readDesignUnits(streamId);
+      const fold = await foldLedger(streamId, withEventOrder(eventStore, streamId, ledger), custody,
+        earlierFromStore(eventStore, custody, seen), { rows: start, after }, reference => eventStore.readDesignUnitStatesOf(reference));
+      if (eventStore.advanceDesignUnits(streamId, revision, fold.rows, nextPosition(stored, last, fold.issues))) return;
+    }
+    read = undefined;
   }
-  const start = stored === undefined ? EMPTY_DESIGN_UNIT_ROWS : eventStore.readDesignUnits(streamId);
-  const fold = await foldLedger(streamId, ledger, custody, earlierFromStore(eventStore, custody, seen), { rows: start, after },
-    reference => eventStore.readDesignUnitStatesOf(reference));
-  eventStore.advanceDesignUnits(streamId, stored?.sequence, fold.rows, nextPosition(stored, last, fold.issues));
 }
 /**
  * Folds the ledger rows of one stream after its stored fold position into the store.
@@ -603,7 +686,7 @@ async function backfillStream(
  *
  * Missing or corrupt custody of a row does not throw. The fold writes each unit that it can read and marks the stream incomplete.
  * A later call then folds only the rows after the position, and the stream stays incomplete until a rebuild.
- * The write happens only when the stored position did not move, so a commit that folded first keeps its rows.
+ * The write checks the fold generation. If it changed, the backfill reads the current fold before it tries again.
  *
  * `read` is the ledger of the stream that the caller already read. With no `read`, the backfill queries the ledger.
  * It first compares the stored position with the tail of the stream, so a stream that holds no new row is not queried.
@@ -689,6 +772,7 @@ export interface DesignUnitRelatedEntry {
 
 /** The units, links, states, results and related rows of one stream, each parsed with its contract schema. */
 export interface DesignUnitStore {
+  readonly removedUnits?: readonly DesignUnitV1[];
   readonly units: readonly DesignUnitV1[];
   readonly links: readonly DesignUnitLinkV1[];
   readonly states: readonly DesignUnitStateV1[];
@@ -700,6 +784,7 @@ export interface DesignUnitStore {
 export function decodeDesignUnitRows(streamId: string, rows: DesignUnitRowSet): DesignUnitStore {
   return {
     units: rows.units.map(row => DesignUnitV1Schema.parse(JSON.parse(row.unit))),
+    ...(rows.removedUnits ? { removedUnits: rows.removedUnits.map(row => DesignUnitV1Schema.parse(JSON.parse(row.unit))) } : {}),
     links: rows.links.map(link => DesignUnitLinkV1Schema.parse(link)),
     states: rows.states.map(state => DesignUnitStateV1Schema.parse({
       reference: state.reference, state: state.state, timestamp: state.timestamp,
@@ -724,10 +809,11 @@ export interface DesignUnitStoreRead extends DesignUnitStore {
 
 /** Reads the store of one stream in the contract shapes, with its fold position. */
 export function readDesignUnitStore(eventStore: EventStore, streamId: string): DesignUnitStoreRead {
-  return { ...decodeDesignUnitRows(streamId, eventStore.readDesignUnits(streamId)), fold: eventStore.readDesignUnitFoldPosition(streamId) };
+  const { rows, position } = eventStore.readDesignUnitSnapshot(streamId);
+  return { ...decodeDesignUnitRows(streamId, rows), fold: position };
 }
 
-/** One unit, each state that a ledger row set for it in the order of time, and the fold position of its stream. */
+/** One unit, each state that a ledger row set for it in commit order, and the fold position of its stream. */
 export interface DesignUnitRecord {
   readonly unit: DesignUnitV1;
   readonly states: readonly DesignUnitStateV1[];
@@ -743,7 +829,7 @@ export interface DesignUnitRecord {
 export function readDesignUnit(eventStore: EventStore, reference: string): DesignUnitRecord | undefined {
   const parts = parseUnitReference(reference);
   if (parts === undefined) return undefined;
-  const rows = eventStore.readDesignUnits(parts.feature);
+  const { rows, position } = eventStore.readDesignUnitSnapshot(parts.feature);
   const exact = resolveUnitReference(() => rows, reference);
   const row = rows.units.find(unit => unit.reference === exact);
   if (exact === undefined || row === undefined) return undefined;
@@ -751,7 +837,7 @@ export function readDesignUnit(eventStore: EventStore, reference: string): Desig
     reference: state.reference, state: state.state, timestamp: state.timestamp,
     trigger: { streamId: state.streamId, sequence: state.sequence, eventType: state.eventType },
   }));
-  return { unit: DesignUnitV1Schema.parse(JSON.parse(row.unit)), states, fold: eventStore.readDesignUnitFoldPosition(parts.feature) };
+  return { unit: DesignUnitV1Schema.parse(JSON.parse(row.unit)), states, fold: position };
 }
 
 /** The approved design record of one design version, as the bundle store holds it: its repository path and its text. */
@@ -762,7 +848,7 @@ interface PreparedDesignRecord {
 
 /**
  * Reads the design record that the newest prepared row of one design version pinned, or `undefined` when no such row exists.
- * Missing or corrupt custody throws, as in a rebuild.
+ * Missing or corrupt custody leaves the optional pointer unavailable.
  */
 export async function readPreparedDesignRecord(
   eventStore: EventStore, feature: string, designVersion: number, bundles?: Pick<RunBundleStore, 'resolve'>,
@@ -774,10 +860,15 @@ export async function readPreparedDesignRecord(
     const record = WorkflowPreparedData.safeParse(row.data);
     if (!record.success || record.data.compilerVersion !== PREPARE_COMPILER_VERSION) continue;
     if (designVersionNumber(record.data.designVersion) !== designVersion) continue;
-    const bundle = await capsuleOfRecord(record.data, custody);
-    const pinned = bundle?.designRecord;
-    if (pinned === undefined || designVersionNumber(bundle?.capsule.identity.designVersion ?? '') !== designVersion) continue;
-    return { reference: pinned.reference, text: pinned.text };
+    try {
+      const bundle = await capsuleOfRecord(record.data, custody);
+      const pinned = bundle?.designRecord;
+      if (pinned === undefined || designVersionNumber(bundle?.capsule.identity.designVersion ?? '') !== designVersion) continue;
+      return { reference: pinned.reference, text: pinned.text };
+    } catch (error) {
+      if (isCustodyError(error)) return undefined;
+      throw error;
+    }
   }
   return undefined;
 }

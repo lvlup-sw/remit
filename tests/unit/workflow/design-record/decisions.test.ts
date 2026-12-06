@@ -3,8 +3,9 @@
  * @oracle-sources: ../../../../src/workflow/design-record/validate.ts, authored plans and literal expected findings in this file
  */
 import { describe, expect, it } from 'vitest';
+import { typedInput } from '../../../../src/testgen/contract/typed.js';
 import { readDesignRecord } from '../../../../src/workflow/design-record/read.js';
-import type { DesignRecordSnapshot } from '../../../../src/workflow/design-record/schema.js';
+import { designUnitReference, type DesignRecordSnapshot } from '../../../../src/workflow/design-record/schema.js';
 import { validateDesignRecord } from '../../../../src/workflow/design-record/validate.js';
 import {
   evaluatePlanCoverage, evaluatePlanProvenance, evaluatePlanTraceability,
@@ -82,6 +83,46 @@ describe('typed plan decisions', () => {
       { code: 'UNKNOWN_APPLIES_TO', decisionIds: ['D-3'], message: 'Decision D-3 applies to unknown unit DR-9.' },
       { code: 'UNKNOWN_APPLIES_TO', decisionIds: ['D-3'], message: 'Decision D-3 applies to unknown unit T-1.' },
     ] });
+  });
+
+  it('refuses a decision with no targets', () => {
+    const record = read([decision('D-1', { appliesTo: [] })]);
+    expect(validateDesignRecord(record)).toMatchObject({
+      passed: false, findings: [{ code: 'INVALID_DECISION_STRUCTURE', decisionIds: ['D-1'] }],
+    });
+    expect(validateDesignRecord(record, { stored: true }).passed).toBe(true);
+  });
+
+  it('reports malformed check structure without evaluating the domain', () => {
+    const record = read([decision('D-1')]);
+    const malformed = { ...record.decisions![0]!, check: {
+      kind: 'testgen' as const,
+      domain: { input: { kind: 'integer' as const, min: 'x', max: '1' }, expected: { kind: 'boolean' as const } },
+      cases: [{ input: '0', expected: false }],
+    } };
+    expect(validateDesignRecord({ ...record, decisions: [malformed] })).toMatchObject({
+      passed: false, findings: [{ code: 'INVALID_DECISION_STRUCTURE', decisionIds: ['D-1'] }],
+    });
+  });
+
+  it('checks the full derived testgen reference against the typed request limit', () => {
+    const check = { kind: 'testgen', domain: { input: { kind: 'boolean' }, expected: { kind: 'boolean' } },
+      cases: [{ input: true, expected: true }, { input: false, expected: false }] };
+    const reference = (id: string) => designUnitReference('feat', id, 1);
+    const fits = 'x'.repeat(243);
+    const exceeds = fits + 'x';
+    const record = read([decision(fits, { check }), decision(exceeds, { check })]);
+    const request = {
+      contractVersion: 2, assumptions: [],
+      domain: { kind: 'record', fields: check.domain }, cases: check.cases,
+      framework: 'node-test', frameworkVersion: '24.12.0',
+      target: { path: 'test/behavior.test.ts', bindingModule: 'src/binding.ts' },
+    };
+    expect(typedInput.safeParse({ ...request, propertyRef: reference(fits) }).success).toBe(true);
+    expect(typedInput.safeParse({ ...request, propertyRef: reference(exceeds) }).success).toBe(false);
+    expect(validateDesignRecord(record, { unitReference: reference })).toMatchObject({
+      passed: false, findings: [{ code: 'INVALID_DECISION_CHECK', decisionIds: [exceeds] }],
+    });
   });
 
   it('Decision_RepeatedId_RefusesAndNamesTheEntry', () => {

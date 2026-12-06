@@ -21,7 +21,7 @@ import { handleSettle } from '../../src/verbs/settle/handler.js';
 import { IntegrationAttemptBindingV1Schema, IntegrationAttemptRequestV1Schema, integrationAttemptId } from '../../src/verbs/settle/integration-attempts.js';
 import { decodeSettlementBundle } from '../../src/verbs/settle/settlement-bundle.js';
 import type { DispatchContext } from '../../src/dispatch/core/dispatch.js';
-import { settlementClaimKey } from '../../src/verbs/settle/settlement-reads.js';
+import { settlementClaimKey, verificationOperationId } from '../../src/verbs/settle/settlement-reads.js';
 import { resolveTaskStanding } from '../../src/verbs/settle/task-standing.js';
 import { makeTempDir, rmrfAsync } from '../../tools/test-helpers/temp-dir.js';
 import { execFileAsync } from '../../tools/test-helpers/spawn.js';
@@ -204,5 +204,69 @@ describe('settlement of the integration tip', () => {
     expect(f.backend().lookupSegmentInput(f.attemptId('restart', tip, ['root']))).toBe(binding);
     expect(await f.settle(['root'], 'restart')).toEqual(recovered);
     expect(await f.suiteTips()).toEqual([tip, tip]);
+  }, 120000);
+
+  it('refuses to resume bound task input when its claimed worktree disappears', async () => {
+    const f = await fixture({ root: [] });
+    await f.land('root');
+    const batchId = 'missing-recovered-worktree';
+    const operationId = verificationOperationId(settlementClaimKey(f.stream, { ...f.capsule.identity, batchId }), 'root');
+    const backend = f.backend();
+    const bind = backend.bindSegmentInput.bind(backend);
+    const fault = vi.spyOn(backend, 'bindSegmentInput').mockImplementation((id, payload) => {
+      const bound = bind(id, payload);
+      if (id === operationId) throw new Error('Interrupted after binding task input');
+      return bound;
+    });
+    try {
+      const interrupted = await f.settle(['root'], batchId).catch((error: unknown) => error);
+      expect(JSON.stringify(interrupted) + String(interrupted)).toContain('Interrupted after binding task input');
+    } finally {
+      fault.mockRestore();
+    }
+    expect(backend.lookupSegmentInput(operationId)).toBeDefined();
+    expect(backend.lookupOperationClaim(operationId)).toBeUndefined();
+    await git(f.repo.checkout, 'worktree', 'remove', f.trees.get('root')!);
+    await f.restart();
+    const retry = await f.settle(['root'], batchId);
+    expect(retry.success).toBe(false);
+    expect(JSON.stringify(retry)).toContain('has recovered verification input and needs an observable checkout');
+    expect(settled(await f.rows())).toEqual([]);
+  }, 120000);
+
+  it('retries when an append leaves new ledger rows for the design fold at settlement', async () => {
+    const f = await fixture({ root: [] });
+    await f.land('root');
+    const batchId = 'design-fold-gap';
+    const operationId = settlementClaimKey(f.stream, { ...f.capsule.identity, batchId });
+    const appender = f.events().getAppender();
+    const decide = appender.decideOnce.bind(appender);
+    let decisions = 0;
+    const append = vi.spyOn(appender, 'decideOnce').mockImplementation(async (id, digest, closure) => {
+      if (id === operationId && ++decisions === 1) {
+        const sequence = (await f.events().tailSequence(f.stream)) + 1;
+        f.backend().appendEvent(f.stream, { streamId: f.stream, sequence, type: 'execution.settled', schemaVersion: '1.0',
+          timestamp: new Date().toISOString(), data: {
+            operationId: 'older-writer:settle', workflowId: f.stream, capsuleVersion: f.record.capsuleVersion,
+            batchId: 'older-writer', definitionVersion: f.capsule.identity.definitionVersion, outcome: 'rejected', acceptedTasks: [],
+          } });
+      }
+      return decide(id, digest, closure);
+    });
+    try {
+      const result = await f.settle(['root'], batchId);
+      expect(result.success, JSON.stringify(result)).toBe(true);
+      expect(result.data).toMatchObject({ acceptedTasks: ['root'] });
+    } finally {
+      append.mockRestore();
+    }
+    expect(decisions).toBe(2);
+    const rows = await f.rows();
+    const settlement = rows.find(row => row.type === 'execution.settled' && row.data?.batchId === batchId);
+    expect(settlement).toBeDefined();
+    expect(f.events().readDesignUnitFoldPosition(f.stream)?.sequence).toBe(settlement?.sequence);
+    expect(f.events().readDesignUnits(f.stream).states).toContainEqual(expect.objectContaining({
+      reference: `${f.stream}#root@1`, state: 'settled', sequence: settlement?.sequence,
+    }));
   }, 120000);
 });

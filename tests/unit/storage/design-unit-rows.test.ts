@@ -80,13 +80,13 @@ describe('prepared unit fold', () => {
   });
   const trigger = (sequence: number) => ({ sequence, type: 'workflow.prepared', timestamp: `t${sequence}` });
 
-  /** A second pin of a unit takes the new content and links, keeps its position and adds no state. A new unit is approved by the new row. */
-  it('SecondPin_ReplacesContent_KeepsState_AndApprovesNewUnits', () => {
+  /** A second pin reconciles the current version and leaves the original approvals in history. */
+  it('SecondPin_RemovesDroppedUnits_AndApprovesNewUnits', () => {
     const first = foldPreparedUnits(EMPTY_DESIGN_UNIT_ROWS, trigger(4), { designVersion: 1, units: [unit('a', 'A'), unit('b', 'B')],
       links: [{ kind: 'touches', from: 'f#a@1', to: 'x.ts' }] });
     const second = foldPreparedUnits(first, trigger(9), { designVersion: 1, units: [unit('a', 'A2'), unit('c', 'C')],
       links: [{ kind: 'touches', from: 'f#a@1', to: 'y.ts' }] });
-    expect(second.units.map(row => [row.reference, row.title])).toEqual([['f#a@1', 'A2'], ['f#b@1', 'B'], ['f#c@1', 'C']]);
+    expect(second.units.map(row => [row.reference, row.title])).toEqual([['f#a@1', 'A2'], ['f#c@1', 'C']]);
     expect(second.links).toEqual([{ kind: 'touches', from: 'f#a@1', to: 'y.ts' }]);
     expect(second.states.map(state => [state.reference, state.sequence])).toEqual([['f#a@1', 4], ['f#b@1', 4], ['f#c@1', 9]]);
   });

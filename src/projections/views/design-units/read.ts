@@ -43,6 +43,7 @@ import {
   type DesignUnitVersion,
   type DesignUnitView,
 } from './read-schema.js';
+import { normalPath } from './units.js';
 import { isLiveState, isTerminalState } from './lifecycle.js';
 import {
   backfillDesignUnits,
@@ -64,9 +65,6 @@ interface ExportBlock {
   readonly digest: string;
   readonly markdown: string;
 }
-
-/** An item of an answer: a unit, a head, a version or an export block. */
-type AnswerItem = DesignUnitView | DesignUnitHead | DesignUnitVersion | ExportBlock;
 
 /**
  * The items of one read before the budget, most relevant first, and the references that named no unit.
@@ -194,13 +192,14 @@ function distinct(units: readonly DesignUnitV1[]): DesignUnitV1[] {
 const HEAD_FIELDS: readonly string[] = ['reference', 'kind', 'title', 'digest', 'feature', 'id', 'designVersion'];
 
 /** One unit with the parts that the caller asked for. */
-function viewOf(unit: DesignUnitV1, cache: StoreCache, parts: ReadonlySet<DesignPart>): DesignUnitView {
+function viewOf(unit: DesignUnitV1, cache: StoreCache, parts: ReadonlySet<DesignPart>, liveOnly = false): DesignUnitView {
   const { reference, kind, title, digest, feature } = unit;
   const intent = Object.fromEntries(Object.entries(unit).filter(([key]) => !HEAD_FIELDS.includes(key)));
   const view: DesignUnitView = { reference, kind, title, digest, size: Buffer.byteLength(unit.text, 'utf8') };
   if (parts.has('intent')) view.intent = intent;
   if (parts.has('decisions')) {
     view.decisions = decisionsOf(cache.of(feature), unit)
+      .filter(decision => !liveOnly || !isTerminalState(cache.stateOf(decision.reference)?.state))
       .map(decision => ({ reference: decision.reference, status: decision.kind === 'decision' ? decision.status : 'unknown' }));
   }
   if (parts.has('state')) {
@@ -232,7 +231,7 @@ interface OmittedEntry {
  * An item is kept only when the kept items and the entries of each item after it, all left out, fit the ceiling.
  * Each item and each entry costs one more token for its separator.
  */
-function fit<T extends AnswerItem>(items: readonly T[], budget: number, ceiling: number): { kept: T[]; omitted: OmittedEntry[]; used: number } {
+function fit<T extends { reference: string }>(items: readonly T[], budget: number, ceiling: number): { kept: T[]; omitted: OmittedEntry[]; used: number } {
   const entries = items.map(item => ({ reference: item.reference, tokens: tokensOf(item) }));
   const rest: number[] = new Array<number>(entries.length + 1).fill(0);
   for (let index = entries.length - 1; index >= 0; index -= 1) rest[index] = (rest[index + 1] ?? 0) + tokensOf(entries[index]) + 1;
@@ -268,6 +267,7 @@ function withoutIntent(view: DesignUnitView): DesignUnitView {
 
 /** The read that the arguments name, or a message that says why they name none or more than one. */
 function readOf(args: DesignArguments): DesignRead | string {
+  if (args.exportOffset !== undefined && args.export === undefined) return 'exportOffset requires an export.';
   const current = args.current === true;
   const named = [args.id !== undefined, args.taskId !== undefined, args.files !== undefined, args.query !== undefined, current,
     args.history !== undefined, args.export !== undefined].filter(Boolean).length;
@@ -309,11 +309,6 @@ function selectTask(feature: string, taskId: string, cache: StoreCache): Selecti
     emptyMessage: `The workflow '${feature}' holds no task '${taskId}'.` };
 }
 
-/** A repository path in the form that a task of the plan writes: no leading `./`. */
-function normalPath(file: string): string {
-  return file.replace(/^(\.\/)+/u, '');
-}
-
 /** The context of files: each live task of the newest design version that touches one of them, with its requirements and decisions. */
 function selectFiles(files: readonly string[], feature: string | undefined, eventStore: EventStore, cache: StoreCache): Selection {
   const links = eventStore.readDesignUnitLinksTo('touches', [...new Set(files.map(normalPath))])
@@ -326,7 +321,7 @@ function selectFiles(files: readonly string[], feature: string | undefined, even
     const live = newestUnits(store).filter(unit => unit.kind === 'task' && from.has(unit.reference)
       && !isTerminalState(cache.stateOf(unit.reference)?.state));
     tasks.push(...live);
-    context.push(...contextOfTasks(store, live).filter(unit => unit.kind !== 'task'));
+    context.push(...contextOfTasks(store, live).filter(unit => unit.kind !== 'task' && !isTerminalState(cache.stateOf(unit.reference)?.state)));
   }
   return { read: 'context', as: 'units', units: distinct([...tasks, ...context]), emptyMessage: 'No live task touches these files.' };
 }
@@ -387,7 +382,8 @@ function selectCurrent(prefix: string, feature: string | undefined, eventStore: 
 /** Each version of the unit that a reference names, oldest design version first. The version of the reference does not limit the list. */
 function selectHistory(reference: string, cache: StoreCache): Selection {
   const parts = parseUnitReference(reference);
-  const units = parts === undefined ? [] : cache.of(parts.feature).units
+  const store = parts === undefined ? undefined : cache.of(parts.feature);
+  const units = parts === undefined || store === undefined ? [] : [...store.units, ...(store.removedUnits ?? [])]
     .filter(unit => unit.id === parts.id).sort((a, b) => a.designVersion - b.designVersion);
   return { read: 'history', as: 'versions', units, emptyMessage: `The store holds no unit that '${reference}' names.` };
 }
@@ -617,7 +613,7 @@ function fileReadMessage(file: DesignFileRead): string {
   return `The file read is cheaper: ${why}. Read ${file.path}, and compare its digest with ${file.digest}.`;
 }
 
-/** Runs `design`. It writes no event. */
+/** Runs `design`. The first export page keeps the file pointer small. Later pages spend the requested budget on the index. */
 export async function handleDesign(raw: Record<string, unknown>, ctx: DispatchContext): Promise<ToolResult> {
   const parsed = DesignArgumentsSchema.safeParse(raw);
   if (!parsed.success) return invalid(parsed.error.message);
@@ -631,7 +627,8 @@ export async function handleDesign(raw: Record<string, unknown>, ctx: DispatchCo
   if (prefix === '') return invalid('A current path names a file or a directory of the repository.');
   const { eventStore } = ctx;
   try {
-    for (const feature of namedFeatures(args)) await backfillDesignUnits(eventStore, feature);
+    const features = readsEveryStream(named, args) ? eventStore.pendingDesignUnitStreams() : namedFeatures(args);
+    for (const feature of features) await backfillDesignUnits(eventStore, feature);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { success: false, error: { code: 'CUSTODY_CORRUPT', message: `The design units cannot be folded from custody: ${message}` } };
@@ -645,12 +642,6 @@ export async function handleDesign(raw: Record<string, unknown>, ctx: DispatchCo
   let body: Record<string, unknown>;
   let used: number;
   let omitted: OmittedEntry[];
-  let keptUnits: readonly DesignUnitV1[] = [];
-  let keptViews: DesignUnitView[] | undefined;
-  const keptOf = (references: readonly { reference: string }[]) => {
-    const kept = new Set(references.map(item => item.reference));
-    return selection.units.filter(unit => kept.has(unit.reference));
-  };
   const blocks = selection.as === 'export' ? selection.units.map(unit => blockOf(unit, cache)) : [];
   const versions: DesignUnitVersion[] = [];
   if (selection.as === 'versions') {
@@ -658,52 +649,56 @@ export async function handleDesign(raw: Record<string, unknown>, ctx: DispatchCo
     for (const unit of selection.units) versions.push(await versionOf(unit, cache, ledger, parts));
   }
   const heads = selection.as === 'heads' ? selection.units.map(unit => headOf(unit, cache)) : [];
-  const views = selection.as === 'units' ? selection.units.map(unit => viewOf(unit, cache, parts)) : [];
+  const views = selection.as === 'units' ? selection.units.map(unit => viewOf(unit, cache, parts, named === 'current' || args.files !== undefined)) : [];
   const incomplete = incompleteOf(named, args, cache, eventStore);
   const flagged = incomplete.length > 0 ? { incomplete } : {};
   const fixed = { ...missing, ...flagged, ...(incomplete.length > 0 ? { message: incompleteMessage(incomplete) } : {}) };
-  if (selection.as === 'export') {
-    const fitted = fit(blocks, budget, ceilingOf({ title: selection.title, ...fixed }));
-    ({ used, omitted } = fitted);
-    keptUnits = keptOf(fitted.kept);
-    const markdown = [selection.title ?? '', ...fitted.kept.map(block => block.markdown)].join('\n\n') + '\n';
-    body = { export: selection.exportKind, markdown, exported: fitted.kept.map(({ reference, digest }) => ({ reference, digest })) };
-  } else if (selection.as === 'versions') {
-    const fitted = fit(versions, budget, ceilingOf(fixed));
-    ({ used, omitted } = fitted);
-    body = { versions: fitted.kept };
-  } else if (selection.as === 'heads') {
-    const fitted = fit(heads, budget, ceilingOf(fixed));
-    ({ used, omitted } = fitted);
-    body = { heads: fitted.kept };
-  } else {
-    const fitted = fit(views, budget, ceilingOf(fixed));
-    ({ used, omitted } = fitted);
-    keptViews = fitted.kept;
-    if (parts.has('intent')) keptUnits = keptOf(fitted.kept);
-    body = { units: fitted.kept };
-  }
+  const textUnits = selection.as === 'export' || (selection.as === 'units' && parts.has('intent')) ? selection.units : [];
   let fileRead: DesignFileRead | undefined;
   try {
-    fileRead = await fileReadOf(named, keptUnits, body, ctx.cwd ?? process.cwd(), eventStore);
+    fileRead = await fileReadOf(named, textUnits, selection.as === 'export' ? blocks : views, ctx.cwd ?? process.cwd(), eventStore);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { success: false, error: { code: 'CUSTODY_CORRUPT', message: `The design record cannot be read from custody: ${message}` } };
   }
-  if (fileRead !== undefined) {
-    const units = keptViews?.map(withoutIntent);
-    const pointed = units === undefined ? {} : { units };
-    const digest = `sha256:${contentDigest({ read: named, fileRead, ...pointed, omitted, ...missing, ...flagged })}`;
-    if (args.ifDigest === digest) return { success: true, data: { read: named, digest, unchanged: true, ...flagged } };
-    const message = incomplete.length > 0 ? `${incompleteMessage(incomplete)} ${fileReadMessage(fileRead)}` : fileReadMessage(fileRead);
-    return { success: true, data: {
-      read: named, digest, empty: false, message, fileRead, ...pointed, omitted, ...missing, ...flagged,
-      budget: { tokens: budget, used: units === undefined ? 0 : units.reduce((sum, unit) => sum + tokensOf(unit), 0) },
-    } };
+  const ceiling = ceilingOf({ ...fixed, fileRead, title: selection.title });
+  if (selection.as === 'export') {
+    if (fileRead || args.exportOffset !== undefined) {
+      const offset = args.exportOffset ?? 0;
+      if (offset > blocks.length) return invalid('The export offset exceeds the number of units.');
+      const pageBudget = args.exportOffset === undefined ? Math.min(100, budget) : budget;
+      const exported = [];
+      used = 0;
+      omitted = [];
+      for (const { reference, digest } of blocks.slice(offset)) {
+        const entry = { reference, digest };
+        const cost = tokensOf(entry) + 1;
+        if (exported.length && used + cost > pageBudget) break;
+        if (cost > budget) return invalid('The export budget cannot fit one reference and digest. Increase the budget.');
+        exported.push(entry);
+        used += cost;
+      }
+      const next = offset + exported.length;
+      body = { export: selection.exportKind, exported, ...(fileRead ? { fileRead } : {}),
+        ...(next < blocks.length ? { nextExportOffset: next } : {}) };
+    } else {
+      const fitted = fit(blocks, budget, ceiling);
+      ({ used, omitted } = fitted);
+      const markdown = [selection.title ?? '', ...fitted.kept.map(block => block.markdown)].join('\n\n') + '\n';
+      body = { export: selection.exportKind, markdown, exported: fitted.kept.map(({ reference, digest }) => ({ reference, digest })) };
+    }
+  } else {
+    const items = selection.as === 'versions' ? versions : selection.as === 'heads' ? heads : fileRead ? views.map(withoutIntent) : views;
+    const fitted = fit<DesignUnitVersion | DesignUnitHead | DesignUnitView>(items, budget, ceiling);
+    ({ used, omitted } = fitted);
+    body = { [selection.as]: fitted.kept, ...(fileRead ? { fileRead } : {}) };
+  }
+  if (tokensOf({ ...body, omitted, ...fixed }) > DESIGN_ECONOMY_BUDGET_TOKENS - ENVELOPE_RESERVE_TOKENS) {
+    return invalid('This selection exceeds the response ceiling, including the references of omitted units. Narrow the read by task, file or unit ID.');
   }
   const digest = `sha256:${contentDigest({ read: named, ...body, omitted, ...missing, ...flagged })}`;
   if (args.ifDigest === digest) return { success: true, data: { read: named, digest, unchanged: true, ...flagged } };
-  const messages = [...(incomplete.length > 0 ? [incompleteMessage(incomplete)] : []), ...(empty ? [selection.emptyMessage] : [])];
+  const messages = [...(incomplete.length > 0 ? [incompleteMessage(incomplete)] : []), ...(fileRead ? [fileReadMessage(fileRead)] : []), ...(empty ? [selection.emptyMessage] : [])];
   return { success: true, data: {
     read: named, digest, empty, ...(messages.length > 0 ? { message: messages.join(' ') } : {}),
     ...body, omitted, ...missing, ...flagged, budget: { tokens: budget, used },

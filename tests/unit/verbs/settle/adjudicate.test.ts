@@ -1422,13 +1422,13 @@ describe('a claim that records a delegated choice', () => {
  * An entry that names a decision that the plan does not hold gets one finding of the class of a rationale outside the delegated decisions.
  */
 describe('a rationale entry that names a decision of the plan', () => {
-  const PLAN_DECISIONS: ReadonlySet<string> = new Set(['D-parser', 'D-store']);
+  const PLAN_DECISIONS = new Map(['D-parser', 'D-store'].map(id => [id, new Set(['task-verify'])]));
 
   function findingsOf(verdict: SettlementVerdict): string[][] {
     return verdict.findings.map((finding) => [finding.kind, finding.subject, finding.at]);
   }
 
-  function withPlan(context: AdjudicationContext, planDecisions: ReadonlySet<string> = PLAN_DECISIONS): AdjudicationContext {
+  function withPlan(context: AdjudicationContext, planDecisions: ReadonlyMap<string, ReadonlySet<string>> = PLAN_DECISIONS): AdjudicationContext {
     return { ...context, planDecisions };
   }
 
@@ -1442,7 +1442,7 @@ describe('a rationale entry that names a decision of the plan', () => {
       const before = adjudicateSettlement(delegating(), [choosing(passingClaim(), CHOICE)], [], context);
       expect(before.outcome).toBe('accepted-with-rationale');
       expect(adjudicateSettlement(delegating(), [choosing(passingClaim(), CHOICE)], [], withPlan(context))).toEqual(before);
-      expect(adjudicateSettlement(delegating(), [choosing(passingClaim(), CHOICE)], [], withPlan(context, new Set()))).toEqual(before);
+      expect(adjudicateSettlement(delegating(), [choosing(passingClaim(), CHOICE)], [], withPlan(context, new Map()))).toEqual(before);
     },
   );
 
@@ -1487,10 +1487,27 @@ describe('a rationale entry that names a decision of the plan', () => {
     expect(mixed.outcome).toBe('rejected');
   });
 
+  it('rejects a valid capsule delegation that does not cover the named plan decision', () => {
+    const named = { ...CHOICE, delegatedDecision: 'execution-order', decision: 'D-parser' };
+    const verdict = adjudicateSettlement(delegating(), [choosing(passingClaim(), named)], [], withPlan(RESOLVING));
+    expect(verdict.outcome).toBe('rejected');
+    expect(findingsOf(verdict)).toEqual([['rationale-not-delegated', 'D-parser', 'claims[0].rationale[0].decision']]);
+  });
+
+  it('rejects an implementation choice for a decision outside the task’s delegated scope', () => {
+    const named = { ...CHOICE, decision: 'D-parser' };
+    for (const tasks of [new Set<string>(), new Set(['task-other'])]) {
+      const context = withPlan(RESOLVING, new Map([['D-parser', tasks]]));
+      const verdict = adjudicateSettlement(delegating(), [choosing(passingClaim(), named)], [], context);
+      expect(verdict.outcome).toBe('rejected');
+      expect(findingsOf(verdict)).toEqual([['rationale-not-delegated', 'D-parser', 'claims[0].rationale[0].decision']]);
+    }
+  });
+
   /** A plan with no decision holds none, and a context with no set of plan decisions is the same plan. The message says so. */
   it('Adjudicate_AnEntryThatNamesADecisionOnAPlanWithNoDecisions_RefusesTheBatch', () => {
     const named: ClaimRationale = { ...CHOICE, decision: 'D-parser' };
-    for (const context of [RESOLVING, withPlan(RESOLVING, new Set())]) {
+    for (const context of [RESOLVING, withPlan(RESOLVING, new Map())]) {
       const verdict = adjudicateSettlement(delegating(), [choosing(passingClaim(), named)], [], context);
       expect(findingsOf(verdict)).toEqual([['rationale-not-delegated', 'D-parser', 'claims[0].rationale[0].decision']]);
       expect(verdict.findings[0]?.message).toContain('The plan holds no decision, so no rationale can name one');

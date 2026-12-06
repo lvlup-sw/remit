@@ -145,6 +145,13 @@ function dispatchedSummaryOf(receipt: PreparedCapsuleReceipt): PreparedCapsuleRe
 const VERSIONS = { priorCapsuleVersion: 4, priorDesignVersion: 2, nextDesignVersion: 4 };
 
 describe('the capped prepare receipt', () => {
+  it('retains a bounded sample and the full count of incomplete streams', () => {
+    const incomplete = Array.from({ length: 40 }, (_, i) => ({ streamId: `missing-${i}`, reason: 'No custody.', capsuleVersion: 1 }));
+    const summary = dispatchedSummaryOf({ ...receiptOf(), designUnits: { incomplete } });
+    expect(summary.counts.incompleteStreams).toBe(40);
+    expect(summary.designUnits?.incomplete).toEqual(incomplete.slice(0, 10));
+  });
+
   /**
    * The summary of a continuation holds the versions and the two whole task lists of the
    * recompile. Its counts give the sizes of the lists. One declared task is in no plan.

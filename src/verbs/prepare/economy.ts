@@ -9,6 +9,7 @@
  * of the dispatcher, and it trims itself until it is within the budget.
  */
 
+import type { PreparedCapsuleReceipt } from './types.js';
 import { PREPARE_COMPILER_VERSION } from '../../contract/capsule/compiler-version.js';
 import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 import type { BundleRefV1 } from '../../events/bundle/digest-references.js';
@@ -76,6 +77,7 @@ export interface PreparedCapsuleReceiptSummary {
     readonly invalidatedTasks?: number;
     readonly unboundDecisions?: number;
     readonly uncoveredLimits?: number;
+    readonly incompleteStreams?: number;
   };
   /** The first page of compiled tasks. A trim empties it, and it stays an array as the capped shape requires. */
   readonly firstPage: ReadonlyArray<SummaryTask>;
@@ -91,14 +93,19 @@ export interface PreparedCapsuleReceiptSummary {
   readonly recompile?: SummaryRecompile;
   /** The decision binding that the prepare returned. It is present exactly when the receipt carries one. */
   readonly decisions?: SummaryDecisions;
+  readonly designUnits?: { readonly incomplete: readonly SummaryIncompleteStream[] };
   readonly detailRead?: PreparedDetailInvocation;
 }
+
+/** A stream whose fold lacks a prepared record. */
+type SummaryIncompleteStream = NonNullable<PreparedCapsuleReceipt['designUnits']>['incomplete'][number];
 
 /**
  * The receipt fields that the summary reads. Each field is optional, because a receipt replayed
  * from the claim of an earlier build carries fewer fields.
  */
 interface CappableReceipt {
+  readonly designUnits?: { readonly incomplete?: readonly SummaryIncompleteStream[] };
   readonly operationId?: unknown;
   readonly workflowId?: unknown;
   readonly capsuleVersion?: unknown;
@@ -156,6 +163,11 @@ export function summarizePreparedCapsuleReceipt(data: unknown): PreparedCapsuleR
   const unbound = listOf(binding?.unbound);
   const uncovered = binding?.uncovered === undefined ? undefined : listOf(binding.uncovered);
 
+  const incomplete = receipt.designUnits?.incomplete ?? [];
+  const firstIncomplete = incomplete.slice(0, SUMMARY_FIRST_PAGE_ITEMS).map(entry => ({
+    ...entry, reason: entry.reason.slice(0, 280),
+  }));
+
   const assemble = (
     firstPage: ReadonlyArray<SummaryTask>,
     listLimit: number,
@@ -186,6 +198,7 @@ export function summarizePreparedCapsuleReceipt(data: unknown): PreparedCapsuleR
           : ''),
       counts: {
         tasks: tasks.length,
+        ...(incomplete.length ? { incompleteStreams: incomplete.length } : {}),
         shown: firstPage.length,
         ...(recorded !== undefined
           ? { declaredTasks: declared.length, invalidatedTasks: invalidated.length }
@@ -194,6 +207,7 @@ export function summarizePreparedCapsuleReceipt(data: unknown): PreparedCapsuleR
         ...(binding !== undefined && uncovered !== undefined ? { uncoveredLimits: uncovered.length } : {}),
       },
       firstPage,
+      ...(incomplete.length ? { designUnits: { incomplete: firstIncomplete } } : {}),
       operationId: receipt.operationId,
       workflowId: receipt.workflowId,
       capsuleVersion: receipt.capsuleVersion,
@@ -236,8 +250,10 @@ export function summarizePreparedCapsuleReceipt(data: unknown): PreparedCapsuleR
   const withoutTaskPage = assemble([], WHOLE_LIST, WHOLE_LIST);
   if (fits(withoutTaskPage)) return withoutTaskPage;
   const firstPages = assemble([], SUMMARY_FIRST_PAGE_ITEMS, SUMMARY_FIRST_PAGE_ITEMS);
-  if (fits(firstPages) || uncovered === undefined) return firstPages;
-  return assemble([], SUMMARY_FIRST_PAGE_ITEMS, 0);
+  if (fits(firstPages)) return firstPages;
+  const withoutLimits = assemble([], SUMMARY_FIRST_PAGE_ITEMS, 0);
+  if (fits(withoutLimits)) return withoutLimits;
+  return assemble([], 0, 0);
 }
 
 /** The exact read invocation carries no mutable checkout input. */

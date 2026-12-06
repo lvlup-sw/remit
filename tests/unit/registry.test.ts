@@ -2298,15 +2298,15 @@ describe('settle input and output schemas', () => {
 
   /**
    * A claim of the `settle` input can record delegated choices. The schema that the registry
-   * declares admits up to four of them, each with a statement of up to 280 characters. It
-   * refuses a fifth choice, a longer statement and an entry key that it does not declare.
+   * declares admits up to 32 of them, each with a statement of up to 280 characters. It
+   * refuses a 33rd choice, a longer statement and an entry key that it does not declare.
    */
   it.each<[string, boolean, unknown]>([
     ['no rationale', true, undefined],
     ['an empty list', true, []],
     ['one choice with a 280-character statement', true, [choice]],
-    ['four choices', true, [choice, choice, choice, choice]],
-    ['five choices', false, [choice, choice, choice, choice, choice]],
+    ['32 choices', true, Array.from({ length: 32 }, (_, i) => ({ ...choice, decision: `D-${i + 1}` }))],
+    ['33 choices', false, Array.from({ length: 33 }, (_, i) => ({ ...choice, decision: `D-${i + 1}` }))],
     ['a 281-character statement', false, [{ ...choice, statement: 'x'.repeat(281) }]],
     ['an empty statement', false, [{ ...choice, statement: '' }]],
     ['an empty decision id', false, [{ ...choice, delegatedDecision: '' }]],

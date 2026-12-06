@@ -16,6 +16,11 @@ import { readDesignRecord } from '../../../workflow/design-record/read.js';
 import { boundDecisionText, delegatedDecisionStatement, designUnitReference } from '../../../workflow/design-record/schema.js';
 import { designSectionsOf } from '../../../workflow/design-record/sections.js';
 
+/** A repository path in the form that a task of the plan writes: no leading `./`. */
+export function normalPath(file: string): string {
+  return file.replace(/^(\.\/)+/u, '');
+}
+
 /** The units of earlier workflows that one unit of the plan supersedes, as the plan writes them. */
 export interface WrittenSupersedes {
   readonly from: string;
@@ -74,7 +79,7 @@ export function designUnitsOfBundle(feature: string, bundle: PreparedBundleV1): 
     units.push(DesignUnitV1Schema.parse({ kind: 'requirement', ...base(id, definition?.title ?? id, body) }));
   }
   for (const task of snapshot.tasks) {
-    const touches = [...new Set([...task.files, ...task.testFiles])];
+    const touches = [...new Set([...task.files, ...task.testFiles].map(normalPath))];
     units.push(DesignUnitV1Schema.parse({ kind: 'task', ...base(task.id, task.title, taskText(task.instructions, task.acceptance)), touches }));
     for (const requirement of task.implements) links.push(DesignUnitLinkV1Schema.parse({ kind: 'implements', from: ref(task.id), to: ref(requirement) }));
     for (const file of touches) links.push(DesignUnitLinkV1Schema.parse({ kind: 'touches', from: ref(task.id), to: file }));

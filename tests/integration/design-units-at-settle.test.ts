@@ -57,7 +57,14 @@ const VERSION = 90;
 const SECOND_TASK = 'task-second';
 const CHOICE = { delegatedDecision: 'implementation-approach', statement: 'a table drives the parser', decision: 'D-parser' };
 
+const MORE_CHOICES = Array.from({ length: 4 }, (_, index) => ({
+  delegatedDecision: CHOICE.delegatedDecision, statement: `implementation choice ${index}`, decision: `D-extra-${index}`,
+}));
 const DECISIONS: readonly DesignDecision[] = [
+  ...MORE_CHOICES.map(choice => ({
+    id: choice.decision, question: 'Which approach should we take?', default: 'Follow the existing approach.',
+    status: 'delegated' as const, appliesTo: ['DR-1'], round: 1 as const,
+  })),
   { id: 'D-parser', question: 'How does the parser read the grammar?', default: 'A table drives it.', status: 'delegated', appliesTo: ['task-verify'], round: 1 },
   { id: 'D-store', question: 'Which store?', default: 'SQLite.', status: 'approved', appliesTo: ['DR-1'], round: 1 },
 ];
@@ -194,13 +201,22 @@ afterEach(async () => {
 });
 
 describe('design units at settle', () => {
+  it('rejects a choice filed under the execution-order delegation and records no decision result', async () => {
+    const receipt = receiptOf(await settle({ ...acceptedBatch('batch-wrong-delegation'),
+      claims: [{ ...passingClaim(), rationale: [{ ...CHOICE, delegatedDecision: 'execution-order' }] }, secondClaim()] }));
+    expect(receipt.outcome).toBe('rejected');
+    expect(receipt.findings).toMatchObject([{ kind: 'rationale-not-delegated', subject: CHOICE.decision }]);
+    expect(store.readDesignUnits(STREAM).results).toEqual([]);
+    expect((await rebuildDesignUnits(store, STREAM)).results).toEqual([]);
+  });
+
   /**
    * The batch accepts both tasks. Each task is settled, with its result. The delegated decision holds the choice of the agent.
    * The approved decision of the requirement is settled under the batch. A rebuild from the ledger and custody gives the same rows.
    */
   it('Settle_AcceptedBatch_WritesTheStateAndTheResult_AndARebuildGivesTheSameRows', async () => {
     const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-units',
-      claims: [{ ...passingClaim(), rationale: [CHOICE] }, secondClaim()] }));
+      claims: [{ ...passingClaim(), rationale: [CHOICE, ...MORE_CHOICES] }, secondClaim()] }));
     expect(receipt.outcome).toBe('accepted-with-rationale');
     const tip = (await bundleOf(receipt)).integration?.tip;
     const written = store.readDesignUnits(STREAM);
@@ -214,10 +230,14 @@ describe('design units at settle', () => {
     expect(results.get(ref('task-verify'))).toEqual({
       kind: 'task', reference: ref('task-verify'), batchId: 'batch-units', status: 'completed', evidence: [],
       verification: [{ outcome: 'verified' }], ...(tip === undefined ? {} : { integrationTip: tip }),
-      choices: [{ decision: ref('D-parser'), statement: CHOICE.statement }],
+      choices: [CHOICE, ...MORE_CHOICES].map(choice => ({ decision: ref(choice.decision), statement: choice.statement })),
     });
     expect(results.get(ref('D-parser'))).toEqual({ kind: 'decision', reference: ref('D-parser'), batchId: 'batch-units', level: 'chosen',
       choices: [{ decision: ref('D-parser'), statement: CHOICE.statement }] });
+    for (const choice of MORE_CHOICES) {
+      expect(results.get(ref(choice.decision))).toMatchObject({ level: 'chosen',
+        choices: [{ decision: ref(choice.decision), statement: choice.statement }] });
+    }
     expect(results.get(ref('D-store'))).toEqual({ kind: 'decision', reference: ref('D-store'), batchId: 'batch-units', level: 'settled-under' });
     expect(results.has(ref('DR-1'))).toBe(false);
     expect(contractRowsOf(store)).toEqual({ units: written.units.length, links: written.links.length,
@@ -434,20 +454,23 @@ describe('design units at settle', () => {
     expect(await rebuildDesignUnits(store, STREAM)).toEqual(written);
   });
 
-  /**
-   * A later workflow superseded `task-verify` with a row whose time is after the settle time.
-   * The terminal test reads only rows at or before the settlement row, so settle writes the settled row, and a rebuild agrees.
-   */
-  it('Settle_TaskSupersededOnlyAfterTheSettleTime_WritesTheSettledState_AndARebuildAgrees', async () => {
-    await prepareLater('2099-01-01T00:00:00.000Z');
-    const settledAt = new Date().toISOString();
-    expect(settledAt < '2099-01-01T00:00:00.000Z').toBe(true);
+  it('SettleAndLaterSupersedeAtTheSameTime_PreservesTheSettledStateOnRebuild', async () => {
     receiptOf(await settle(acceptedBatch('batch-before')));
+    const settled = (await store.query(STREAM)).filter(row => row.type === 'execution.settled').at(-1);
+    if (settled === undefined) throw new Error('No settlement row');
+    await prepareLater(settled.timestamp);
     const written = store.readDesignUnits(STREAM);
     expect(written.states.filter(state => state.reference === ref('task-verify')).map(state => [state.state, state.eventType]))
       .toEqual([['approved', 'workflow.prepared'], ['settled', 'execution.settled']]);
-    expect(readDesignUnit(store, `${STREAM}#task-verify`)?.states.map(state => [state.state, state.trigger.streamId]))
-      .toEqual([['approved', STREAM], ['settled', STREAM], ['superseded', LATER]]);
+    expect(await rebuildDesignUnits(store, STREAM)).toEqual(written);
+  });
+
+  it('SupersedeCommittedFirstWithALaterTimestamp_BlocksASettledState', async () => {
+    await prepareLater('2099-01-01T00:00:00.000Z');
+    receiptOf(await settle(acceptedBatch('batch-after')));
+    const written = store.readDesignUnits(STREAM);
+    expect(written.states.filter(state => state.reference === ref('task-verify')).map(state => [state.state, state.eventType]))
+      .toEqual([['approved', 'workflow.prepared']]);
     expect(await rebuildDesignUnits(store, STREAM)).toEqual(written);
   });
 

@@ -16,6 +16,7 @@ import {
   readDesignUnit,
   readDesignUnitFold,
   readDesignUnitStore,
+  readPreparedDesignRecord,
   rebuildDesignUnits,
 } from '../../src/projections/views/design-units/store.js';
 import { EMPTY_DESIGN_UNIT_ROWS } from '../../src/storage/sqlite/design-unit-rows.js';
@@ -54,7 +55,7 @@ async function fixture() {
   const events = new EventStore(stateDir);
   await events.initialize();
   cleanup.push(() => events.close());
-  const attempt = async (stream: string, text: string) => {
+  const attempt = async (stream: string, text: string, compiledAt = '2026-12-03T00:00:00.000Z') => {
     const checkout = path.join(root, stream);
     await mkdir(checkout, { recursive: true });
     await writeFile(path.join(checkout, 'plan.md'), text);
@@ -65,7 +66,7 @@ async function fixture() {
       await events.append(stream, { type: 'state.patched', data: { patch: { 'synthesis.integrationBranch': BASE } } });
     }
     const deps: PrepareDeps = {
-      now: () => '2026-12-03T00:00:00.000Z', catalogInvariants: () => [],
+      now: () => compiledAt, catalogInvariants: () => [],
       scopeGit: {
         observe: async () => ({ kind: 'repository', toplevel: checkout, repository: path.join(checkout, '.git') }),
         commitOf: async (_checkout, ref) => ref.startsWith('refs/tags/') ? { kind: 'absent' } : { kind: 'commit', commit: HEAD },
@@ -127,7 +128,7 @@ describe('design unit fold position', () => {
   it('StreamWithoutUnits_GetsAPosition_AndALaterFoldReadsOnlyTheNewRow', async () => {
     const s = await fixture();
     await s.prepare(FLOW, recordOf('Keep all work.'));
-    await s.prepare(FLOW, recordOf('Keep all the work.'));
+    await s.prepare(FLOW, recordOf('Keep all work.') + '\n');
     const ledger = await s.events.query(FLOW);
     const older = ledger.map(row => row.type !== 'workflow.prepared' ? row
       : { ...row, data: { ...row.data, compilerVersion: 'remit-prepare-9' } });
@@ -156,13 +157,117 @@ describe('design unit fold position', () => {
     expect(reads).toEqual([]);
   });
 
+  it('ChangedTextUnderAnApprovedReference_IsRefusedWithoutChangingTheApproval', async () => {
+    const s = await fixture();
+    await s.prepare(FLOW, recordOf('Keep all work.'));
+    const written = s.events.readDesignUnits(FLOW);
+
+    const result = await s.attempt(FLOW, recordOf('Change the approved requirement.'));
+
+    expect(result.error).toMatchObject({ code: 'PLAN_UNSOUND', message: expect.stringContaining(`${FLOW}#DR-1@1`) });
+    expect((await s.events.query(FLOW)).filter(row => row.type === 'workflow.prepared')).toHaveLength(1);
+    expect(s.events.readDesignUnits(FLOW)).toEqual(written);
+    expect(await rebuildDesignUnits(s.events, FLOW)).toEqual(written);
+  });
+
+  it('ConcurrentPrepares_OnlyTheFirstCommitCanSupersedeTheTarget', async () => {
+    const s = await fixture();
+    await s.prepare(FLOW, recordOf('Keep all work.'));
+    const text = recordOf('Keep the new work.', [{ id: 'DR-1', supersedes: [`${FLOW}#DR-1`] }, 'DR-2']);
+    const store = s.events.bundleStore;
+    const put = store.put.bind(store);
+    vi.spyOn(store, 'put').mockImplementationOnce(async (bytes) => {
+      const winner = await s.attempt('winner', text, '2026-12-04T00:00:00.000Z');
+      expect(winner.success).toBe(true);
+      return put(bytes);
+    });
+
+    const loser = await s.attempt(LATER, text);
+
+    expect(loser.error).toMatchObject({ code: 'PLAN_UNSOUND', message: expect.stringContaining('already terminal') });
+    expect((await s.events.query(LATER)).some(row => row.type === 'workflow.prepared')).toBe(false);
+    expect(s.events.readDesignUnitStatesOf(`${FLOW}#DR-1@1`).filter(state => state.state === 'superseded')
+      .map(state => state.streamId)).toEqual(['winner']);
+  });
+
+  it('DroppedUnitsLeaveTheCurrentVersionAndKeepTheirOriginalApproval', async () => {
+    const s = await fixture();
+    const original = recordWith(['DR-1', 'DR-2']);
+    const secondTask = original.replace(/"tasks":\[(.*)\]/, (_match, body: string) =>
+      `"tasks":[${body},${JSON.stringify(task('extra', { instructions: 'Keep the extra task.', implements: ['DR-2'], files: ['src/extra.ts'] }))}]`);
+    await s.prepare(FLOW, secondTask);
+    await s.prepare(FLOW, original);
+    const folded = s.events.readDesignUnits(FLOW);
+    const reference = `${FLOW}#extra@1`;
+    expect(folded.units.some(unit => unit.reference === reference)).toBe(false);
+    expect(folded.links.some(link => link.from === reference)).toBe(false);
+    expect(folded.states.filter(state => state.reference === reference)).toHaveLength(1);
+    expect(await rebuildDesignUnits(s.events, FLOW)).toEqual(folded);
+    const changed = secondTask.replace('Keep the extra task.', 'Change the approval.');
+    const result = await s.attempt(FLOW, changed);
+    expect(result.error).toMatchObject({ code: 'PLAN_UNSOUND', message: expect.stringContaining(reference) });
+  });
+
+  it('MissingNewestCustody_LeavesTheOptionalFilePointerUnavailable', async () => {
+    const s = await fixture();
+    const text = recordOf('Keep all work.');
+    await s.prepare(FLOW, text);
+    const newest = await s.prepare(FLOW, text + '\n');
+    loseCustodyOf(s.events, bundleDigestOf(newest));
+    s.events.replaceDesignUnits(FLOW, EMPTY_DESIGN_UNIT_ROWS);
+    await backfillDesignUnits(s.events, FLOW);
+
+    expect(readDesignUnitStore(s.events, FLOW)).toMatchObject({
+      units: expect.arrayContaining([expect.objectContaining({ text: 'Keep all work.' })]),
+      fold: { complete: false, capsuleVersion: 2 },
+    });
+    expect(await readPreparedDesignRecord(s.events, FLOW, 1)).toBeUndefined();
+    await expect(rebuildDesignUnits(s.events, FLOW)).rejects.toBeInstanceOf(DesignUnitFoldError);
+  });
+
+  it('Rebuild_RetriesWhenTheLedgerChangesDuringCustodyRead', async () => {
+    const s = await fixture();
+    await s.prepare(FLOW, recordOf('Keep all work.'));
+    const initial = readDesignUnitFold(s.events, FLOW)?.sequence;
+    const store = s.events.bundleStore;
+    let reads = 0;
+    const rebuild = rebuildDesignUnits(s.events, FLOW, { resolve: async (digest, signal) => {
+      if (++reads === 1) await s.events.append(FLOW, { type: 'state.patched', data: { patch: {} } });
+      return store.resolve(digest, signal);
+    } });
+
+    expect(await rebuild).toEqual(s.events.readDesignUnits(FLOW));
+    expect(reads).toBe(2);
+    expect(readDesignUnitFold(s.events, FLOW)?.sequence).not.toBe(initial);
+    expect(readDesignUnitFold(s.events, FLOW)?.sequence).toBe((await s.events.query(FLOW)).at(-1)?.sequence);
+  });
+
+  it('Backfill_RetriesAfterAReplacementAtTheSameSequence', async () => {
+    const s = await fixture();
+    await s.prepare(FLOW, recordOf('Keep all work.'));
+    const complete = readDesignUnitFold(s.events, FLOW);
+    if (complete === undefined) throw new Error('No fold position');
+    const rows = s.events.readDesignUnits(FLOW);
+    s.events.replaceDesignUnits(FLOW, rows, { ...complete, complete: false, reason: 'A temporary missing bundle' });
+    await s.events.append(FLOW, { type: 'state.patched', data: { patch: {} } });
+    const original = s.events.advanceDesignUnits.bind(s.events);
+    vi.spyOn(s.events, 'advanceDesignUnits').mockImplementationOnce((...args) => {
+      s.events.replaceDesignUnits(FLOW, rows, complete);
+      return original(...args);
+    });
+
+    await backfillDesignUnits(s.events, FLOW);
+
+    expect(readDesignUnitFold(s.events, FLOW)).toEqual({ sequence: complete.sequence + 1, complete: true });
+  });
+
   /** A prepare after earlier capsule versions reads no custody of an older version, so its work does not grow with the versions. */
   it('PreparedAgain_ReadsNoCustodyOfAnOlderCapsuleVersion', async () => {
     const s = await fixture();
     const first = await s.prepare(FLOW, recordOf('Keep all work.'));
-    await s.prepare(FLOW, recordOf('Keep all the work.'));
+    await s.prepare(FLOW, recordOf('Keep all work.') + '\n');
     const reads = loseCustodyOf(s.events, bundleDigestOf(first));
-    const third = await s.prepare(FLOW, recordOf('Keep every bit of the work.'));
+    const third = await s.prepare(FLOW, recordOf('Keep all work.') + '\n' + '\n');
     expect(third.capsuleVersion).toBe(3);
     expect(third['designUnits']).toBeUndefined();
     expect(reads).not.toContain(bundleDigestOf(first));
@@ -177,12 +282,12 @@ describe('design unit fold position', () => {
   it('MissingCustodyOfAnOlderBundle_FailsNoPrepare_AndMarksTheStreamIncomplete', async () => {
     const s = await fixture();
     const first = await s.prepare(FLOW, recordOf('Keep all work.'));
-    await s.prepare(FLOW, recordOf('Keep all the work.'));
+    await s.prepare(FLOW, recordOf('Keep all work.') + '\n');
     s.events.replaceDesignUnits(FLOW, EMPTY_DESIGN_UNIT_ROWS);
     expect(readDesignUnitFold(s.events, FLOW)).toBeUndefined();
     loseCustodyOf(s.events, bundleDigestOf(first));
 
-    const third = await s.prepare(FLOW, recordOf('Keep every bit of the work.'));
+    const third = await s.prepare(FLOW, recordOf('Keep all work.') + '\n' + '\n');
     expect(third.capsuleVersion).toBe(3);
     expect(third['designUnits']).toMatchObject({ incomplete: [{ streamId: FLOW, capsuleVersion: 1 }] });
     const fold = readDesignUnitFold(s.events, FLOW);
@@ -190,11 +295,11 @@ describe('design unit fold position', () => {
     expect(fold?.reason).toContain('The blob is not in the store.');
     const store = readDesignUnitStore(s.events, FLOW);
     expect(store.fold).toEqual(fold);
-    expect(store.units.find(unit => unit.reference === `${FLOW}#DR-1@1`)?.text).toBe('Keep every bit of the work.');
+    expect(store.units.find(unit => unit.reference === `${FLOW}#DR-1@1`)?.text).toBe('Keep all work.');
     const second = (await s.events.query(FLOW)).filter(row => row.type === 'workflow.prepared')[1];
     expect(store.states.map(state => state.trigger.sequence)).toEqual(store.units.map(() => second?.sequence));
 
-    await s.prepare(FLOW, recordOf('Keep each bit of the work.'));
+    await s.prepare(FLOW, recordOf('Keep all work.') + '\n' + '\n\n');
     expect(readDesignUnitFold(s.events, FLOW)).toMatchObject({ complete: false, capsuleVersion: 1 });
   });
 
@@ -202,7 +307,7 @@ describe('design unit fold position', () => {
   it('Rebuild_WithMissingCustody_NamesEachRecord_AndDropsNoUnit', async () => {
     const s = await fixture();
     const first = await s.prepare(FLOW, recordOf('Keep all work.'));
-    await s.prepare(FLOW, recordOf('Keep all the work.'));
+    await s.prepare(FLOW, recordOf('Keep all work.') + '\n');
     const stored = s.events.readDesignUnits(FLOW);
     const position = readDesignUnitFold(s.events, FLOW);
     loseCustodyOf(s.events, bundleDigestOf(first));
@@ -222,7 +327,7 @@ describe('design unit fold position', () => {
   it('BackfillOfALaterWorkflow_ReadsNoCustodyOfTheEarlierWorkflow', async () => {
     const s = await fixture();
     const first = await s.prepare(FLOW, recordOf('Keep all work.'));
-    const second = await s.prepare(FLOW, recordOf('Keep all the work.'));
+    const second = await s.prepare(FLOW, recordOf('Keep all work.') + '\n');
     await s.prepare(LATER, recordOf('Keep the new work.', [{ id: 'DR-1', supersedes: [`${FLOW}#DR-1`] }, 'DR-2']));
     const written = s.events.readDesignUnits(LATER);
     s.events.replaceDesignUnits(LATER, EMPTY_DESIGN_UNIT_ROWS);
@@ -243,7 +348,7 @@ describe('design unit fold position', () => {
   it('MissingBundleOfOneStream_MarksOnlyThatStream', async () => {
     const s = await fixture();
     const first = await s.prepare(FLOW, recordOf('Keep all work.'));
-    await s.prepare(FLOW, recordOf('Keep all the work.'));
+    await s.prepare(FLOW, recordOf('Keep all work.') + '\n');
     s.events.replaceDesignUnits(FLOW, EMPTY_DESIGN_UNIT_ROWS);
     loseCustodyOf(s.events, bundleDigestOf(first));
 

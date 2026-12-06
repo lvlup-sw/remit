@@ -216,8 +216,8 @@ export interface SettlementInputs {
   readonly planStanding?: (taskId: string) => TaskStanding;
   /** Membership of the latest approved plan, read from authenticated custody. */
   readonly approvedPlanTasks?: ReadonlySet<string>;
-  /** The decision ids of the plan that the capsule pins. A rationale entry that names a plan decision must name one of them. */
-  readonly planDecisions?: ReadonlySet<string>;
+  /** Each decision of the pinned plan and the tasks that can answer it. */
+  readonly planDecisions?: ReadonlyMap<string, ReadonlySet<string>>;
   /** The blob checks of the cited records, by evidence key. */
   readonly evidenceChecks: ReadonlyMap<string, EvidenceCheck>;
   /**

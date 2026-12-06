@@ -1390,10 +1390,10 @@ describe('settle — a claim that records a delegated choice', () => {
     await seedPassingStaticAnalysis(SECOND_TASK);
     const tail = (await store.query(STREAM)).length;
     const blobs = await bundleBlobCount();
-    const five = Array.from({ length: MAX_RATIONALE_ENTRIES_PER_CLAIM + 1 }, () => CHOICE);
+    const tooMany = Array.from({ length: MAX_RATIONALE_ENTRIES_PER_CLAIM + 1 }, () => CHOICE);
     const broken: [Record<string, unknown>, string][] = [
       [{ ...secondClaim(), rationale: CHOICE }, 'claims[1].rationale must be an array of { delegatedDecision, statement }'],
-      [choosing(secondClaim(), ...five), 'claims[1].rationale holds 5 entries, and a claim records at most 4 delegated choices'],
+      [choosing(secondClaim(), ...tooMany), 'claims[1].rationale holds 33 entries, and a claim records at most 32 delegated choices'],
       [choosing(secondClaim(), 'implementation-approach'), 'claims[1].rationale[0] must be an object'],
       [choosing(secondClaim(), { statement: CHOICE.statement }), 'claims[1].rationale[0].delegatedDecision is required'],
       [
@@ -1449,8 +1449,8 @@ describe('settle — a claim that records a delegated choice', () => {
 
   /**
    * The registered schema is the one that dispatch parses before the handler runs. It admits a
-   * list of up to four choices on a claim, each with a statement of up to 280 characters. It
-   * refuses a fifth choice, a longer statement, an empty text and an entry key that it does not
+   * list of up to 32 choices on a claim, each with a statement of up to 280 characters. It
+   * refuses a 33rd choice, a longer statement, an empty text and an entry key that it does not
    * declare. It also refuses a text of white space only. One description says where the rationale goes and what it names.
    */
   it('Settle_TheRegisteredSchema_AdmitsARationaleAndBoundsIt', () => {

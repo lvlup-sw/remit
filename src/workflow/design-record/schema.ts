@@ -180,6 +180,14 @@ export type DesignTask = z.infer<typeof DesignTaskSchema>;
 /** One decision entry as the reader keeps it. The plan check refuses an entry that is not complete. */
 export type DesignDecision = z.infer<typeof DesignDecisionShapeSchema>;
 
+/** A decision reaches a task that it names or that implements a requirement that it names. */
+export function decisionReachesTask(
+  decision: { readonly appliesTo: readonly string[] },
+  task: { readonly id: string; readonly implements: readonly string[] },
+): boolean {
+  return decision.appliesTo.some(id => id === task.id || task.implements.includes(id));
+}
+
 /** Offsets count UTF-16 code units, with an exclusive end. Lines start at one. */
 export interface SourceSpan {
   readonly start: number;

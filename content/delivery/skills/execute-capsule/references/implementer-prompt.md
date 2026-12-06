@@ -79,7 +79,7 @@ Build each bound decision as it is written: it is an approved answer of the desi
 ## Decision Checks
 [Each entry of `taskContext.boundKnowledge.checks`, verbatim. Omit the section when the task context has no `checks`.]
 
-Each check is the testgen request of an approved decision. Add `framework`, `frameworkVersion` and `target` to the request, write it to a file, and run `remit testgen generate_property_tests --input <file>`. Apply the patch that it prints, and write the binding module that the emitted test imports. Do not change a case, an expected value or the `propertyRef`: settle compares the cases of the emitted test with the approved table, and a changed case leaves the task unresolved. Testgen is the one Remit command that you run.
+For each generated check, copy `entry.request` from its `{ decisionId, request }` wrapper. Add `framework`, `frameworkVersion` and `target` to the request, write it to a file, and run `remit testgen generate_property_tests --input <file>`. Apply the patch that it prints, and write the binding module that the emitted test imports. Do not change a case, an expected value or the `propertyRef`: settle compares the cases of the emitted test with the approved table, and a changed case leaves the task unresolved. Testgen is the one Remit command that you run.
 
 ## Files to Modify
 
@@ -321,7 +321,7 @@ Your packet lists the **delegated decisions** of the capsule, each with an `id`.
 }
 ```
 
-Use the `id` of a delegated decision from your packet, with no change. Write each statement in at most 280 characters, and record at most four choices. Add a rationale only to a completed task, with the result fields.
+Use the `id` of a delegated decision from your packet, with no change. Write each statement in at most 280 characters, and record at most 32 choices. Add a rationale only to a completed task, with the result fields.
 
 Your packet also lists the delegated points of the design plan in `boundKnowledge.delegatedChoices`, with ids such as `D-3`. Record your choice for each one under `implementation-approach`, name the point in `decision`, and start the statement with the point id:
 
@@ -337,7 +337,7 @@ Your packet also lists the delegated points of the design plan in `boundKnowledg
 }
 ```
 
-Settlement records the choice in the result of that decision. A `decision` that the plan does not hold gets a finding. With more than four such points, put several points in one statement and name the first point in `decision`.
+Settlement records the choice in the result of that decision. A `decision` that the plan does not hold gets a finding. Write a separate rationale entry for each point, with its own `decision` ID.
 
 A rationale changes no gate: settlement verifies your work in the same way with it and without it. In `delegatedDecision`, name only an `id` of the delegated decisions of the capsule, never a point id such as `D-3`, because settlement rejects the batch for any other id. A choice outside the delegated decisions is a deviation, so report it as a deviation.
 

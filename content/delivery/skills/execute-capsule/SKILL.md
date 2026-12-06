@@ -27,14 +27,14 @@ The answer holds the task, the text of each requirement that the task implements
 - **The answer holds `fileRead`.** The file read is cheaper than the units. Read the record at `fileRead.path`, check its SHA-256 digest against `fileRead.digest`, and copy the requirement sections of the task into the packet.
 - **`empty` is true.** The store holds no units for this capsule, for example a capsule from before the unit store. Use the task context alone.
 
-The task context carries the decisions of the design plan. `taskContext.boundKnowledge.decisions` holds the knowledge files of `adrRefs`, then each `approved` and `answered` decision that reaches the task, with its digest. `taskContext.boundKnowledge.delegatedChoices` holds each `delegated` point, after the delegated decisions of the authority. Do not copy decisions from the design file. The one exception is a decision that `decisions.unbound` of the receipt names for a task: the capsule holds no room for it, so copy its entry from the `decisions` list of the approved plan into the packet of that task. The worker states each delegated point that it chose as a rationale under `implementation-approach`, with a statement that starts with the point id, for example `D-3: a hash set holds the seen ids`.
+The task context carries the decisions of the design plan. `taskContext.boundKnowledge.decisions` holds the knowledge files of `adrRefs`, then each `approved` and `answered` decision that reaches the task, with its digest. `taskContext.boundKnowledge.delegatedChoices` holds each `delegated` point, after the delegated decisions of the authority. Do not copy decisions from the design file. The one exception is a decision that `decisions.unbound` of the receipt names for a task: the capsule holds no room for it, so copy its entry from the `decisions` list of the approved plan into the packet of that task. The worker states each delegated point that it chose in its own rationale entry, with the point ID in `decision`, `implementation-approach` in `delegatedDecision`, and a statement that starts with the point id, for example `D-3: a hash set holds the seen ids`.
 
 File paths in a packet are **relative to the worktree** (for example `src/foo.ts`). Never give an absolute path into the parent repository, and never give a `..` path that escapes the worktree root. Either one writes into the main worktree.
 
 
 ## Corrections
 
-A correction before settlement goes in the deviations of the batch. A change to a settled decision starts a new workflow whose plan names the earlier unit in its supersedes list. A later reader can recover the result with `remit design --history <featureId>#<decisionId> --json`.
+Report a correction before settlement as a deviation. Mark the affected task `blocked`, give the reason, and omit result fields. Resolve the deviation and reprepare if required before submitting a completed claim. A change to a settled decision starts a new workflow whose plan names the earlier unit in its supersedes list. A later reader can recover the result with `remit design --history <featureId>#<decisionId> --json`.
 
 ## VCS Provider
 

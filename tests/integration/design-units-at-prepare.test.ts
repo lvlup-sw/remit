@@ -240,13 +240,13 @@ describe('design units at prepare', () => {
     const s = await fixture(recordOf(TASKS, DECISIONS));
     await s.prepare();
     s.events.replaceDesignUnits(STREAM, EMPTY_DESIGN_UNIT_ROWS);
-    await s.prepare(recordOf(TASKS, DECISIONS).replace('Keep all work.', 'Keep all the work.'));
+    await s.prepare(recordOf(TASKS, DECISIONS) + '\n');
     const prepared = (await s.events.query(STREAM)).filter(row => row.type === 'workflow.prepared');
     expect(prepared).toHaveLength(2);
     const stored = s.events.readDesignUnits(STREAM);
     expect(stored.units).toHaveLength(11);
     expect(stored.states.map(state => [state.state, state.sequence])).toEqual(stored.units.map(() => ['approved', prepared[0]?.sequence]));
-    expect(readDesignUnitStore(s.events, STREAM).units.find(unit => unit.id === 'DR-1')?.text).toBe('Keep all the work.');
+    expect(readDesignUnitStore(s.events, STREAM).units.find(unit => unit.id === 'DR-1')?.text).toBe('Keep all work.');
     expect(await rebuildDesignUnits(s.events, STREAM)).toEqual(stored);
   });
 
@@ -259,7 +259,7 @@ describe('design units at prepare', () => {
     await appendSettlementWithoutCustody(s.events, 1);
     await s.prepare();
     s.events.replaceDesignUnits(STREAM, EMPTY_DESIGN_UNIT_ROWS);
-    await s.prepare(recordOf(TASKS, DECISIONS).replace('Keep all work.', 'Keep all the work.'));
+    await s.prepare(recordOf(TASKS, DECISIONS) + '\n');
     const prepared = (await s.events.query(STREAM)).filter(row => row.type === 'workflow.prepared');
     const stored = s.events.readDesignUnits(STREAM);
     expect(stored.units).toHaveLength(11);
@@ -276,7 +276,7 @@ describe('design units at prepare', () => {
     const first = await s.prepare();
     await appendSettlementWithoutCustody(s.events, first.capsuleVersion);
     s.events.replaceDesignUnits(STREAM, EMPTY_DESIGN_UNIT_ROWS);
-    await s.prepare(recordOf(TASKS, DECISIONS).replace('Keep all work.', 'Keep all the work.'));
+    await s.prepare(recordOf(TASKS, DECISIONS) + '\n');
     const prepared = (await s.events.query(STREAM)).filter(row => row.type === 'workflow.prepared');
     expect(prepared).toHaveLength(2);
     const stored = s.events.readDesignUnits(STREAM);

@@ -65,6 +65,7 @@ export const DesignArgumentsSchema = z.object({
     .describe('A unit reference <feature>#<id>. The answer is each version of the unit and each ledger row that changed its state'),
   export: DesignExportSchema.optional()
     .describe('With featureId: markdown from the units of the newest design version. decisions gives the decisions, record gives each unit'),
+  exportOffset: z.number().int().nonnegative().optional().describe('With export: the offset of the next page of unit references and digests'),
   budget: z.number().int().min(1).max(DESIGN_MAX_BUDGET_TOKENS).optional()
     .describe(`The token budget of the units. The default is ${DESIGN_DEFAULT_BUDGET_TOKENS}. The answer names each unit that it left out`),
   parts: z.array(DesignPartSchema).min(1).max(DESIGN_PARTS.length).optional()
@@ -211,6 +212,7 @@ const AnswerSchema = z.object({
   export: DesignExportSchema.optional(),
   markdown: z.string().optional(),
   exported: z.array(ExportedUnitSchema).optional(),
+  nextExportOffset: z.number().int().positive().optional(),
   fileRead: FileReadSchema.optional(),
   omitted: z.array(OmittedUnitSchema),
   missing: z.array(z.string()).optional(),

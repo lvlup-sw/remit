@@ -312,8 +312,8 @@ describe('the claim codec', () => {
 
   /**
    * The rules of a rationale. Each entry is refused with a reason that names its path, so the
-   * request is invalid input. A claim records at most four choices, and a statement holds at most
-   * 280 characters. A list of exactly four entries and a statement of exactly that length are read.
+   * request is invalid input. A claim records at most 32 choices, and a statement holds at most
+   * 280 characters. A list of exactly 32 entries and a statement of exactly that length are read.
    */
   it('ClaimCodec_AnEntryThatBreaksARationaleRule_IsRefusedWithItsPath', () => {
     const choice = { delegatedDecision: 'implementation-approach', statement: 'a table drives the parser' };
@@ -323,7 +323,7 @@ describe('the claim codec', () => {
       [{ rationale: 'a table drives the parser' }, 'claims[0].rationale must be an array of { delegatedDecision, statement }'],
       [
         { rationale: Array.from({ length: MAX_RATIONALE_ENTRIES_PER_CLAIM + 1 }, () => choice) },
-        'claims[0].rationale holds 5 entries, and a claim records at most 4 delegated choices',
+        'claims[0].rationale holds 33 entries, and a claim records at most 32 delegated choices',
       ],
       [{ rationale: ['implementation-approach'] }, 'claims[0].rationale[0] must be an object'],
       [{ rationale: [choice, { statement: 's' }] }, 'claims[0].rationale[1].delegatedDecision is required'],
@@ -362,7 +362,7 @@ describe('the claim codec', () => {
       expect(read, JSON.stringify(entry)).toContain(reason);
     }
 
-    expect(MAX_RATIONALE_ENTRIES_PER_CLAIM).toBe(4);
+    expect(MAX_RATIONALE_ENTRIES_PER_CLAIM).toBe(32);
     expect(MAX_RATIONALE_STATEMENT_LENGTH).toBe(280);
     const longest = 'x'.repeat(MAX_RATIONALE_STATEMENT_LENGTH);
     const most = Array.from({ length: MAX_RATIONALE_ENTRIES_PER_CLAIM }, () => ({ ...choice, statement: longest }));
