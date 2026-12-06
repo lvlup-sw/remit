@@ -62,6 +62,14 @@ For a CLI-only install, pass `--cli-only` to the shell script or `-CliOnly` to t
 
 Run `remit --version` and `remit doctor` to check the installation. For an existing workflow store, follow the [upgrade instructions](CHANGELOG.md#remit-candidate-upgrade).
 
+To try **3.0.0-rc.3** on macOS or Linux with Codex, select the candidate explicitly:
+
+```sh
+curl -fsSL https://remit.lvlup.software/get-remit.sh | bash -s -- --version v3.0.0-rc.3 --targets codex
+```
+
+Upgrade the CLI and plugin together. If your prompts or scripts invoke a retired skill such as `plan`, `delegate`, or `review`, see the [RC3 migration notes](CHANGELOG.md#300-rc3).
+
 ## From your design to a capsule
 
 Give your agent an existing design artifact, like an `.md` or `.html` file. Ask it to prepare the design with the plugin’s `decompose` skill.
@@ -69,10 +77,15 @@ Give your agent an existing design artifact, like an `.md` or `.html` file. Ask 
 1. **Review the typed plan.** The skill keeps the source intact and writes a plan in your checkout. It traces each requirement to its source, a task, and an observable check. The agent asks you to resolve ambiguities that affect the work. Before the approval, it asks about at most 12 open points in one message.
 2. **Approve and prepare.** Approve the exact plan file and authorize the workflow to start. The agent calls `remit prepare` with the approved file’s digest. If Remit asks for approval of the verification profile or invariant policy, review those terms before the agent retries. The prepared capsule gives the harness its task packets.
 
-For a fresh session, give the agent the feature ID and ask it to use the plugin’s `execute-capsule` skill. When you ask the agent to implement and verify the work, it follows the task packets and uses the repository’s own tests. If Testgen is enabled, supports the project, and would add evidence, the agent loads the test campaign during execution. It submits the task results and evidence to `remit settle` for that capsule version. The receipt records the verdict and findings at the delivered Git revision.
+3. **Hand off the capsule.** Copy the feature ID and capsule version from the prepare receipt. Open a fresh session in the same repository and give the agent this request, filling in both values:
 
-For a checked decision, the worker records the test run on the pinned base. Settlement runs the approved check at the integration tip. A base failure followed by a final pass records `verified` with both commits. Two passes record `settled-under` with the `cannot-fail` note. Use `remit design --history <featureId>#<decisionId> --json` to read the result.
+   > Use `execute-capsule` for feature `<featureId>`, capsule version `<version>`. Recover the pinned task packets, implement the approved decisions, and settle the work.
 
+4. **Read the result.** For an approved decision check, the worker follows `test-campaign` and records the test result on the pinned base. Settlement runs the check again on the landed commit. A base failure followed by a landed pass earns `verified`. Two passes earn `settled-under` with the note `cannot-fail`. Inspect the recorded decision and its evidence with:
+
+   ```sh
+   remit design --history '<featureId>#<decisionId>' --json
+   ```
 
 For a CLI integration, inspect the request and response schemas for your installed version:
 
