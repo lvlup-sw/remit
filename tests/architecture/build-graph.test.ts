@@ -7,6 +7,8 @@
 //
 // @oracle-sources: ../../vitest.config.ts, git-tracked-manifest-listing
 import { describe, it, expect } from 'vitest';
+import oxlint from 'oxlint/package.json' with { type: 'json' };
+import tsrs from 'tsrs/package.json' with { type: 'json' };
 import { readFileSync, existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +68,12 @@ describe('BuildGraph_AfterUnification_DeclaredPackageSetMatchesTheManifestSet', 
       expect(['product', 'tool'], `${manifest}: unknown role`).toContain(meta.role);
       expect(meta.why.length, `${manifest}: no reason given`).toBeGreaterThan(30);
     }
+  });
+
+  it('installs the native lint engines selected by the shared TypeScript release', () => {
+    const pins = JSON.parse(readFileSync(path.join(REPO_ROOT, 'tools/conventions/typescript/pins.json'), 'utf8'));
+    expect(oxlint.version).toBe(pins.oxlint);
+    expect(tsrs.version).toBe(pins.tsrs);
   });
 
   /** A manifest without a lockfile installs unpinned dependencies. */
