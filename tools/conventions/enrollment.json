@@ -3,6 +3,11 @@
   "projects": [
     {
       "id": "remit-cli",
+      "commentPlacement": {
+        "command": "npm run conventions:comments",
+        "mode": "advisory",
+        "check": "static"
+      },
       "owner": "Remit CLI maintainers",
       "root": ".",
       "tsconfig": "tsconfig.json",
