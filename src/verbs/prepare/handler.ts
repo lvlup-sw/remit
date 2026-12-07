@@ -53,7 +53,7 @@ import { currentStandingProofs, preparedTaskTerms, loadPreparedCustody, selectPr
 import { pinStagePath } from '../../workflow/stages/kernel.js';
 import { isBuiltInWorkflowType, stagePathFor, type StageTemplate } from '../../workflow/stages/template.js';
 import { completionFactsOf } from '../../workflow/stages/facts.js';
-import { designUnitReference, type DesignRecordSnapshot } from '../../workflow/design-record/schema.js';
+import { decisionReachesTask, designUnitReference, type DesignRecordSnapshot } from '../../workflow/design-record/schema.js';
 import { TYPED_PROPERTY_REF_MAX_LENGTH, unitCheckProblems } from '../../workflow/design-record/decision-check.js';
 import { validateDesignRecord } from '../../workflow/design-record/validate.js';
 import { FeatureIdSchema } from '../../workflow/schemas.js';
@@ -1161,10 +1161,18 @@ async function prepareFromSnapshot(
     batch = knowledge.batch;
     if (overlayBaseCapsule !== undefined) {
       const baseTaskMap = new Map(overlayBaseCapsule.graph.tasks.map((t) => [t.taskId, t]));
+      const planTaskById = new Map(snapshot.tasks.map((t) => [t.id, t]));
       const reachedByOverlay = new Set<string>();
-      for (const res of overlayResolutions) {
-        if (res.taskId !== undefined) reachedByOverlay.add(res.taskId);
-        for (const id of res.appliesTo ?? []) reachedByOverlay.add(id);
+      for (const task of batch.tasks) {
+        const planTask = planTaskById.get(task.taskId);
+        const isReached = overlayResolutions.some(
+          (res) =>
+            res.taskId === task.taskId ||
+            (planTask !== undefined &&
+              res.appliesTo !== undefined &&
+              decisionReachesTask({ appliesTo: res.appliesTo }, planTask)),
+        );
+        if (isReached) reachedByOverlay.add(task.taskId);
       }
       batch = {
         ...batch,
