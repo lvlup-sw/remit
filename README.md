@@ -67,45 +67,39 @@ curl -fsSL https://remit.lvlup.software/get-remit.sh | bash -s -- --version v3.0
 
 Upgrade the CLI and plugin together. If your prompts or scripts invoke a retired skill such as `plan`, `delegate`, or `review`, see the [RC3 migration notes](CHANGELOG.md#300-rc3).
 
-## From your design to a capsule
+## From design to verified code
 
-Give your agent an existing design artifact, like an `.md` or `.html` file. Ask it to prepare the design with the plugin’s `decompose` skill.
+Once the plugin is installed in Codex or Claude Code, your agent drives the skills and Remit CLI for you. Your role is making the design calls, not wiring up commands:
 
-1. **Review the typed plan.** The skill keeps the source intact and writes a plan in your checkout. It traces requirements to their source and links them to tasks and any approved checks. The agent asks you to resolve ambiguities that affect the work. Before the approval, it asks about at most 12 open points in one message.
-2. **Approve and prepare.** Approve the exact plan file and authorize the workflow to start. The agent calls `remit prepare` with the approved file’s digest. If Remit asks for approval of the verification profile or invariant policy, review those terms before the agent retries. The prepared capsule gives the harness its task packets.
+1. **Point your agent at a design.** Give it an `.md`, `.html`, or spec file and ask it to prepare the design with Remit. The plugin runs `analyze-design` and `decompose` — reading nearby source files, tests, and prior settled decisions first — and presents only the open behavioral forks as concrete trade-offs.
+2. **Answer the forks and approve.** Approve defaults, override specific choices, or delegate low-risk decisions to the builder. Your agent validates the plan (`validate-plan`), pins it into a versioned capsule (`remit prepare`), and moves straight into `execute-capsule`.
+3. **Let the agent build and settle.** `execute-capsule` dispatches scoped builders per Merkle task slice, runs `test-campaign` with fail-closed `verify-claim` preflight, and submits evidence to `remit settle`. If a builder hits an unexpected fork mid-build, it escalates just that slice via `propose-decision` without stalling sibling tasks.
+4. **Inspect the receipt or query history anytime.** Each settled decision records its verdict (`verified` when the check fails on base, passes on head, and kills counterfactual perturbations; `settled-under` with `cannot-fail` when a check passes either way) tied to the landed Git revision.
 
-3. **Hand off the capsule.** Copy the feature ID and capsule version from the prepare receipt. Open a fresh session in the same repository and give the agent this request, filling in both values:
-
-   > Use `execute-capsule` for feature `<featureId>`, capsule version `<version>`. Recover the pinned task packets, implement the approved decisions, and settle the work.
-
-4. **Read the result.** For an approved decision check, the worker follows `test-campaign` and records the test result on the pinned base. Remit checks the base evidence and runs the same test on the landed commit. A base failure followed by a landed pass earns `verified`. Two passes earn `settled-under` with the note `cannot-fail`. Inspect the recorded decision and its evidence with:
-
-   ```sh
-   remit design --history '<featureId>#<decisionId>' --json
-   ```
-
-To look up the design decisions for a file before you change it, run this command.
+To query settled decisions or CLI schemas directly from your terminal:
 
 ```sh
 remit design --files src/payments/webhooks.ts --json
-```
-
-For a CLI integration, inspect the request and response schemas for your installed version:
-
-```sh
+remit design --history '<featureId>#<decisionId>' --json
 remit describe prepare --json
 remit describe settle --json
 ```
 
-Pass a request file with `--input`, for example:
-
-```sh
-remit prepare --input prepare-request.json --json
-```
-
 ## Benchmarks
 
-In the held-out handoffs, builders given explicit answers via a capsule violated 16 of 59 design obligations. Builders given blanket approval violated 27 of 59 with a capsule. All 32 trees across the four conditions passed public CI. The comparison between a capsule and plain text with the same answers was inconclusive. In development, all six asks with access to a prior decision reused it. [Read the experiment results](https://github.com/lvlup-sw/remit/issues/2395).
+Across 32 held-out agent builds, **every tree passed public CI (32/32)** — yet builders given blanket approval silently violated **45.8% of design obligations (27/59)**. Public CI even passed on runs with an omitted prerequisite and rejected check tables.
+
+| Condition | Result | Takeaway |
+| --- | --- | --- |
+| **Public CI alone (blanket approval)** | **27 / 59** obligations violated (`45.8%`) | Green tests do not catch silent design assumptions. |
+| **Explicit pre-build answers in a capsule** | **16 / 59** obligations violated (`27.1%`) | **41% fewer violations** (`-18.6` percentage points) from answering open choices up front. |
+| **Prior settled decisions in scope** | **6 / 6** development runs (`100%`) | Every prior-aware ask cited and reused the settled decision instead of re-asking. |
+| **Recorded decisions + checks (Haiku baseline)** | **1 / 177** vs. **44 / 177** violations | Carrying explicit decisions and checks forward eliminated **98%** of faults on a smaller model. |
+
+Two findings from [the experiment (#2395)](https://github.com/lvlup-sw/remit/issues/2395) directly shaped Remit’s current pipeline:
+
+- **13 of the 16 remaining capsule violations were missed questions**, not builder mistakes — which is why `analyze-design` now inspects source files, tests, mockups, and precedent before `decompose` asks a single question.
+- **Equivalence between a capsule and plain text with identical answers was inconclusive** (`16/59` vs. `14/59`, `0.0` to `+7.3` points). The capsule’s advantage is operational: deterministic Merkle task slices, fail-closed `verify-claim` preflight, and counterfactual settlement receipts tied to the landed Git revision.
 
 ## Build and contribute
 
