@@ -3,37 +3,37 @@
   <img src="docs/public/brand/remit/light-lockup.svg" alt="Remit" width="300">
 </picture>
 
-# Make design decisions explicit before agents build
+# Verify design intent before and after agents build
 
 <!-- homepage:intro -->
 
-Remit verifies design intent. Its plugin asks about open choices that would change what gets built. Remit records the approved requirements, decisions, and checks in a standard, queryable format. A fresh agent can pick up the approved work. After delivery, you can see which decisions Remit checked and at which Git revision.
+Coding agents routinely pass CI while violating what you meant. Remit surfaces the open behavioral choices in a design before anyone writes code, pins your answers as executable checks in a versioned capsule, and verifies the delivered Git revision against them — including counterfactual probes that catch tests which cannot fail.
 
 <!-- /homepage:intro -->
 
 [Read the Remit docs](https://remit.lvlup.software/docs/)
 
-## What is design intent verification?
+## Why green CI still ships the wrong behavior
 
-Design intent verification makes the intended behavior explicit, then checks the delivered code against it.
+A spec that says “handle duplicate payment webhooks” leaves the critical behavior undecided: after a payment succeeds, should a retry return the original success response or a duplicate error? Without an explicit answer, a coding agent picks one, writes tests that confirm its guess, and delivers a green build.
 
-“Handle duplicate payment webhooks” leaves a choice open. After a payment succeeds, does a retry get the original success response or a duplicate error? You choose the original success response and one charge. Remit carries that decision from approval to implementation and records the evidence from the delivered Git revision.
+Remit closes both halves of that gap:
 
-<picture>
-  <source media="(max-width: 40rem)" srcset="docs/public/brand/remit/verification-verdict-compact.svg">
-  <img src="docs/public/brand/remit/verification-verdict.svg" width="800" alt="The author chooses to return the original success response on retry and charge once. Remit records the decision and its expected result. The worker records a duplicate error on the base. On the landed commit, the same check passes and Remit records the decision as verified.">
-</picture>
+- **Before build:** It inspects the design, nearby source files, and prior settled decisions to surface only the choices that change observable behavior, framed as concrete trade-offs (Option A vs. Option B) with a default you can approve, override, or delegate.
+- **After build:** It checks the landed Git revision against the approved expectations — requiring the check to fail on the base commit, pass on the landed commit, and fail again when Remit perturbs the expected output. A test that passes either way is flagged as `cannot-fail`, not `verified`.
 
-## How Remit carries decisions into the work
+## How Remit carries decisions into verified code
 
-The plugin looks up settled decisions for the files in scope before it asks new questions. You can approve a proposed answer, supply your own, or leave the choice to the builder. Remit links the approved requirements and decisions to the tasks in a versioned **capsule**. A fresh agent can resume from that capsule and read the same approved terms.
+Remit turns an approved design into a versioned **capsule** split into independent task slices. Before asking a new question, the plugin checks settled decisions for the files in scope, their 1-hop import neighbors, and semantically related precedent so prior choices carry forward automatically.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/public/brand/remit/design-units-workflow-dark.svg">
   <img src="docs/public/brand/remit/design-units-workflow.svg" alt="Analyze-design surfaces tiered fork and frame cards from sources and precedent. Decompose records the author's decisions and validates the typed plan with validate-plan. Prepare compiles override packets and Merkle task slices. Execute-capsule dispatches fresh builders and can escalate mid-build forks via propose-decision. Test-campaign preflights claims fail-closed with verify-claim. Settle runs counterfactual probes on task slices and records the outcome.">
 </picture>
 
-Use `remit design` to look up decisions by file, inspect the requirements for a task, or read a decision’s history as JSON. If a later design replaces a settled decision, name the earlier record so future work can follow the replacement.
+- **Scoped handoffs:** Fresh agent sessions read only the pinned packet for their task slice, with approved decisions and constraints already bound.
+- **Mid-build escalations without rework:** If a builder hits an unaddressed fork, it escalates that slice with `propose-decision`. Remit compiles an overlay for the affected task while sibling task digests and verdicts stay intact.
+- **Queryable decision history:** Use `remit design` to look up settled decisions by file, inspect requirements for a task, or trace a decision’s history and superseding revisions as JSON.
 
 ## Install
 
