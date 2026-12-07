@@ -4,9 +4,7 @@ All notable changes to Remit are documented in this file. Organized by semver re
 
 ## [Unreleased]
 
-## [3.0.0] - 2026-12-06
-
-### Design-intent verification (SOTA pipeline)
+### v3.0.0 — Design-intent verification (SOTA pipeline)
 
 - **`analyze-design` + contrastive fork triage:** Inspects source files, existing tests, mockups, and prior settled decisions before build, surfacing only high-leverage behavioral forks as Option A / Option B trade-offs.
 - **Hybrid precedent retrieval:** `remit design` combines in-scope files, 1-hop static import neighborhoods, and deterministic BM25 + semantic vector RRF so prior verified decisions carry forward automatically.
