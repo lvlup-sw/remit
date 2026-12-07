@@ -1,0 +1,182 @@
+<svg viewBox="0 0 1280 688" width="1280" height="688" role="img" aria-labelledby="bm-title bm-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="bm-title">Remit design-fidelity benchmark results</title>
+  <desc id="bm-desc">Benchmark summary from lvlup-sw/remit#2395. Across 32 held-out agent builds, 32 of 32 passed public CI, yet blanket approval violated 27 of 59 design obligations (45.8%). Explicit pre-build answers in a capsule reduced violations by 41% to 16 of 59 (27.1%, -18.6 percentage points). Prior-aware asks reused settled decisions in 6 of 6 development runs (100%). On the Haiku baseline, carrying recorded decisions and checks reduced violations from 44 of 177 (24.9%) to 1 of 177 (0.6%, -98%). Of the 16 remaining capsule violations, 13 (81.3%) were missed pre-build questions and 3 (18.7%) were execution misses. Capsule versus plain text with identical answers was inconclusive (16/59 vs 14/59).</desc>
+  <style>
+    .paper { fill: #FFF7EB; }
+    .card { fill: #FFFAF0; stroke: #C2A68E; stroke-width: 1.1; }
+    .card-accent { fill: #FFF0DC; stroke: #752B39; stroke-width: 1.25; }
+    .panel { fill: #FFFAF0; stroke: #C2A68E; stroke-width: 1.1; }
+    .callout { fill: #FFF0DC; stroke: #804F3C; stroke-opacity: 0.65; stroke-width: 1; stroke-dasharray: 4 3; }
+    .tt { font: 600 20px Georgia, serif; fill: #342823; letter-spacing: -0.015em; }
+    .kicker { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; letter-spacing: 0.12em; }
+    .pill-bg { fill: #F7D8AF; }
+    .pill-num { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
+    .stg { font: 700 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; letter-spacing: 0.08em; }
+    .kpi-num { font: 700 40px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; letter-spacing: -0.02em; }
+    .kpi-num-accent { font: 700 40px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #752B39; letter-spacing: -0.02em; }
+    .kpi-label { font: 700 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; letter-spacing: 0.07em; }
+    .kpi-sub { font: 12px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #58463F; }
+    .bar-label { font: 700 14px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; }
+    .bar-sub { font: 11.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
+    .bar-val { font: 700 13px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #342823; }
+    .bar-val-accent { font: 700 13px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; }
+    .bar-track { fill: #F4E8D6; }
+    .bar-alert { fill: #752B39; }
+    .bar-mid { fill: #B56B45; }
+    .bar-muted { fill: #C2A68E; }
+    .bar-good { fill: #212E5E; }
+    .tag-bg { fill: #F7D8AF; }
+    .tag-fg { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
+    .tag-good-bg { fill: #E6EAF2; }
+    .tag-good-fg { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #212E5E; text-anchor: middle; }
+    .axis { font: 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; text-anchor: middle; }
+    .grid { stroke: #C2A68E; stroke-opacity: 0.45; stroke-width: 1; stroke-dasharray: 3 3; }
+    .hair { stroke: #C2A68E; stroke-opacity: 0.65; stroke-width: 1; }
+    .body { font: 12.5px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; }
+    .body-muted { font: 12px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #58463F; }
+    .foot { font: 11.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
+    .seg-text-light { font: 700 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #FFF7EB; text-anchor: middle; }
+    .badge-remit-bg { fill: #752B39; }
+    .badge-remit-fg { fill: #F3BE65; }
+    .lvlup-body { fill: #2E2438; }
+    .lvlup-shade { fill: #1A1023; }
+    .lvlup-wing { fill: #E45A22; }
+    .lvlup-wing-shade { fill: #C0450C; }
+  </style>
+  <defs>
+    <clipPath id="bm-lvlup-body-clip"><path d="M14.23 40.23L7.77 33.77Q6 32 7.77 30.23L15.73 22.27Q17.5 20.5 19.27 22.27L38.23 41.23Q40 43 40 45.5L40 55.5Q40 58 37.5 58L26.5 58Q24 58 24 55.5L24 36.5Q24 34 22.23 35.77L17.77 40.23Q16 42 14.23 40.23Z"/></clipPath>
+    <clipPath id="bm-lvlup-underside-zone"><path d="M-8 -8L72 -8L72 72L-8 72ZM-8 72L-8 55L19 28L24 33L24 72Z" clip-rule="evenodd"/></clipPath>
+    <clipPath id="bm-lvlup-wing-clip"><path d="M23.77 14.23L30.23 7.77Q32 6 33.77 7.77L56.23 30.23Q58 32 56.23 33.77L49.77 40.23Q48 42 46.23 40.23L23.77 17.77Q22 16 23.77 14.23Z"/></clipPath>
+  </defs>
+
+  <rect class="paper" width="1280" height="688"/>
+
+  <!-- Branded Masthead -->
+  <g transform="translate(16, 12) scale(0.25)">
+    <rect class="badge-remit-bg" width="128" height="128" rx="28"/>
+    <g transform="translate(18, 42.66) scale(0.0808436)">
+      <path class="badge-remit-fg" transform="translate(738,57)" d="M0 0 C0.72 0.49 1.43 0.98 2.17 1.48 C12.26 8.38 21.85 15.73 31.24 23.54 C33.69 25.57 36.16 27.56 38.62 29.56 C46.49 36.01 54.17 42.67 61.84 49.34 C68.21 54.89 74.62 60.37 81.19 65.69 C84.52 68.43 87.79 71.24 91.06 74.06 C96.61 78.84 102.23 83.5 108 88 C108.94 88.73 109.87 89.46 110.84 90.22 C114.21 92.83 117.6 95.42 121 98 C121.7 98.53 122.4 99.06 123.11 99.6 C140.95 113.07 159.49 125.1 179 136 C179.69 136.39 180.38 136.78 181.09 137.19 C208.95 152.9 238.7 162.25 270 168 C270.95 168.18 271.9 168.37 272.88 168.56 C276.62 169.09 280.31 169.2 284.08 169.24 C284.47 169.24 284.47 169.24 286.42 169.26 C288.06 169.28 289.69 169.29 291.33 169.3 C292.96 169.31 294.6 169.33 296.24 169.36 C308.2 169.57 318.43 168.14 330 165 C330.33 155.1 330.66 145.2 331 135 C353.11 135 375.22 135 398 135 C398 182.19 398 229.38 398 278 C375.89 278 353.78 278 331 278 C330.67 272.39 330.34 266.78 330 261 C310.89 251.18 291.54 243.36 271 237 C270.19 236.75 269.37 236.49 268.53 236.23 C240.98 227.81 209.43 224.22 181 230 C180.23 230.15 179.46 230.3 178.67 230.46 C147.53 236.71 119.95 251.29 96 272 C95.63 272.32 95.63 272.32 93.74 273.93 C82.09 284.11 70.66 295.11 61.12 307.31 C58.55 310.56 55.84 313.68 53.12 316.81 C46.61 324.37 40.48 332.2 34.38 340.09 C3.77 379.74 3.77 379.74 -9.44 392.44 C-11.17 394.17 -12.73 396 -14.31 397.88 C-18.49 402.7 -23.18 406.83 -28 411 C-28.97 411.86 -29.94 412.71 -30.93 413.59 C-72.01 449.52 -123.97 469.56 -178.56 469.31 C-179.39 469.31 -180.22 469.31 -181.07 469.31 C-194.9 469.26 -208.36 468.42 -222 466 C-222.47 465.92 -222.47 465.92 -224.84 465.53 C-248.75 461.49 -272.22 453.61 -294 443 C-294.82 442.61 -295.63 442.23 -296.48 441.83 C-316.25 432.46 -334.89 421.25 -353 409 C-353.71 408.52 -354.42 408.04 -355.15 407.55 C-365.15 400.77 -374.96 393.75 -384.72 386.65 C-386.97 385.02 -389.22 383.4 -391.47 381.78 C-392.21 381.25 -392.94 380.72 -393.7 380.17 C-395.2 379.09 -396.71 378.01 -398.21 376.93 C-401.9 374.27 -405.57 371.58 -409.2 368.84 C-430.77 352.59 -453.47 337.28 -477 324 C-477.93 323.48 -478.85 322.95 -479.8 322.41 C-500.49 310.79 -521.67 301.02 -544 293 C-544.38 292.86 -544.38 292.86 -546.28 292.17 C-585.73 277.97 -627.33 273.89 -669 273 C-669 274.65 -669 276.3 -669 278 C-691.11 278 -713.22 278 -736 278 C-736.04 242.43 -736.04 242.43 -736.05 227.57 C-736.05 217.3 -736.06 207.02 -736.08 196.74 C-736.09 189.26 -736.09 181.78 -736.09 174.3 C-736.1 170.33 -736.1 166.37 -736.11 162.4 C-736.11 158.68 -736.11 154.95 -736.11 151.22 C-736.11 149.85 -736.12 148.48 -736.12 147.11 C-736.12 145.24 -736.12 143.38 -736.12 141.51 C-736.12 140.46 -736.12 139.42 -736.12 138.34 C-736 136 -736 136 -735 135 C-732.94 134.91 -730.89 134.88 -728.83 134.89 C-728.51 134.89 -728.51 134.89 -726.88 134.89 C-724.74 134.89 -722.6 134.89 -720.46 134.9 C-718.99 134.9 -717.51 134.91 -716.03 134.91 C-712.13 134.91 -708.23 134.92 -704.34 134.93 C-700.36 134.94 -696.39 134.95 -692.41 134.95 C-684.61 134.96 -676.8 134.98 -669 135 C-669 136.98 -669 138.96 -669 141 C-619.05 140.49 -572.43 138.16 -526 118 C-525.17 117.64 -524.34 117.28 -523.48 116.91 C-490.15 102.22 -461.01 80.3 -432.05 58.54 C-423.75 52.3 -415.38 46.14 -407 40 C-406.24 39.45 -405.49 38.89 -404.71 38.32 C-379.13 19.63 -352.9 2.06 -325 -13 C-324.13 -13.47 -323.26 -13.94 -322.36 -14.42 C-281.91 -36.02 -237.58 -49.97 -192 -55 C-190.87 -55.13 -189.73 -55.26 -188.56 -55.4 C-121.06 -61.9 -54.86 -37.93 0 0 Z M-363 92.11 C-373.74 98.03 -384.68 103.56 -395.61 109.14 C-397.2 109.95 -398.79 110.76 -400.38 111.58 C-401.15 111.97 -401.92 112.36 -402.71 112.77 C-407.47 115.21 -412.21 117.69 -416.93 120.23 C-497.15 163.36 -578.8 177.95 -669 180 C-669 182.31 -669 184.62 -669 187 C-668.05 187.01 -667.11 187.01 -666.13 187.02 C-653.63 187.1 -641.13 187.2 -628.62 187.31 C-628.11 187.32 -628.11 187.32 -625.51 187.34 C-592.91 187.64 -560.34 188.37 -527.76 189.46 C-440.72 192.36 -357.74 190.28 -211.58 154.08 C-179.58 145.81 -147.69 138 -115 133 C-114.26 132.89 -113.53 132.77 -112.77 132.66 C-91.27 129.38 -69.71 127.84 -48 127 C-47.1 126.96 -46.2 126.93 -45.28 126.89 C-40.17 126.71 -35.1 126.8 -30 127 C-28.8 127.05 -27.6 127.09 -26.37 127.14 C5.24 128.43 36.02 132.5 67 139 C68.17 139.24 69.34 139.48 70.55 139.73 C105.17 146.87 139.15 157.03 173.02 167.06 C190.24 172.15 207.56 176.75 225 181 C226.19 181.29 227.37 181.58 228.6 181.88 C242.08 185.15 255.61 187.72 269.31 189.81 C269.65 189.87 269.65 189.87 271.39 190.13 C280.59 191.53 289.71 192.48 299 193 C296.05 191.36 293.51 190.61 290.19 190.1 C232.99 180.59 180.22 154.71 131 125 C129.95 124.37 128.91 123.74 127.83 123.09 C117.69 116.99 107.61 110.81 97.71 104.33 C86.95 97.32 75.96 90.68 65 84 C64.24 83.54 63.49 83.08 62.71 82.6 C58.49 80.03 54.26 77.5 50 75 C49.25 74.56 48.49 74.12 47.71 73.66 C-45.08 19.49 -142.48 3.05 -363 92.11 Z M-22 165 C-23.27 165.2 -24.53 165.4 -25.84 165.6 C-77.07 173.73 -125.27 191.4 -173.67 209.52 C-269.34 245.29 -356.24 256.34 -480.25 237.46 C-540.41 228.03 -540.41 228.03 -567 226 C-567.71 225.94 -568.42 225.89 -569.15 225.83 C-602.36 223.21 -635.71 223.79 -669 224 C-669 226.31 -669 228.62 -669 231 C-668.72 231.01 -668.72 231.01 -667.32 231.06 C-563.35 234.53 -475.3 258.41 -383.01 307.35 C-373.52 312.38 -363.98 317.32 -354.43 322.23 C-352.21 323.38 -349.99 324.53 -347.77 325.69 C-290.49 355.54 -226.7 376.51 -162.59 357.28 C-142 350.76 -123.11 340.08 -106 327 C-105.69 326.77 -105.69 326.77 -104.15 325.6 C-92.12 316.47 -80.77 306.57 -69.65 296.37 C-66.09 293.19 -62.39 290.2 -58.67 287.21 C-56.1 285.08 -53.64 282.88 -51.19 280.62 C-45.61 275.55 -39.71 270.95 -33.75 266.36 C-32.11 265.08 -30.48 263.79 -28.85 262.5 C23.66 221.18 86.93 198.71 153.81 198.81 C154.58 198.81 155.34 198.81 156.13 198.81 C193.95 198.89 232.4 203.82 268.79 214.21 C269.24 214.33 269.24 214.33 271.49 214.96 C272.27 215.19 273.05 215.41 273.85 215.64 C276.24 216.04 277.7 215.65 280 215 C278.75 214.62 277.51 214.25 276.22 213.86 C270.4 212.1 264.57 210.33 258.75 208.56 C258.22 208.4 258.22 208.4 255.54 207.59 C243.59 203.96 231.67 200.29 219.81 196.38 C171.49 180.57 121.58 168.56 71 163 C70.05 162.9 69.11 162.79 68.13 162.68 C38.72 159.94 7.16 160.25 -22 165 Z "/>
+    </g>
+  </g>
+  <text class="tt" x="60" y="35">Why green CI is not enough: design-fidelity benchmarks</text>
+  <text class="kicker" x="1232" y="32" text-anchor="end">REMIT BY LVLUP</text>
+  <g transform="translate(1242, 16) scale(0.34375)">
+    <path class="lvlup-body" d="M14.23 40.23L7.77 33.77Q6 32 7.77 30.23L15.73 22.27Q17.5 20.5 19.27 22.27L38.23 41.23Q40 43 40 45.5L40 55.5Q40 58 37.5 58L26.5 58Q24 58 24 55.5L24 36.5Q24 34 22.23 35.77L17.77 40.23Q16 42 14.23 40.23Z"/>
+    <path class="lvlup-wing" d="M23.77 14.23L30.23 7.77Q32 6 33.77 7.77L56.23 30.23Q58 32 56.23 33.77L49.77 40.23Q48 42 46.23 40.23L23.77 17.77Q22 16 23.77 14.23Z"/>
+    <g clip-path="url(#bm-lvlup-body-clip)" class="lvlup-shade">
+      <path d="M-8 -8L72 -8L72 72L-8 72ZM3.77 30.77L10.23 37.23Q12 39 13.77 37.23L18.23 32.77Q20 31 20 33.5L20 52.5Q20 55 22.5 55L33.5 55Q36 55 36 52.5L36 42.5Q36 40 34.23 38.23L15.27 19.27Q13.5 17.5 11.73 19.27L3.77 27.23Q2 29 3.77 30.77Z" fill-rule="evenodd" clip-path="url(#bm-lvlup-underside-zone)"/>
+      <path d="M12.5 38.5L18.73 32.27Q20.5 30.5 22.27 32.27L22.94 32.94Q24 34 24 35.5L24 46L4 46Z"/>
+    </g>
+    <path class="lvlup-wing-shade" d="M-8 -8L72 -8L72 72L-8 72ZM26.23 4.77L19.77 11.23Q18 13 19.77 14.77L42.23 37.23Q44 39 45.77 37.23L52.23 30.77Q54 29 52.23 27.23L29.77 4.77Q28 3 26.23 4.77Z" fill-rule="evenodd" clip-path="url(#bm-lvlup-wing-clip)"/>
+  </g>
+  <line class="hair" x1="16" y1="54" x2="1264" y2="54"/>
+
+  <!-- Top KPI Strip -->
+  <rect class="card" x="16" y="72" width="404" height="114" rx="10"/>
+  <text class="kpi-label" x="36" y="98">HELD-OUT PUBLIC CI</text>
+  <text class="kpi-num" x="36" y="144">32 / 32</text>
+  <text class="kpi-sub" x="36" y="169">Every build passed CI — yet 45.8% of obligations failed.</text>
+
+  <rect class="card-accent" x="438" y="72" width="404" height="114" rx="10"/>
+  <text class="kpi-label" x="458" y="98">EXPLICIT PRE-BUILD ANSWERS</text>
+  <text class="kpi-num-accent" x="458" y="144">41% fewer</text>
+  <text class="kpi-sub" x="458" y="169">Violations fell from 27/59 (45.8%) to 16/59 (27.1%).</text>
+
+  <rect class="card" x="860" y="72" width="404" height="114" rx="10"/>
+  <text class="kpi-label" x="880" y="98">PRIOR SETTLED DECISIONS</text>
+  <text class="kpi-num" x="880" y="144">6 / 6</text>
+  <text class="kpi-sub" x="880" y="169">100% of prior-aware asks reused settled choices.</text>
+
+  <!-- Left Panel: Violation Rate Bar Chart -->
+  <rect class="panel" x="16" y="206" width="724" height="414" rx="10"/>
+  <rect class="pill-bg" x="36" y="226" width="26" height="17" rx="8.5"/>
+  <text class="pill-num" x="49" y="238">01</text>
+  <text class="stg" x="69" y="238">OBLIGATION VIOLATION RATE (LOWER IS BETTER)</text>
+
+  <!-- Gridlines (0% at x=40, 50% at x=560 -> 10.4 px per 1%) -->
+  <line class="grid" x1="40" y1="264" x2="40" y2="532"/>
+  <line class="grid" x1="144" y1="264" x2="144" y2="532"/>
+  <line class="grid" x1="248" y1="264" x2="248" y2="532"/>
+  <line class="grid" x1="352" y1="264" x2="352" y2="532"/>
+  <line class="grid" x1="456" y1="264" x2="456" y2="532"/>
+  <line class="grid" x1="560" y1="264" x2="560" y2="532"/>
+
+  <!-- Bar 1: Blanket approval (45.8% = 476px) -->
+  <text class="bar-label" x="40" y="280">Public CI alone (blanket approval)</text>
+  <text class="bar-sub" x="720" y="280" text-anchor="end">held-out · 27 / 59</text>
+  <rect class="bar-track" x="40" y="290" width="520" height="24" rx="4"/>
+  <rect class="bar-alert" x="40" y="290" width="476" height="24" rx="4"/>
+  <text class="bar-val-accent" x="574" y="307">45.8%</text>
+
+  <!-- Bar 2: Explicit pre-build answers (27.1% = 282px) -->
+  <text class="bar-label" x="40" y="346">Explicit pre-build answers (capsule)</text>
+  <text class="bar-sub" x="720" y="346" text-anchor="end">held-out · 16 / 59</text>
+  <rect class="bar-track" x="40" y="356" width="520" height="24" rx="4"/>
+  <rect class="bar-mid" x="40" y="356" width="282" height="24" rx="4"/>
+  <text class="bar-val" x="574" y="373">27.1%</text>
+  <rect class="tag-bg" x="634" y="358" width="84" height="20" rx="10"/>
+  <text class="tag-fg" x="676" y="372">-18.6 pp</text>
+
+  <!-- Bar 3: Small-model baseline (24.9% = 259px) -->
+  <text class="bar-label" x="40" y="412">Small model, no decision record (Haiku)</text>
+  <text class="bar-sub" x="720" y="412" text-anchor="end">baseline · 44 / 177</text>
+  <rect class="bar-track" x="40" y="422" width="520" height="24" rx="4"/>
+  <rect class="bar-muted" x="40" y="422" width="259" height="24" rx="4"/>
+  <text class="bar-val" x="574" y="439">24.9%</text>
+
+  <!-- Bar 4: Small model + recorded decisions & checks (0.6% = 8px min visible) -->
+  <text class="bar-label" x="40" y="478">Small model + recorded decisions &amp; checks</text>
+  <text class="bar-sub" x="720" y="478" text-anchor="end">baseline · 1 / 177</text>
+  <rect class="bar-track" x="40" y="488" width="520" height="24" rx="4"/>
+  <rect class="bar-good" x="40" y="488" width="8" height="24" rx="3"/>
+  <text class="bar-val" x="574" y="505">0.6%</text>
+  <rect class="tag-good-bg" x="634" y="490" width="84" height="20" rx="10"/>
+  <text class="tag-good-fg" x="676" y="504">-98% faults</text>
+
+  <!-- Axis labels -->
+  <text class="axis" x="40" y="550">0%</text>
+  <text class="axis" x="144" y="550">10%</text>
+  <text class="axis" x="248" y="550">20%</text>
+  <text class="axis" x="352" y="550">30%</text>
+  <text class="axis" x="456" y="550">40%</text>
+  <text class="axis" x="560" y="550">50%</text>
+
+  <line class="hair" x1="36" y1="568" x2="720" y2="568"/>
+  <text class="body-muted" x="36" y="592">Public CI stayed green on all 32 held-out trees — including an omitted prerequisite</text>
+  <text class="body-muted" x="36" y="608">and rejected check tables.</text>
+
+  <!-- Right Panel: Root Cause Breakdown -->
+  <rect class="panel" x="758" y="206" width="506" height="414" rx="10"/>
+  <rect class="pill-bg" x="778" y="226" width="26" height="17" rx="8.5"/>
+  <text class="pill-num" x="791" y="238">02</text>
+  <text class="stg" x="811" y="238">WHY THE 16 REMAINING VIOLATIONS HAPPENED</text>
+
+  <!-- Stacked bar (width = 466px: 13/16 = 379px, 3/16 = 87px) -->
+  <rect class="bar-alert" x="778" y="268" width="377" height="36" rx="5"/>
+  <text class="seg-text-light" x="966" y="290">13 / 16 · MISSED QUESTIONS (81%)</text>
+  <rect class="bar-good" x="1159" y="268" width="85" height="36" rx="5"/>
+  <text class="seg-text-light" x="1201" y="290">3 / 16</text>
+
+  <!-- Breakdown items -->
+  <rect class="bar-alert" x="778" y="328" width="10" height="10" rx="2"/>
+  <text class="bar-label" x="798" y="338">81% — Unasked pre-build forks (13 of 16)</text>
+  <text class="body-muted" x="798" y="358">The builder followed what was asked; the gap was</text>
+  <text class="body-muted" x="798" y="375">question coverage. Now addressed by analyze-design</text>
+  <text class="body-muted" x="798" y="392">scanning source, tests, mockups, and precedent first.</text>
+
+  <rect class="bar-good" x="778" y="416" width="10" height="10" rx="2"/>
+  <text class="bar-label" x="798" y="426">19% — Builder execution misses (3 of 16)</text>
+  <text class="body-muted" x="798" y="446">Addressed by fail-closed verify-claim preflight and</text>
+  <text class="body-muted" x="798" y="463">counterfactual probes at settle.</text>
+
+  <!-- Honest caveat callout -->
+  <rect class="callout" x="778" y="492" width="466" height="106" rx="8"/>
+  <text class="kpi-label" x="796" y="516">CAPSULE VS. PLAIN TEXT (HONEST BOUNDARY)</text>
+  <text class="body" x="796" y="538">With identical explicit answers, equivalence was inconclusive</text>
+  <text class="body" x="796" y="556">(16/59 vs. 14/59, 0.0 to +7.3 pp). The capsule’s advantage is</text>
+  <text class="body" x="796" y="574">operational: Merkle slices, preflight, and Git-pinned receipts.</text>
+
+  <!-- Footer -->
+  <line class="hair" x1="16" y1="642" x2="1264" y2="642"/>
+  <text class="foot" x="16" y="666">Source: lvlup-sw/remit#2395 · 32 held-out trees (4 paired conditions) · Haiku baseline n = 177 · precedent reuse n = 6</text>
+</svg>
