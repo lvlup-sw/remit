@@ -1,0 +1,436 @@
+/**
+ * Stateless pre-approval validator (`validate-plan`).
+ * Validates a draft design record before human approval and appends zero ledger events.
+ * Checks Markdown heading boundaries, including fenced `remit-plan-v1` blocks bleeding into the last section.
+ * Also validates `CheckDomain` limits, `tier: 'fork'` explicit-answer rules, boundary limit coverage, and `testFiles` against `.remit.yml`.
+ */
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { contentDigest } from '../../contract/capsule/capsule-digest.js';
+import { resolveVerificationProfile } from '../../config/verification-profile.js';
+import type { DispatchContext } from '../../dispatch/core/dispatch.js';
+import type { ToolResult } from '../../format.js';
+import {
+  uncoveredCheckLimits,
+  type CheckLimit,
+  type UnitCheck,
+} from '../../workflow/design-record/decision-check.js';
+import { readDesignRecord } from '../../workflow/design-record/read.js';
+import { designUnitReference, type DesignRecordSnapshot, type SourceSpan } from '../../workflow/design-record/schema.js';
+import { matchesAnyGlob, testPathWellFormednessError } from '../../workflow/design-record/test-path.js';
+import { validateDesignRecord, type PlanFinding } from '../../workflow/design-record/validate.js';
+import type { VerificationProfile } from '../../workflow/verification/profile.js';
+import { loadCheckoutConfig } from '../prepare/prepare-scope.js';
+import { MAX_RAW_RATIONALE_BYTES } from '../prepare/packet-synthesis.js';
+import {
+  ValidatePlanByteSpanSchema,
+  ValidatePlanInputSchema,
+  ValidatePlanIssueSchema,
+  ValidatePlanOutputSchema,
+  type ValidatePlanByteSpan,
+  type ValidatePlanInput,
+  type ValidatePlanIssue,
+  type ValidatePlanOutput,
+} from './schemas.js';
+
+export {
+  ValidatePlanByteSpanSchema,
+  ValidatePlanInputSchema,
+  ValidatePlanIssueSchema,
+  ValidatePlanOutputSchema,
+  type ValidatePlanByteSpan,
+  type ValidatePlanInput,
+  type ValidatePlanIssue,
+  type ValidatePlanOutput,
+};
+
+/** Optional test seams for `validate-plan`. */
+export interface ValidatePlanDeps {
+  readonly verificationProfile?: VerificationProfile;
+}
+
+/** Format one uncovered domain limit into concise repair instructions. */
+function formatLimit(limit: CheckLimit): string {
+  return 'length' in limit ? `${limit.path}.length=${limit.length}` : `${limit.path}=${JSON.stringify(limit.value)}`;
+}
+
+/** Derive an actionable fix for one whole-plan finding. */
+function fixForFinding(finding: PlanFinding, snapshot: DesignRecordSnapshot): string {
+  switch (finding.code) {
+    case 'DEPENDENCY_CYCLE':
+      return `Break the dependency cycle among ${finding.taskIds.join(', ')} in tasks[].blockedBy.`;
+    case 'PARALLEL_FILE_CONFLICT':
+      return `Give parallel tasks ${finding.taskIds.join(' and ')} disjoint files[], or set parallelizable: false / add blockedBy.`;
+    case 'UNKNOWN_APPLIES_TO':
+      return `Update appliesTo on ${finding.decisionIds?.join(', ') ?? 'the decision'} to reference declared requirement or task IDs.`;
+    case 'INVALID_DECISION_STRUCTURE': {
+      const id = finding.decisionIds?.[0];
+      if (finding.message.includes('fork')) {
+        return `Set status: "answered" with an explicit "answer" (or status: "delegated") on fork decision '${id ?? ''}'.`;
+      }
+      if (finding.message.includes('answer')) {
+        return `Provide a non-empty "answer" field on answered decision '${id ?? ''}'.`;
+      }
+      return `Fix decision '${id ?? ''}' structure to match DesignDecisionSchema (${finding.message}).`;
+    }
+    case 'INVALID_DECISION_CHECK':
+    case 'INVALID_REQUIREMENT_CHECK': {
+      const unitId = finding.decisionIds?.[0] ?? finding.requirementIds[0] ?? 'unit';
+      if (finding.message.includes('Uncovered boundary limits')) {
+        const check: UnitCheck | undefined = finding.decisionIds?.[0]
+          ? snapshot.decisions?.find((d) => d.id === finding.decisionIds?.[0])?.check
+          : snapshot.requirementChecks?.find((r) => r.id === finding.requirementIds[0])?.check;
+        const missing = check?.kind === 'testgen' ? uncoveredCheckLimits(check).map(formatLimit).join(', ') : '';
+        return `Add cases covering [${missing || 'all threshold bounds'}] to '${unitId}'.check.cases, or set waiveBoundaryCoverage: true.`;
+      }
+      return `Repair '${unitId}'.check domains/cases so every case lies inside its declared CheckDomain and inputs are unique.`;
+    }
+    default:
+      return `Resolve ${finding.code}: ${finding.message}`;
+  }
+}
+
+/** Collect byte spans and check for `remit-plan-v1` fence bleeding or oversized DR rationales. */
+function inspectMarkdownSpans(
+  rawText: string,
+  snapshot: DesignRecordSnapshot,
+): { readonly byteSpans: ValidatePlanByteSpan[]; readonly issues: ValidatePlanIssue[] } {
+  const issues: ValidatePlanIssue[] = [];
+  const byteSpans: ValidatePlanByteSpan[] = [
+    {
+      kind: 'plan',
+      id: 'remit-plan-v1',
+      start: snapshot.planSpan.start,
+      end: snapshot.planSpan.end,
+      startLine: snapshot.planSpan.startLine,
+      endLine: snapshot.planSpan.endLine,
+      bytes: Buffer.byteLength(rawText.slice(snapshot.planSpan.start, snapshot.planSpan.end), 'utf8'),
+    },
+  ];
+
+  for (const def of snapshot.definitions) {
+    const bodyText = rawText.slice(def.bodySpan.start, def.bodySpan.end);
+    const trimmed = bodyText.trim();
+    const rawStatement = trimmed.length === 0 ? def.title : `${def.title}\n${trimmed}`;
+    const bytes = Buffer.byteLength(rawStatement, 'utf8');
+    const overlapsPlan =
+      def.bodySpan.start < snapshot.planSpan.end && def.bodySpan.end > snapshot.planSpan.start;
+    byteSpans.push({
+      kind: 'requirement',
+      id: def.id,
+      start: def.bodySpan.start,
+      end: def.bodySpan.end,
+      startLine: def.bodySpan.startLine,
+      endLine: def.bodySpan.endLine,
+      bytes,
+      overlapsPlan,
+    });
+    if (overlapsPlan) {
+      issues.push({
+        code: 'PLAN_FENCE_BLEEDS_INTO_RATIONALE',
+        severity: 'error',
+        unitId: def.id,
+        span: def.bodySpan,
+        message: `Requirement '${def.id}' bodySpan (${bytes} bytes) overlaps the fenced remit-plan-v1 block.`,
+        fix: `Add a closing Markdown heading (for example '## Tasks') immediately before \`\`\`remit-plan-v1 so the plan fence does not bleed into '${def.id}'.`,
+      });
+    } else if (bytes > MAX_RAW_RATIONALE_BYTES) {
+      issues.push({
+        code: 'RATIONALE_EXCEEDS_BYTE_LIMIT',
+        severity: 'error',
+        unitId: def.id,
+        span: def.bodySpan,
+        message: `Requirement '${def.id}' rationale is ${bytes} UTF-8 bytes, exceeding the ${MAX_RAW_RATIONALE_BYTES}-byte limit.`,
+        fix: `Trim '${def.id}' prose to <= ${MAX_RAW_RATIONALE_BYTES} UTF-8 bytes or split it into separate DR sections.`,
+      });
+    }
+  }
+
+  for (const task of snapshot.tasks) {
+    byteSpans.push({
+      kind: 'task',
+      id: task.id,
+      start: task.span.start,
+      end: task.span.end,
+      startLine: task.span.startLine,
+      endLine: task.span.endLine,
+      bytes: Buffer.byteLength(rawText.slice(task.span.start, task.span.end), 'utf8'),
+    });
+  }
+  for (const decision of snapshot.decisions ?? []) {
+    byteSpans.push({
+      kind: 'decision',
+      id: decision.id,
+      start: decision.span.start,
+      end: decision.span.end,
+      startLine: decision.span.startLine,
+      endLine: decision.span.endLine,
+      bytes: Buffer.byteLength(rawText.slice(decision.span.start, decision.span.end), 'utf8'),
+    });
+  }
+
+  return { byteSpans, issues };
+}
+
+/** Validate declared task `testFiles` and `kind: 'test'` paths against the verification profile. */
+function inspectTestFiles(
+  snapshot: DesignRecordSnapshot,
+  profile: VerificationProfile,
+): ValidatePlanIssue[] {
+  const issues: ValidatePlanIssue[] = [];
+  const globsTerm = profile.tests.globs;
+  if (globsTerm.state === 'unresolved') {
+    issues.push({
+      code: 'TEST_GLOBS_UNRESOLVED',
+      severity: 'error',
+      message: globsTerm.reason,
+      fix: 'Configure verification.tests.globs in .remit.yml with at least one matching test glob.',
+    });
+    return issues;
+  }
+  const probeGlobs = profile.tests.probe.globs;
+  const checkPath = (file: string, unitId: string, kind: 'task' | 'decision' | 'requirement', span: SourceSpan): void => {
+    const problem = testPathWellFormednessError(file, globsTerm.globs);
+    if (problem !== null) {
+      issues.push({
+        code: 'INVALID_TEST_FILE',
+        severity: 'error',
+        unitId,
+        path: file,
+        span,
+        message: `${kind === 'task' ? 'Task' : kind === 'decision' ? 'Decision' : 'Requirement'} '${unitId}' declares test path '${file}': ${problem}.`,
+        fix: `Use a repo-relative test path matching verification.tests.globs (${globsTerm.globs.join(', ')}).`,
+      });
+      return;
+    }
+    if (probeGlobs !== undefined && probeGlobs.length > 0 && !matchesAnyGlob(file, probeGlobs)) {
+      issues.push({
+        code: 'TEST_FILE_NOT_IN_PROBE_GLOBS',
+        severity: 'error',
+        unitId,
+        path: file,
+        span,
+        message: `Test path '${file}' on '${unitId}' does not match verification.tests.probe.globs (${probeGlobs.join(', ')}).`,
+        fix: `Rename '${file}' to match [${probeGlobs.join(', ')}] or update verification.tests.probe.globs in .remit.yml.`,
+      });
+    }
+  };
+
+  for (const task of snapshot.tasks) {
+    for (const file of task.testFiles) {
+      checkPath(file, task.id, 'task', task.span);
+    }
+  }
+  for (const decision of snapshot.decisions ?? []) {
+    if (decision.check?.kind === 'test') {
+      checkPath(decision.check.path, decision.id, 'decision', decision.span);
+    }
+  }
+  for (const reqCheck of snapshot.requirementChecks ?? []) {
+    if (reqCheck.check.kind === 'test') {
+      const span = snapshot.definitions.find((d) => d.id === reqCheck.id)?.span ?? snapshot.planSpan;
+      checkPath(reqCheck.check.path, reqCheck.id, 'requirement', span);
+    }
+  }
+  return issues;
+}
+
+/** Pure stateless validator for draft design bytes against optional verification profile. */
+export function validatePlanBytes(
+  bytes: Uint8Array,
+  reference: string,
+  options: {
+    readonly featureId?: string;
+    readonly designVersion?: number;
+    readonly requireBoundaryCoverage?: boolean;
+    readonly verificationProfile?: VerificationProfile;
+  } = {},
+): ValidatePlanOutput {
+  const computedApprovalDigest = createHash('sha256').update(bytes).digest('hex');
+  const verificationProfileDigest = options.verificationProfile === undefined
+    ? undefined
+    : contentDigest(options.verificationProfile);
+  const read = readDesignRecord(bytes, reference);
+  if (read.kind === 'untyped') {
+    const issue: ValidatePlanIssue = {
+      code: 'UNTYPED_DESIGN_RECORD',
+      severity: 'error',
+      message: `Design record '${reference}' has no \`\`\`remit-plan-v1 block.`,
+      fix: 'Add a fenced ```remit-plan-v1 JSON block under a closing heading (e.g. ## Tasks).',
+    };
+    return {
+      valid: false,
+      issues: [issue],
+      byteSpans: [],
+      computedApprovalDigest,
+      ...(verificationProfileDigest === undefined ? {} : { verificationProfileDigest }),
+      summary: `Invalid draft '${reference}': missing remit-plan-v1 block.`,
+    };
+  }
+  if (read.kind === 'invalid') {
+    const issue: ValidatePlanIssue = {
+      code: 'INVALID_DESIGN_RECORD',
+      severity: 'error',
+      message: read.message,
+      fix: `Fix the typed plan syntax or schema error in '${reference}': ${read.message}`,
+    };
+    return {
+      valid: false,
+      issues: [issue],
+      byteSpans: [],
+      computedApprovalDigest,
+      ...(verificationProfileDigest === undefined ? {} : { verificationProfileDigest }),
+      summary: `Invalid draft '${reference}': ${read.message}`,
+    };
+  }
+
+  const snapshot = read.snapshot;
+  const rawText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  const { byteSpans, issues } = inspectMarkdownSpans(rawText, snapshot);
+
+  const unitReference = (id: string) =>
+    designUnitReference(options.featureId ?? 'draft', id, options.designVersion ?? 1);
+  const validation = validateDesignRecord(snapshot, {
+    requireBoundaryCoverage: options.requireBoundaryCoverage ?? true,
+    unitReference,
+  });
+
+  for (const finding of validation.findings) {
+    const unitId = finding.decisionIds?.[0] ?? finding.requirementIds[0] ?? finding.taskIds[0];
+    issues.push({
+      code: finding.code,
+      severity: 'error',
+      message: finding.message,
+      fix: fixForFinding(finding, snapshot),
+      ...(unitId === undefined ? {} : { unitId }),
+      span: finding.span,
+    });
+  }
+
+  for (const decision of snapshot.decisions ?? []) {
+    if (decision.tier === 'fork' && decision.contrast === undefined) {
+      issues.push({
+        code: 'FORK_MISSING_CONTRAST',
+        severity: 'warning',
+        unitId: decision.id,
+        span: decision.span,
+        message: `Fork decision '${decision.id}' has no contrastive frame (input, optionA, optionB).`,
+        fix: `Add contrast: { input, optionA, optionB, frame } to fork decision '${decision.id}' so reviewers can verify the concrete divergence.`,
+      });
+    }
+  }
+
+  if (options.verificationProfile !== undefined) {
+    issues.push(...inspectTestFiles(snapshot, options.verificationProfile));
+  }
+
+  const errorCount = issues.filter((issue) => issue.severity === 'error').length;
+  const warningCount = issues.filter((issue) => issue.severity === 'warning').length;
+  const valid = errorCount === 0;
+  return {
+    valid,
+    issues,
+    byteSpans,
+    computedApprovalDigest,
+    ...(verificationProfileDigest === undefined ? {} : { verificationProfileDigest }),
+    summary: valid
+      ? `Draft '${reference}' is valid for human approval (${snapshot.tasks.length} task(s), ${warningCount} warning(s)).`
+      : `Draft '${reference}' failed pre-approval validation with ${errorCount} error(s) and ${warningCount} warning(s).`,
+  };
+}
+
+/**
+ * Stateless pre-approval handler (`validate-plan`).
+ * Reads the draft design file and checkout `.remit.yml` with zero ledger mutations.
+ */
+export async function handleValidatePlan(
+  raw: Record<string, unknown>,
+  _stateDir: string,
+  _ctx?: DispatchContext,
+  deps: ValidatePlanDeps = {},
+): Promise<ToolResult> {
+  const parsed = ValidatePlanInputSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: { code: 'INVALID_INPUT', message: parsed.error.message } };
+  }
+  const input = parsed.data;
+  const reference = input.designRef ?? input.designPath ?? 'inline-design.md';
+
+  let profile: VerificationProfile | undefined = deps.verificationProfile;
+  let configIssue: ValidatePlanIssue | undefined;
+  if (input.repoRoot !== undefined && profile === undefined) {
+    const loaded = loadCheckoutConfig(input.repoRoot);
+    if (!loaded.ok) {
+      configIssue = {
+        code: 'CONFIG_INVALID',
+        severity: 'error',
+        message: loaded.refusal.message,
+        fix: 'Fix or remove the invalid .remit.yml in the checkout root.',
+      };
+    } else {
+      profile = resolveVerificationProfile(input.repoRoot, { loadConfig: () => loaded.config.outcome });
+    }
+  }
+
+  let bytes: Uint8Array;
+  if (input.text !== undefined) {
+    bytes = Buffer.from(input.text, 'utf8');
+  } else {
+    const root = path.resolve(input.repoRoot!);
+    const target = path.resolve(root, reference);
+    const relative = path.relative(root, target);
+    if (relative === '' || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return {
+        success: false,
+        error: { code: 'INVALID_INPUT', message: `Design reference '${reference}' escapes repoRoot.` },
+      };
+    }
+    try {
+      bytes = await readFile(target);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return {
+        success: true,
+        data: {
+          valid: false,
+          issues: [
+            ...(configIssue === undefined ? [] : [configIssue]),
+            {
+              code: 'DESIGN_FILE_UNREADABLE',
+              severity: 'error',
+              path: reference,
+              message: `Cannot read design file '${reference}': ${msg}`,
+              fix: `Ensure '${reference}' exists inside '${root}' and is readable.`,
+            },
+          ],
+          byteSpans: [],
+          summary: `Cannot read draft '${reference}'.`,
+        } satisfies ValidatePlanOutput,
+      };
+    }
+  }
+
+  const result = validatePlanBytes(bytes, reference, {
+    ...(input.featureId === undefined ? {} : { featureId: input.featureId }),
+    ...(input.designVersion === undefined ? {} : { designVersion: input.designVersion }),
+    ...(input.requireBoundaryCoverage === undefined ? {} : { requireBoundaryCoverage: input.requireBoundaryCoverage }),
+    ...(profile === undefined ? {} : { verificationProfile: profile }),
+  });
+
+  if (configIssue !== undefined) {
+    const issues = [configIssue, ...result.issues];
+    return {
+      success: true,
+      data: {
+        ...result,
+        valid: false,
+        issues,
+        summary: `Draft '${reference}' failed validation due to invalid .remit.yml and ${result.issues.length} plan issue(s).`,
+      } satisfies ValidatePlanOutput,
+    };
+  }
+
+  return { success: true, data: result };
+}

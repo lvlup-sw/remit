@@ -568,6 +568,10 @@ describe('TOOL_REGISTRY', () => {
       'prepare',
       'read_prepared_capsule',
       'settle',
+      'validate_plan',
+      'verify_claim',
+      'analyze_design',
+      'propose_decision',
       'feedback',
       'inspect',
       'export',
@@ -635,6 +639,10 @@ describe('TOOL_REGISTRY', () => {
         'prepare',
         'read_prepared_capsule',
         'settle',
+        'validate_plan',
+        'verify_claim',
+        'analyze_design',
+        'propose_decision',
         'feedback',
         'inspect',
         'export',
@@ -1917,6 +1925,10 @@ const EXPECTED_EFFECTIVE_BUDGETS: Readonly<Record<string, number>> = {
   'remit.prepare': 8000,
   'remit.read_prepared_capsule': 8000,
   'remit.settle': 1000,
+  'remit.validate_plan': 8000,
+  'remit.verify_claim': 8000,
+  'remit.analyze_design': 8000,
+  'remit.propose_decision': 4000,
   'remit.feedback': 2000,
   'remit.inspect': 2000,
   'remit.export': 2000,
@@ -1991,11 +2003,15 @@ describe('registry economy budgets', () => {
     ).sort();
     expect(declared).toEqual(
       [
+        'remit.analyze_design',
         'remit.describe',
         'remit.design',
         'remit.prepare',
+        'remit.propose_decision',
         'remit.read_prepared_capsule',
         'remit.settle',
+        'remit.validate_plan',
+        'remit.verify_claim',
       ].sort(),
     );
   });
@@ -2190,6 +2206,49 @@ const BASELINE_DATA_BY_ACTION: Readonly<Record<string, Record<string, unknown>>>
   'remit.onboard': {
     greenfield: false, dryRun: true, plan: { steps: [] }, durationMs: 0,
   },
+  'remit.validate_plan': {
+    valid: true, issues: [], byteSpans: [], summary: 'valid',
+  },
+  'remit.verify_claim': {
+    passed: true,
+    taskId: 'T-01',
+    capsuleVersion: 1,
+    checks: { scopeOk: true, contractsOk: true, checkTablesOk: true, baseRunsOk: true, perturbationOk: true },
+    perturbationSummaries: [],
+    issues: [],
+    durationMs: 1,
+  },
+  'remit.analyze_design': {
+    candidates: [],
+    settledPrecedents: [],
+    proposedSupersedes: [],
+    pruned: [],
+    omittedCount: 0,
+    budgetK: 12,
+    counts: {
+      extracted: 0, pruned: 0, surviving: 0, selected: 0, forks: 0, recommended: 0,
+      byLens: { boundary: 0, frame: 0, 'cross-artifact': 0, constructive: 0 },
+    },
+    modelUsed: false,
+    warnings: [],
+  },
+  'remit.propose_decision': {
+    operationId: 'propose-decision:op-1',
+    streamId: 'feat-x',
+    capsuleVersion: 1,
+    baseRootDigest: 'a'.repeat(64),
+    taskId: 'T-01',
+    decisionId: 'D-esc-1',
+    deviationId: 'esc:1',
+    affectedTasks: ['T-01'],
+    siblingTasksPreserved: [],
+    question: 'Empty input?',
+    tier: 'fork',
+    contrast: { input: '', optionA: 'reject', optionB: 'empty', frame: 'validation' },
+    defaultOption: 'reject',
+    tailSequence: 1,
+    status: 'pending-resolution',
+  },
 };
 
 /**
@@ -2201,8 +2260,8 @@ describe('typed output schemas admit the baseline data and the capped data', () 
    * Pins the count of typed-output actions, so a new typed action or a lost one fails here.
    * The count grows when a new action declares its `data`. Each typed action needs a baseline fixture, and each fixture names a typed action.
    */
-  it('twelve actions declare a typed data schema, and each one has a baseline fixture', () => {
-    expect(TYPED_OUTPUT_ACTIONS).toHaveLength(12);
+  it('sixteen actions declare a typed data schema, and each one has a baseline fixture', () => {
+    expect(TYPED_OUTPUT_ACTIONS).toHaveLength(16);
     expect(TYPED_OUTPUT_ACTIONS.map(([key]) => key).sort()).toEqual(Object.keys(BASELINE_DATA_BY_ACTION).sort());
   });
 
@@ -2455,6 +2514,7 @@ describe('AutoEmission role, owner, and recovery expiry', () => {
 
     expect(multiDeclarer.map(([event]) => event).sort()).toEqual([
       'admission.evidence-recorded',
+      'deviation.proposed',
       'gate.executed',
       'onboard.executed',
       'onboard.requested',

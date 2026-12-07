@@ -1,17 +1,126 @@
-/** Runs the named tests of accepted decisions against the exact integration commit. */
+/** Runs approved decision and requirement tests against the integration tip with perturbation checks. */
 import { earlierCheckedDecisions } from '../../projections/views/design-units/read.js';
 import { settledBundleRefOf } from '../../projections/views/design-units/settled.js';
 import { decodeSettlementBundle } from './settlement-bundle.js';
-import { compareCheckTables, MAX_CHANGED_BYTES, MAX_CHANGED_FILES, taskCheckPaths } from './check-tables.js';
+import {
+  boundFileChecksOf,
+  boundTestgenChecksOf,
+  compareCheckTables,
+  MAX_CHANGED_BYTES,
+  MAX_CHANGED_FILES,
+  taskCheckPaths,
+  type BoundTestgenRequest,
+} from './check-tables.js';
+import { classifyBaseFailure, perturbationSummary, perturbCheckCases } from './oracle-perturbation.js';
 import type { SettlementClaim } from './adjudicate.js';
-import type { CheckedDecision } from '../../contract/verification/decision-run.js';
+import type { CheckedDecision, PerturbationSummary } from '../../contract/verification/decision-run.js';
 import type { EventStore } from '../../events/store.js';
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
+import { canonicalCheckJson, type UnitKind } from '../../workflow/design-record/decision-check.js';
 import { runApprovedCheck } from '../verification/check-executor.js';
 import { createGitObserver } from '../../utils/git-observer.js';
 
-/** A refusal or failed check names its decision. Only the pinned probe command can execute. */
+interface ScheduledCheck {
+  readonly taskId: string;
+  readonly unitKind: UnitKind;
+  readonly decisionId: string;
+  readonly path: string;
+  readonly priorBlob?: string;
+  readonly request?: BoundTestgenRequest;
+}
+
+/** Temporarily bind perturbation environment variables around a single check execution. */
+async function withPerturbationEnv<T>(
+  env: { readonly caseIndex: number; readonly overrideExpectedJson: string; readonly propertyRef: string },
+  fn: () => Promise<T>,
+): Promise<T> {
+  const prevIndex = process.env.REMIT_PERTURB_CASE_INDEX;
+  const prevOverride = process.env.REMIT_OVERRIDE_EXPECTED_JSON;
+  const prevRef = process.env.REMIT_PERTURB_PROPERTY_REF;
+  process.env.REMIT_PERTURB_CASE_INDEX = String(env.caseIndex);
+  process.env.REMIT_OVERRIDE_EXPECTED_JSON = env.overrideExpectedJson;
+  process.env.REMIT_PERTURB_PROPERTY_REF = env.propertyRef;
+  try {
+    return await fn();
+  } finally {
+    if (prevIndex === undefined) delete process.env.REMIT_PERTURB_CASE_INDEX;
+    else process.env.REMIT_PERTURB_CASE_INDEX = prevIndex;
+    if (prevOverride === undefined) delete process.env.REMIT_OVERRIDE_EXPECTED_JSON;
+    else process.env.REMIT_OVERRIDE_EXPECTED_JSON = prevOverride;
+    if (prevRef === undefined) delete process.env.REMIT_PERTURB_PROPERTY_REF;
+    else process.env.REMIT_PERTURB_PROPERTY_REF = prevRef;
+  }
+}
+
+/** Run counterfactual perturbations on a testgen check and return its summary or failure reason. */
+async function verifyPerturbations(params: {
+  readonly eventStore: EventStore;
+  readonly streamId: string;
+  readonly operationId: string;
+  readonly checkout: string;
+  readonly integrationRef: string;
+  readonly tip: string;
+  readonly profileDigest: string;
+  readonly probeArgv: readonly string[];
+  readonly append: readonly string[];
+  readonly path: string;
+  readonly label: string;
+  readonly decisionId: string;
+  readonly request: BoundTestgenRequest;
+}): Promise<string | PerturbationSummary> {
+  const perturbed = perturbCheckCases(params.request.domain, params.request.cases);
+  let killedCases = 0;
+  const survivedIndices: number[] = [];
+
+  for (const item of perturbed) {
+    const overrideExpectedJson = JSON.stringify(item.perturbedExpected);
+    const attempt = contentDigest([
+      params.operationId,
+      params.tip,
+      params.decisionId,
+      params.path,
+      'perturb',
+      item.caseIndex,
+      canonicalCheckJson(item.perturbedExpected),
+    ]);
+    const run = await withPerturbationEnv(
+      { caseIndex: item.caseIndex, overrideExpectedJson, propertyRef: params.request.propertyRef },
+      () => runApprovedCheck({
+        eventStore: params.eventStore,
+        streamId: params.streamId,
+        operation: 'integration-suite',
+        checkout: params.checkout,
+        workspace: 'disposable-copy',
+        integration: { ref: params.integrationRef, tip: params.tip, attempt },
+        selection: [params.path],
+        profileDigest: params.profileDigest,
+        plan: { operation: 'integration-suite', legs: [{ name: 'decision', kind: 'probe', argv: [...params.probeArgv] }] },
+      }, (session) => session.run({ leg: 0, append: [...params.append] })),
+    );
+    if (run.kind === 'refused') {
+      return `${params.label} ${params.decisionId} perturbation check could not run at ${params.tip}: ${run.reason}`;
+    }
+    if (run.value.end !== 'exited') {
+      return `${params.label} ${params.decisionId} perturbation check did not exit cleanly at ${params.tip} (${run.value.end}).`;
+    }
+    if (run.value.exitCode !== 0) {
+      killedCases += 1;
+    } else {
+      survivedIndices.push(item.caseIndex);
+    }
+  }
+
+  const summary = perturbationSummary(perturbed.length, killedCases);
+  if (!summary.passed) {
+    return `${params.label} ${params.decisionId} failed counterfactual perturbation (check-vacuous-binding): ` +
+      `binding in ${params.path} survived ${perturbed.length - killedCases}/${perturbed.length} perturbed case(s) ` +
+      `(indices: ${survivedIndices.join(', ')}).`;
+  }
+  return summary;
+}
+
+/** Execute all bound decision and requirement checks against the integration tip. */
 export async function decisionFileFailure(
   eventStore: EventStore, capsule: RemitCapsuleV1, streamId: string, operationId: string,
   taskIds: readonly string[], claims: readonly SettlementClaim[], gitPath: string, tip: string,
@@ -19,11 +128,26 @@ export async function decisionFileFailure(
 ): Promise<string | CheckedDecision[]> {
   const results: CheckedDecision[] = [];
   const tasks = capsule.graph.tasks.filter(task => taskIds.includes(task.taskId));
-  const checks: { taskId: string; decisionId: string; path: string; priorBlob?: string }[] = tasks.flatMap(task => (task.taskContext?.boundKnowledge?.fileChecks ?? [])
-    .map(check => ({ ...check, taskId: task.taskId })));
+  const checks: ScheduledCheck[] = [];
+  const scheduledKeys = new Set<string>();
+  const addCheck = (entry: ScheduledCheck): void => {
+    const key = `${entry.taskId}\u0000${entry.decisionId}\u0000${entry.path}\u0000${entry.priorBlob ?? ''}`;
+    if (scheduledKeys.has(key)) return;
+    scheduledKeys.add(key);
+    checks.push(entry);
+  };
+
+  for (const task of tasks) {
+    for (const fileCheck of boundFileChecksOf(capsule, task.taskId)) {
+      addCheck({ ...fileCheck, taskId: task.taskId });
+    }
+  }
+
   const paths = tasks.flatMap(task => [...(task.taskContext?.files ?? []), ...(task.taskContext?.testFiles ?? [])]);
   const previous = paths.length ? earlierCheckedDecisions(eventStore, streamId, paths) : [];
-  if (!previous.length && !checks.length && !tasks.some(task => task.taskContext?.boundKnowledge?.checks?.length)) return results;
+  const hasTestgen = tasks.some(task => boundTestgenChecksOf(capsule, task.taskId).length > 0);
+  if (!previous.length && !checks.length && !hasTestgen) return results;
+
   const { integration, scope, verificationProfile } = capsule.settlementContract;
   const probe = verificationProfile?.tests.probe;
   const observer = await createGitObserver(gitPath);
@@ -32,6 +156,7 @@ export async function decisionFileFailure(
   }
   const files = await observer.treePaths({ checkout: scope.checkout, repository: scope.repository }, tip);
   if (files.kind !== 'observed') return files.reason;
+
   for (const prior of previous) {
     const [row] = await eventStore.query(prior.feature, { sinceSequence: prior.sequence - 1, limit: 1 });
     const ref = row?.sequence === prior.sequence ? settledBundleRefOf(row.data) : undefined;
@@ -39,13 +164,14 @@ export async function decisionFileFailure(
     const batch = decodeSettlementBundle(await eventStore.bundleStore.resolve(ref.digest));
     for (const run of batch.checkedDecisions ?? []) {
       if (run.repository === scope.repository && run.decisionId === prior.id) {
-        checks.push({ taskId: run.taskId, decisionId: prior.reference, path: run.testPath, priorBlob: run.testBlob });
+        addCheck({ taskId: run.taskId, unitKind: 'decision', decisionId: prior.reference, path: run.testPath, priorBlob: run.testBlob });
       }
     }
   }
+
   for (const task of tasks) {
-    const generated = task.taskContext?.boundKnowledge?.checks;
-    if (!generated?.length) continue;
+    const generated = boundTestgenChecksOf(capsule, task.taskId);
+    if (!generated.length) continue;
     const coordinate = coordinateOf(task.taskId);
     if (!coordinate) return `No verified diff coordinate was recorded for ${task.taskId}.`;
     const before = await observer.treePaths(scope, coordinate.diffBaseCommit);
@@ -57,38 +183,91 @@ export async function decisionFileFailure(
     const read = await observer.treeFiles(scope, tip, declared.filter(path => files.value.has(path)), MAX_CHANGED_BYTES);
     if (read.kind !== 'observed') return read.reason;
     const sources = new Map([...read.value].map(([path, file]) => [path, file.bytes.toString('utf8')]));
-    const { mismatches, paths } = compareCheckTables(generated, sources);
-    for (const { decisionId } of generated) {
-      const matching = paths.get(decisionId);
-      if (matching?.length !== 1) return `Decision ${decisionId} needs exactly one declared emitted test at ${tip}.`;
+    const { mismatches, paths: matchedPaths } = compareCheckTables(generated, sources);
+    for (const { unitKind, decisionId, request } of generated) {
+      const label = unitKind === 'requirement' ? 'Requirement' : 'Decision';
+      const matching = matchedPaths.get(decisionId);
+      if (!matching || matching.length === 0) {
+        return `${label} ${decisionId} needs at least one declared emitted test at ${tip}.`;
+      }
       const mismatch = mismatches.find(finding => finding.decisionId === decisionId);
       if (mismatch) return mismatch.message;
-      checks.push({ decisionId, path: matching[0]!, taskId: task.taskId });
+      for (const path of matching) {
+        addCheck({ unitKind, decisionId, path, taskId: task.taskId, request });
+      }
     }
   }
-  for (const { decisionId, path, taskId, priorBlob } of checks) {
-    if (!files.value.has(path)) return `The approved test ${path} for decision ${decisionId} is missing at ${tip}.`;
-    if (priorBlob && priorBlob !== files.value.get(path)) return `The banked test of live decision ${decisionId} changed at ${tip}.`;
+
+  const profileDigest = contentDigest(verificationProfile);
+  for (const { unitKind, decisionId, path, taskId, priorBlob, request } of checks) {
+    const label = unitKind === 'requirement' ? 'Requirement' : 'Decision';
+    if (!files.value.has(path)) return `The approved test ${path} for ${label.toLowerCase()} ${decisionId} is missing at ${tip}.`;
+    const tipBlob = files.value.get(path);
+    if (priorBlob && priorBlob !== tipBlob) return `The banked test of live ${label.toLowerCase()} ${decisionId} changed at ${tip}.`;
     const base = priorBlob ? undefined : claims.find(claim => claim.taskId === taskId)?.baseRuns?.find(run => run.decisionId === decisionId);
     const append = probe.files === 'after-separator' ? ['--', path] : [path];
     const argv = [...probe.command.argv, ...append];
     if (base && (base.baseCommit !== capsule.settlementContract.taskVerification?.[taskId]?.baseCommit
-      || base.testBlob !== files.value.get(path) || JSON.stringify(argv) !== JSON.stringify(base.argv)
+      || base.testBlob !== tipBlob || JSON.stringify(argv) !== JSON.stringify(base.argv)
       || (base.exitCode !== 0 && !probe.failureExitCodes.codes.includes(base.exitCode)))) {
-      return `The worker evidence for decision ${decisionId} does not match the pinned base, test bytes, command or failure codes.`;
+      return `The worker evidence for ${label.toLowerCase()} ${decisionId} does not match the pinned base, test bytes, command or failure codes.`;
     }
+    const baseFailureKind = base && base.exitCode !== 0
+      ? (base.baseFailureKind ?? classifyBaseFailure(base.output, base.exitCode))
+      : undefined;
+
     const attempt = contentDigest([operationId, tip, decisionId, path]);
     const run = await runApprovedCheck({
       eventStore, streamId, operation: 'integration-suite', checkout: scope.checkout, workspace: 'disposable-copy',
-      integration: { ref: integration.ref, tip, attempt }, selection: [path], profileDigest: contentDigest(verificationProfile),
+      integration: { ref: integration.ref, tip, attempt }, selection: [path], profileDigest,
       plan: { operation: 'integration-suite', legs: [{ name: 'decision', kind: 'probe', argv: [...probe.command.argv] }] },
     }, session => session.run({ leg: 0, append }));
-    if (run.kind === 'refused') return `Decision ${decisionId} could not run at ${tip}: ${run.reason}`;
+    if (run.kind === 'refused') return `${label} ${decisionId} could not run at ${tip}: ${run.reason}`;
     if (run.value.end !== 'exited' || run.value.exitCode !== 0) {
-      return `Decision ${decisionId} failed its approved test ${path} at ${tip} (${run.value.end}, exit ${run.value.exitCode}).`;
+      return `${label} ${decisionId} failed its approved test ${path} at ${tip} (${run.value.end}, exit ${run.value.exitCode}).`;
     }
-    if (base) results.push({ taskId, decisionId, testPath: path, testBlob: base.testBlob, repository: scope.repository, baseCommit: base.baseCommit, baseOutcome: base.exitCode === 0 ? 'passed' : 'failed',
-      finalCommit: tip, finalObservation: run.observation });
+
+    let perturbation: PerturbationSummary | undefined;
+    if (request !== undefined && !priorBlob && request.cases.length > 0) {
+      const perturbed = await verifyPerturbations({
+        eventStore, streamId, operationId, checkout: scope.checkout, integrationRef: integration.ref,
+        tip, profileDigest, probeArgv: probe.command.argv, append, path, label, decisionId, request,
+      });
+      if (typeof perturbed === 'string') return perturbed;
+      perturbation = perturbed;
+    }
+
+    if (base) {
+      results.push({
+        taskId,
+        decisionId,
+        testPath: path,
+        testBlob: base.testBlob,
+        repository: scope.repository,
+        baseCommit: base.baseCommit,
+        baseOutcome: base.exitCode === 0 ? 'passed' : 'failed',
+        ...(baseFailureKind === undefined ? {} : { baseFailureKind }),
+        finalCommit: tip,
+        finalObservation: run.observation,
+        ...(perturbation === undefined ? {} : { perturbation }),
+      });
+    } else if (perturbation !== undefined) {
+      const taskBaseCommit = capsule.settlementContract.taskVerification?.[taskId]?.baseCommit;
+      if (taskBaseCommit !== undefined && tipBlob !== undefined) {
+        results.push({
+          taskId,
+          decisionId,
+          testPath: path,
+          testBlob: tipBlob,
+          repository: scope.repository,
+          baseCommit: taskBaseCommit,
+          baseOutcome: 'passed',
+          finalCommit: tip,
+          finalObservation: run.observation,
+          perturbation,
+        });
+      }
+    }
   }
   return results;
 }

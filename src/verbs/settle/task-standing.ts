@@ -4,6 +4,11 @@
  * Remove this reservation when those callers adopt it.
  */
 import { z } from 'zod';
+import {
+  computeAuthorityDigest,
+  computeCapsuleMerkleRoot,
+  computeTaskSliceDigest,
+} from '../../contract/capsule/capsule-digest.js';
 import { canonicalJson, requestDigest as canonicalRequestDigest } from '../../contract/request-context.js';
 import { TaskVerificationCoordinateSchema } from '../../contract/capsule/remit-capsule.js';
 import { BundleRefV1Schema } from '../../events/bundle/digest-references.js';
@@ -179,8 +184,19 @@ async function originOf(request: StandingRequest, identity: SettledCapsuleIdenti
   const selection = selectPreparedAuthority(matches, request.streamId);
   requireFact(selection !== undefined, 'Prepared origin is missing');
   const authority = await loadPreparedCustody(selection, request.bundles);
-  const { batchId: _settlementBatch, ...settledIdentity } = identity;
-  requireFact(same(authority.capsule.identity, settledIdentity), 'Prepared origin differs from the segment capsule');
+  const originCore = {
+    workflowId: authority.capsule.identity.workflowId,
+    definitionVersion: authority.capsule.identity.definitionVersion,
+    designVersion: authority.capsule.identity.designVersion,
+    capsuleVersion: authority.capsule.identity.capsuleVersion,
+  };
+  const settledCore = {
+    workflowId: identity.workflowId,
+    definitionVersion: identity.definitionVersion,
+    designVersion: identity.designVersion,
+    capsuleVersion: identity.capsuleVersion,
+  };
+  requireFact(same(originCore, settledCore), 'Prepared origin differs from the segment capsule');
   return authority;
 }
 
@@ -319,6 +335,43 @@ async function segmentProof(request: StandingRequest, session: ResolutionSession
     && origin.capsule.settlementContract.taskVerification?.[request.taskId]?.baseCommit === coordinate.rootBaseCommit,
   'Coordinate differs from pinned repository or base');
   const relevant = new Set([...ancestors(origin, request.taskId), ...ancestors(current, request.taskId)]);
+  const originMerkle = origin.capsule.identity.merkle;
+  const currentMerkle = current.capsule.identity.merkle;
+  if (currentMerkle !== undefined) {
+    if (computeAuthorityDigest(current.capsule) !== currentMerkle.authorityDigest
+      || computeCapsuleMerkleRoot(currentMerkle.authorityDigest, currentMerkle.taskSliceDigests) !== currentMerkle.rootDigest) {
+      throw new StandingFault('corrupt', 'Current capsule Merkle digests do not match its content');
+    }
+    if (currentMerkle.overlayOf !== undefined
+      && origin.capsule.identity.capsuleVersion !== current.capsule.identity.capsuleVersion) {
+      for (const taskId of relevant) {
+        if (currentMerkle.overlayOf.changedTasks.includes(taskId)) {
+          throw new StandingFault('invalidated', 'Task or blocker was invalidated by Merkle slice overlay');
+        }
+      }
+      if (originMerkle !== undefined && currentMerkle.overlayOf.capsuleVersion === String(origin.capsule.identity.capsuleVersion)
+        && currentMerkle.overlayOf.baseRootDigest !== originMerkle.rootDigest) {
+        throw new StandingFault('invalidated', 'Merkle overlay base root digest differs from origin capsule');
+      }
+    }
+    if (originMerkle !== undefined) {
+      if (computeAuthorityDigest(origin.capsule) !== originMerkle.authorityDigest) {
+        throw new StandingFault('corrupt', 'Origin capsule Merkle authority digest does not match its content');
+      }
+      if (originMerkle.authorityDigest !== currentMerkle.authorityDigest) {
+        throw new StandingFault('invalidated', 'Capsule Merkle authority digest changed');
+      }
+      for (const taskId of relevant) {
+        const originSlice = originMerkle.taskSliceDigests[taskId];
+        const currentSlice = currentMerkle.taskSliceDigests[taskId];
+        if (originSlice === undefined || currentSlice === undefined || originSlice !== currentSlice
+          || computeTaskSliceDigest(origin.capsule, taskId) !== originSlice
+          || computeTaskSliceDigest(current.capsule, taskId) !== currentSlice) {
+          throw new StandingFault('invalidated', 'Task or blocker Merkle slice digest changed');
+        }
+      }
+    }
+  }
   for (const taskId of relevant) {
     const before = taskTerms(origin, taskId); const now = taskTerms(current, taskId);
     if (before === undefined || now === undefined || !same(before, now)) throw new StandingFault('invalidated', 'Task or blocker execution terms changed');
@@ -420,7 +473,8 @@ async function resolveSelected(request: StandingRequest, session: ResolutionSess
       const recoveredDigest = bundle.round === undefined
         ? canonicalRequestDigest({ streamId: request.streamId, identity: bundle.capsule, claims: bundle.claims, deviations: bundle.deviations,
           ...(bundle.criticClaim === undefined ? {} : { critic: bundle.criticClaim }),
-          ...(bundle.documentClaims === undefined ? {} : { documents: bundle.documentClaims }) })
+          ...(bundle.documentClaims === undefined ? {} : { documents: bundle.documentClaims }),
+          ...(bundle.taskSlice === undefined ? {} : { taskSlice: bundle.taskSlice }) })
         : canonicalRequestDigest({ streamId: request.streamId, identity: bundle.capsule, round: bundle.round, decisions: bundle.decisions });
       requireFact(recoveredDigest === held.claim.requestDigest, 'Settlement custody does not reproduce its request digest');
       const traces = bundle.verification?.filter(trace => trace.taskId === request.taskId) ?? [];

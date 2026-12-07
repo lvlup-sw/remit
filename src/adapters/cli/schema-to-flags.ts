@@ -175,6 +175,7 @@ export function extractSchemaFields(schema: z.ZodObject<z.ZodRawShape>): FieldMe
 export interface FlagOverrides {
   [fieldName: string]: {
     alias?: string;
+    longAlias?: string;
     description?: string;
   };
 }
@@ -205,10 +206,17 @@ export function addFlagsFromSchema(
     const baseDesc = override?.description ?? field.description ?? field.name;
     const desc = field.required ? `[required] ${baseDesc}` : baseDesc;
     const alias = override?.alias;
+    const longAlias = override?.longAlias;
+    const flagNames = [
+      alias ? `-${alias}` : null,
+      longAlias ? `--${longAlias}` : null,
+      `--${kebab}`,
+    ]
+      .filter((part): part is string => part !== null)
+      .join(', ');
 
     if (field.type === 'boolean') {
-      const posFlag = alias ? `-${alias}, --${kebab}` : `--${kebab}`;
-      const positive = new Option(posFlag, desc);
+      const positive = new Option(flagNames, desc);
       positive.negate = false;
       cmd.addOption(positive);
       cmd.option(`--no-${kebab}`, `Negate --${kebab}`);
@@ -218,13 +226,11 @@ export function addFlagsFromSchema(
     let flagStr: string;
     if (field.type === 'enum' && field.enumValues) {
       const choicesStr = field.enumValues.join('|');
-      flagStr = alias
-        ? `-${alias}, --${kebab} <${choicesStr}>`
-        : `--${kebab} <${choicesStr}>`;
+      flagStr = `${flagNames} <${choicesStr}>`;
     } else if (field.type === 'array') {
-      flagStr = alias ? `-${alias}, --${kebab} <json-or-csv>` : `--${kebab} <json-or-csv>`;
+      flagStr = `${flagNames} <json-or-csv>`;
     } else {
-      flagStr = alias ? `-${alias}, --${kebab} <value>` : `--${kebab} <value>`;
+      flagStr = `${flagNames} <value>`;
     }
 
     cmd.option(flagStr, desc);

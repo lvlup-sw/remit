@@ -21,8 +21,11 @@ const decimalText = fc.oneof(
   fc.constantFrom('01', '-0', '', '1.5', ' 1', '+1', 'x', '9'.repeat(129)),
 );
 
-/** A length, or a value that the length rule refuses. */
-const lengthValue = fc.oneof(fc.integer({ min: 0, max: 8 }), fc.constantFrom(-1, 64, 65, 1.5));
+/** A length for array domains, or a value that the array length rule refuses. */
+const arrayLengthValue = fc.oneof(fc.integer({ min: 0, max: 8 }), fc.constantFrom(-1, 64, 65, 1.5));
+
+/** A length for string domains within the shared parity boundary or invalid in both schemas. */
+const stringLengthValue = fc.oneof(fc.integer({ min: 0, max: 8 }), fc.constantFrom(-1, 64, 4097, 1.5));
 
 /** A text, with lone surrogates and repeated characters among the cases. */
 const text = fc.oneof(fc.string({ maxLength: 4 }), fc.constantFrom('aa', 'ab', '\uD800', 'a\uDC00', ''));
@@ -34,10 +37,10 @@ const candidateDomain: fc.Arbitrary<unknown> = fc.letrec<{ domain: unknown }>((t
     fc.constant({ kind: 'boolean' }),
     fc.record({ kind: fc.constant('integer'), min: decimalText, max: decimalText }),
     fc.record({ kind: fc.constant('number'), min: fc.oneof(fc.double(), fc.integer()), max: fc.oneof(fc.double(), fc.integer()) }),
-    fc.record({ kind: fc.constant('string'), alphabet: text, minLength: lengthValue, maxLength: lengthValue }),
+    fc.record({ kind: fc.constant('string'), alphabet: text, minLength: stringLengthValue, maxLength: stringLengthValue }),
     fc.record({ kind: fc.constant('enum'), values: fc.array(text, { maxLength: 4 }) }),
     fc.record({ kind: fc.constant('nullable'), value: tie('domain') }),
-    fc.record({ kind: fc.constant('array'), element: tie('domain'), minLength: lengthValue, maxLength: lengthValue }),
+    fc.record({ kind: fc.constant('array'), element: tie('domain'), minLength: arrayLengthValue, maxLength: arrayLengthValue }),
     fc.record({ kind: fc.constant('record'), fields: fc.dictionary(text, tie('domain'), { maxKeys: 4 }) }),
     fc.record({ kind: fc.constantFrom('set', 'boolean'), extra: fc.boolean() }),
     fc.record({ kind: fc.constant('integer'), min: fc.integer(), max: fc.integer() }),

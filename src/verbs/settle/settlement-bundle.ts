@@ -198,6 +198,8 @@ export const SettlementBundleV1Schema = z
     judgedStages: z.array(SettlementJudgedStage).min(1).optional(),
     /** The executor that the batch claims. Remit records it and does not verify it. */
     executor: SettlementExecutorSchema.optional(),
+    /** Optional incremental task slice settled by this batch. */
+    taskSlice: z.array(z.string().min(1)).min(1).optional(),
     settledAt: z.iso.datetime({ offset: true }),
   })
   .strict();

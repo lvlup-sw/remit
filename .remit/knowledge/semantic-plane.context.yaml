@@ -17,8 +17,8 @@
 packet:
   id: remit-semantic-plane
   version: 2
-  as_of: 2026-12-03
-  main_at: 5dd72881
+  as_of: 2026-12-06
+  main_at: 605bfac8
   owner_issue: 1875            # the decision record and build-order log
   roadmap_issue: 1599
   epic_issue: 1856
@@ -41,27 +41,31 @@ sources:
 
 design:
   thesis:
-    - Meaning is authoritative. Remit owns workflow semantics, design intent, invariants and accepted knowledge.
-    - Scheduling is delegated. The runtime owns concurrency, retries, prompts, model choice and aggregation.
-    - Workers stay off MCP. One coordinator prepares and settles. Workers consume immutable task packets.
-    - Drift becomes knowledge. Execution can propose a design change; only settlement can accept and version it.
+    - Meaning is authoritative. Remit owns workflow semantics, specification analysis, design intent, invariants and accepted knowledge.
+    - Scheduling and execution are strictly delegated to the harness. The harness owns concurrency, retries, code editing, model orchestration and aggregation; Remit never crosses the execution boundary.
+    - Workers stay off MCP and never mutate governance state directly. One coordinator prepares and settles, while workers consume immutable Merkle-addressed task packets and may invoke stateless local CLI preflights (`verify-claim`, `testgen`) and scoped precedent reads (`design --current`).
+    - Drift becomes knowledge. Execution can propose a contrastive design escalation or slice checkpoint; only settlement or an approved Merkle slice overlay can accept and version it.
 
   protocol:
     verbs:
-      prepare: "prepare(intent, scope, capabilities) -> one immutable, content-addressed capsule. Resolves the workflow DEFINITION, binds knowledge, validates, partitions, lowers."
-      settle: "settle(capsuleVersion, batch) -> one decision. Adjudicates claims and evidence against the pinned capsule. Idempotent on (capsuleVersion, batchId)."
-    unit: the WORKFLOW. Not a phase, not a wave, not an intent.
+      prepare: "prepare(intent, scope, capabilities) -> one immutable, Merkle-addressed capsule (or append-only slice overlay). Resolves the workflow DEFINITION, binds knowledge, validates, partitions, lowers."
+      settle: "settle(capsuleVersion, batch, tasks?) -> one deterministic decision over the full graph or a foundational task slice. Adjudicates claims, counterfactual oracle perturbations, and evidence against the pinned capsule. Idempotent on (capsuleVersion, batchId)."
+      validate_plan: "validate-plan(intent, scope) -> stateless pre-approval admissibility check (spans, domains, symmetry tiers, test-file coverage). Appends no event."
+      verify_claim: "verify-claim(capsuleVersion, taskId, claim) -> stateless worker-local preflight verifying scope, check registration, baseRuns coordinates, and dual-polarity oracle perturbation before coordinator handoff. Appends no event."
+      analyze_design: "analyze-design(artifact, scope) -> stateless multi-lens extraction, entailment pruning, and submodular EVOI candidate ranking (permitted to use bounded model/embedding inference; appends no event)."
+      propose_decision: "propose-decision(capsuleVersion, taskId, contrast) -> records a mid-build implementation-time ambiguity contrast for human resolution via an append-only Merkle slice overlay."
+    unit: the WORKFLOW (with Merkle-addressed task slices permitting incremental slice checkpointing and localized overlays).
     call_budget_per_workflow:
-      conforming: 2
+      conforming: 2              # prepare + settle (stateless reads/preflights are free of ledger state)
       permitted_deviation: 2
-      material_deviation: 3      # + continuation prepare (affected-slice recompile)
+      material_deviation: 3      # + append-only Merkle slice overlay or continuation prepare
       decision_required: 3       # + second settle carrying the decision
-    execution_calls: 0           # workers never call Remit
+    execution_calls: stateless-preflight-and-scoped-read-only   # workers may call verify-claim, design, and testgen; zero governance writes
     no_state_specific_verbs: true  # quote: "No state-specific verbs are required."
-    optional: hybrid knowledge mode adds one batched supplement call by the coordinator.
+    optional: hybrid knowledge mode and worker scoped `design --current` reads pull precedent on demand without static packet bloat.
 
   capsule:
-    identity: [workflowId, definitionVersion, designVersion, capsuleVersion]
+    identity: [workflowId, definitionVersion, designVersion, capsuleVersion, merkleRoot, "overlayOf?"]
     intent: [goals, nonGoals, successCriteria]
     authority: [invariants, assumptions, delegatedDecisions, escalationBoundaries]   # plus goals = the five authority categories
     graph: [tasks, dependencies, joins, completionPredicate]
@@ -112,7 +116,7 @@ design:
       - concern: "telemetry"
         remit: "coarse semantic events"
         runtime: "detailed run telemetry and journals"
-    rule: "Remit compiles and never runs the body. Remit executes only the internals of prepare and settle."
+    rule: "Execution stays strictly in the harness: Remit never runs worker loops, edits code, or schedules tasks. Remit owns specification analysis, precedent retrieval, stateless preflight, and deterministic settlement verification."
 
   compiler: [C1 normalize, C2 bind knowledge, C3 validate, C4 partition, C5 lower adapter hints]
 
@@ -154,7 +158,7 @@ design:
 
   knowledge:
     classes: [decision records, invariants, patterns, assumptions, glossary, learning candidates]
-    rule: bind the smallest sufficient slice into the capsule; keep references to canonical records; never force workers to fetch design knowledge themselves.
+    rule: compile canonicalized task views with inlined decision overrides into the capsule; permit scoped `design --current` worker reads and local hybrid semantic/import-graph precedent retrieval (`sqlite-vec` + FTS5) so static packets stay compact.
     binder: the DKG (#1745) is promoted to a hot-path dependency of prepare (C2).
 
   failure_semantics:
@@ -183,11 +187,14 @@ design:
 
   non_goals: [per-tool eventing, a central scheduler, a hard security boundary (local authority guides cooperating runtimes)]
   kept_constraints:
-    - Prepare and settle are the two public workflow verbs.
+    - Execution stays strictly in the harness; Remit is complementary to any coding harness and never schedules or runs agents.
+    - Prepare and settle are the lifecycle workflow anchors, complemented by stateless preflights (`validate-plan`, `verify-claim`), pre-approval analysis (`analyze-design`), and slice checkpoint / decision escalation (`propose-decision`, `settle --tasks`).
+    - Settlement adjudication (`settle`) and all ledger folds are 100% deterministic functions of recorded observations; bounded model or embedding inference is permitted on the pre-approval analysis and semantic retrieval planes.
+    - Capsules are cryptographically immutable via Merkle unit digests with append-only slice overlays (never mutated in place).
     - No daemon. Every request is bounded.
-    - Remit ships one local CLI. The CLI calls its dispatch core in the same process, with no wire format.
+    - Remit ships one local CLI. The CLI calls its dispatch core in the same process, with no network listener.
     - History is append-only.
-    - Human approval for material design change is the default.
+    - Human approval for material design change and symmetric `fork` decisions is the default.
     - No caller-authored generic batch. The batch is result submission against a typed settlement contract.
 
   adapters:
@@ -323,6 +330,9 @@ machines:
 # ─── decisions (append only) ─────────────────────────────────────────────────
 
 decisions:
+  - date: "2026-12-06"
+    source: "Reed, post-#2392 SOTA core algorithm invariant review"
+    decision: "Preserve the execution boundary strictly in the harness while relaxing four internal constraints for SOTA multi-dimensional performance: (1) relax model-free CLI on the pre-approval specification analysis (`analyze-design`) and hybrid semantic/import-graph retrieval (`design`) planes while keeping `settle` pass/hold gates and ledger folds 100% deterministic; (2) relax zero worker Remit calls to permit stateless local preflight (`verify-claim`, `testgen`) and scoped precedent reads (`design --current`) with zero direct governance state writes; (3) complement the `prepare`/`settle` lifecycle anchors with stateless preflights (`validate-plan`, `verify-claim`), incremental slice settlement (`settle --tasks`), and mid-build contrastive escalation (`propose-decision`); and (4) retain cryptographic capsule immutability while upgrading monolithic capsules to a Merkle DAG of unit digests with append-only slice overlays."
   - date: "2026-12-05"
     source: "#2392"
     decision: "Ship decompose, execute-capsule and test-campaign. Decompose records decisions before approval. The execution coordinator owns prepare, task packets, critic evidence and settle. Test-campaign consumes approved decision checks. The worker supplies the base run, and settle runs the pinned probe on the integration tip. A failed base and passing final run record verified with both commits. A later workflow checks an earlier verified decision that reaches its files unless a new approved decision supersedes it."

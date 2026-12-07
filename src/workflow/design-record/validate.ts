@@ -1,6 +1,13 @@
 /** Pure soundness checks cover every task before a caller selects a frontier. */
-import { decisionCheckProblems, TYPED_PROPERTY_REF_MAX_LENGTH } from './decision-check.js';
-import { DesignDecisionSchema, DesignTaskSchema, DesignPlanSchema, type DesignRecordSnapshot, type SourceSpan } from './schema.js';
+import { TYPED_PROPERTY_REF_MAX_LENGTH, unitCheckProblems } from './decision-check.js';
+import {
+  DesignDecisionSchema,
+  DesignPlanSchema,
+  DesignRequirementCheckSchema,
+  DesignTaskSchema,
+  type DesignRecordSnapshot,
+  type SourceSpan,
+} from './schema.js';
 
 export interface PlanFinding {
   readonly code: string;
@@ -66,11 +73,71 @@ function findCycles(snapshot: DesignRecordSnapshot): PlanFinding[] {
   return findings;
 }
 
-interface PlanValidationOptions {
+export interface PlanValidationOptions {
   /** Earlier prepared capsules did not require every decision to have targets or disjoint task and requirement IDs. */
   readonly stored?: true;
   /** Maps the decision ID to the reference that a new capsule will put in a testgen request. */
   readonly unitReference?: (id: string) => string;
+  /** When true, require testgen checks with declared threshold bounds to cover their limits unless waived. */
+  readonly requireBoundaryCoverage?: boolean;
+}
+
+/** Validate a unit's check using the shared domain/case/boundary rules. */
+function checkUnitProblems(
+  unitKind: 'decision' | 'requirement',
+  unitId: string,
+  check: NonNullable<DesignRecordSnapshot['requirementChecks']>[number]['check'],
+  named: { readonly taskIds: readonly string[]; readonly requirementIds: readonly string[]; readonly decisionIds?: readonly string[]; readonly span: SourceSpan },
+  options: PlanValidationOptions,
+  skipReferenceLength: boolean,
+): PlanFinding[] {
+  const code = unitKind === 'decision' ? 'INVALID_DECISION_CHECK' : 'INVALID_REQUIREMENT_CHECK';
+  const label = unitKind === 'decision' ? 'Decision' : 'Requirement';
+  const findings: PlanFinding[] = [];
+  if (check.kind === 'testgen' && !skipReferenceLength && options.unitReference !== undefined
+      && options.unitReference(unitId).length > TYPED_PROPERTY_REF_MAX_LENGTH) {
+    findings.push({ code, ...named,
+      message: `${label} ${unitId} check reference exceeds ${TYPED_PROPERTY_REF_MAX_LENGTH} characters.` });
+  }
+  const checkOptions = options.requireBoundaryCoverage === true ? { requireBoundaryCoverage: true } : {};
+  for (const problem of unitCheckProblems(check, checkOptions)) {
+    findings.push({ code, ...named, message: `${label} ${unitId} check: ${problem}` });
+  }
+  return findings;
+}
+
+/**
+ * Check each requirement check entry and name the requirement in each finding.
+ * Requirement checks use the exact same domain, case, metamorphic, and boundary rules as decision checks.
+ */
+function checkRequirementChecks(
+  snapshot: DesignRecordSnapshot, requirements: ReadonlySet<string>, options: PlanValidationOptions,
+): PlanFinding[] {
+  const findings: PlanFinding[] = [];
+  const seen = new Set<string>();
+  for (const entry of snapshot.requirementChecks ?? []) {
+    const definition = snapshot.definitions.find((def) => def.id === entry.id);
+    const span = definition?.span ?? snapshot.planSpan;
+    const named = { taskIds: [], requirementIds: [entry.id], span };
+    if (seen.has(entry.id)) {
+      findings.push({ code: 'INVALID_REQUIREMENT_CHECK', ...named, message: `Requirement ${entry.id} check is defined twice.` });
+      continue;
+    }
+    seen.add(entry.id);
+    if (!requirements.has(entry.id)) {
+      findings.push({ code: 'INVALID_REQUIREMENT_CHECK', ...named,
+        message: `Requirement ${entry.id} check names an unlisted requirement.` });
+      continue;
+    }
+    const structure = DesignRequirementCheckSchema.safeParse(entry.check);
+    if (!structure.success) {
+      findings.push({ code: 'INVALID_REQUIREMENT_CHECK', ...named,
+        message: `Requirement ${entry.id} check: ${structure.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join(' | ')}` });
+      continue;
+    }
+    findings.push(...checkUnitProblems('requirement', entry.id, structure.data, named, options, false));
+  }
+  return findings;
 }
 
 /**
@@ -103,13 +170,10 @@ function checkDecisions(
       findings.push({ code: 'INVALID_DECISION_STRUCTURE', ...named,
         message: `Decision ${decision.id}: appliesTo: A decision requires at least one target.` });
     }
-    if (decision.check?.kind === 'testgen' && decision.status !== 'delegated' && options.unitReference !== undefined
-        && options.unitReference(decision.id).length > TYPED_PROPERTY_REF_MAX_LENGTH) {
-      findings.push({ code: 'INVALID_DECISION_CHECK', ...named,
-        message: `Decision ${decision.id} check reference exceeds ${TYPED_PROPERTY_REF_MAX_LENGTH} characters.` });
-    }
-    for (const problem of decision.check === undefined ? [] : decisionCheckProblems(decision.check)) {
-      findings.push({ code: 'INVALID_DECISION_CHECK', ...named, message: `Decision ${decision.id} check: ${problem}` });
+    if (decision.check !== undefined) {
+      findings.push(...checkUnitProblems(
+        'decision', decision.id, decision.check, named, options, decision.status === 'delegated',
+      ));
     }
     for (const target of decision.appliesTo) {
       if (requirements.has(target)) continue;
@@ -171,6 +235,7 @@ export function validateDesignRecord(snapshot: DesignRecordSnapshot, options: Pl
       else if (!taskIds.has(dependency)) add('UNKNOWN_DEPENDENCY', `Task ${task.id} depends on unknown task ${dependency}.`, task.span, [task.id, dependency]);
     }
   }
+  findings.push(...checkRequirementChecks(snapshot, requirements, options));
   findings.push(...checkDecisions(snapshot, taskIds, options));
   findings.push(...findCycles(snapshot));
   const parallel = snapshot.tasks.filter((task) => task.parallelizable).sort((a, b) => compare(a.id, b.id));

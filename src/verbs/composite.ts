@@ -38,6 +38,10 @@ import { handleTaskComplete } from './tasks/tools.js';
 import { handlePrepare } from './prepare/handler.js';
 import { handleReadPreparedCapsule } from './prepare/read-prepared-capsule.js';
 import { handleSettle } from './settle/handler.js';
+import { handleAnalyzeDesign } from './analyze/handler.js';
+import { handleProposeDecision } from './preflight/propose-decision.js';
+import { handleValidatePlan } from './preflight/validate-plan.js';
+import { handleVerifyClaim } from './preflight/verify-claim.js';
 
 type ActionHandler = (args: Record<string, unknown>, stateDir: string, ctx?: DispatchContext) => Promise<ToolResult>;
 
@@ -277,6 +281,25 @@ export const ACTION_HANDLERS: Readonly<Record<string, ActionHandler>> = {
   prepare: async (args, stateDir, ctx) => {
     if (!ctx) throw new Error('DispatchContext required for prepare');
     return handlePrepare(args, stateDir, ctx);
+  },
+  /** Stateless pre-approval design validation. Appends no event. */
+  validate_plan: async (args, stateDir, ctx) => {
+    return handleValidatePlan(args, stateDir, ctx);
+  },
+  /** Stateless worker-local claim preflight. Appends no event. */
+  verify_claim: async (args, stateDir, ctx) => {
+    if (!ctx) throw new Error('DispatchContext required for verify_claim');
+    return handleVerifyClaim(args, stateDir, ctx);
+  },
+  /** Stateless four-lens specification analysis and EVOI ranking. Appends no event. */
+  analyze_design: async (args, _stateDir, ctx) => {
+    if (!ctx) throw new Error('DispatchContext required for analyze_design');
+    return handleAnalyzeDesign(args, ctx);
+  },
+  /** Mid-build contrastive escalation on a task slice. */
+  propose_decision: async (args, stateDir, ctx) => {
+    if (!ctx) throw new Error('DispatchContext required for propose_decision');
+    return handleProposeDecision(args, stateDir, ctx);
   },
 };
 

@@ -551,6 +551,8 @@ export interface AdjudicationContext {
   readonly documents?: readonly DocumentClaim[];
   /** The tree observation of each claimed document head, keyed by stage id. Only the final pass reads it. */
   readonly documentObservations?: ReadonlyMap<string, DocumentObservation>;
+  /** Optional foundational task slice to settle without expecting downstream unsubmitted tasks. */
+  readonly taskSlice?: ReadonlySet<string>;
 }
 
 /** The batch verdict: the outcome, every finding, and what was adjudicated. */
@@ -796,6 +798,16 @@ export function adjudicateSettlement(
       return;
     }
 
+    if (context.taskSlice !== undefined && !context.taskSlice.has(claim.taskId)) {
+      findings.push({
+        kind: 'unknown-task',
+        subject: claim.taskId,
+        at: `${at}.taskId`,
+        message: `task ${JSON.stringify(claim.taskId)} is outside the requested taskSlice`,
+      });
+      return;
+    }
+
     const revisedTo = context.supersedingDesignVersion?.(claim.taskId);
     if (revisedTo !== undefined) {
       findings.push(
@@ -961,7 +973,10 @@ export function adjudicateSettlement(
     accept(claim);
   });
 
-  census.requiredResults = capsule.settlementContract.requiredResults.length;
+  const activeSlice = context.taskSlice;
+  census.requiredResults = activeSlice === undefined
+    ? capsule.settlementContract.requiredResults.length
+    : capsule.settlementContract.requiredResults.filter((taskId) => activeSlice.has(taskId)).length;
 
   deviations.forEach((deviation, i) => {
     const at = `deviations[${i}].deviationKind`;

@@ -134,8 +134,13 @@ export function recordedCompleteTasks(
   capsule: RemitCapsuleV1,
   acceptedTasks: readonly string[],
   completed: ReadonlySet<string>,
+  taskSlice?: readonly string[],
 ): string[] {
-  const candidates = new Set([...capsule.settlementContract.requiredResults, ...acceptedTasks]);
+  const sliceSet = taskSlice === undefined ? undefined : new Set(taskSlice);
+  const required = sliceSet === undefined
+    ? capsule.settlementContract.requiredResults
+    : capsule.settlementContract.requiredResults.filter((taskId) => sliceSet.has(taskId));
+  const candidates = new Set([...required, ...acceptedTasks]);
   return [...candidates].filter((taskId) => completed.has(taskId)).sort();
 }
 
@@ -250,6 +255,8 @@ export interface SettlementInputs {
   readonly documents?: readonly DocumentClaim[];
   /** The tree observation of each claimed document head, by stage id. The integration gate refreshes them against the tip it judged. */
   readonly documentObservations?: ReadonlyMap<string, DocumentObservation>;
+  /** Optional incremental task slice targeted by this settlement batch. */
+  readonly taskSlice?: readonly string[];
 }
 
 /** The integration tip that one gate observed. `suiteEvidenceDigest` is present only when a resolved suite ran for the tip. */
@@ -492,6 +499,7 @@ export function judgeSettlement(
     ...(claimScope !== undefined ? { claimScope } : {}),
     ...(inputs.checkTables === undefined ? {} : { checkTables: (taskId: string) => inputs.checkTables?.get(taskId) }),
     ...(inputs.planDecisions === undefined ? {} : { planDecisions: inputs.planDecisions }),
+    ...(inputs.taskSlice === undefined ? {} : { taskSlice: new Set(inputs.taskSlice) }),
   };
 
   const needsEvidenceCheck = [...facts.cited.values()].filter((cited) => checkedIntact(cited) === undefined);
@@ -521,7 +529,7 @@ export function judgeSettlement(
     };
   }
 
-  const complete = recordedCompleteTasks(capsule, shape.acceptedTasks, completed).filter(
+  const complete = recordedCompleteTasks(capsule, shape.acceptedTasks, completed, inputs.taskSlice).filter(
     (taskId) => !runs.has(taskId),
   );
   const { outcomes, traces, alreadyComplete } = judgedTraces(complete, runs, completed);

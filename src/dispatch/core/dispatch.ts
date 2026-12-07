@@ -249,6 +249,9 @@ export const READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'receipt',
   'find',
   'design',
+  'validate_plan',
+  'verify_claim',
+  'analyze_design',
 ]);
 
 export type ReadOnlyActionsMap = typeof READ_ONLY_ACTIONS;

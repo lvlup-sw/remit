@@ -197,9 +197,11 @@ function requestDigestOf(
   deviations: readonly ProposedDeviation[],
   critic?: CriticClaim,
   documents?: readonly DocumentClaim[],
+  taskSlice?: readonly string[],
 ): string {
   return canonicalRequestDigest({ streamId, identity, claims, deviations, ...(critic === undefined ? {} : { critic }),
-    ...(documents === undefined ? {} : { documents }) });
+    ...(documents === undefined ? {} : { documents }),
+    ...(taskSlice === undefined ? {} : { taskSlice }) });
 }
 
 /** The decision round's replay comparison key: the decisions, over the same identity. */
@@ -349,6 +351,7 @@ type HeldBatchLookup =
       readonly deviations: ProposedDeviation[];
       readonly critic?: CriticClaim;
       readonly documents?: readonly DocumentClaim[];
+      readonly taskSlice?: readonly string[];
     }
   | { readonly kind: 'not-settled' }
   | { readonly kind: 'not-held'; readonly outcome: SettlementOutcome };
@@ -410,13 +413,14 @@ async function authenticatedHeldBatch(ctx: DispatchContext, streamId: string, id
   const deviations = bundle.deviations.map(held => normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange));
   const critic = bundle.criticClaim === undefined ? undefined : criticOfTrace(bundle.criticClaim);
   const documents = bundle.documentClaims === undefined ? undefined : documentsOfTraces(bundle.documentClaims);
-  requireHeld(requestDigestOf(streamId, identity, claims, deviations, critic, documents) === claim.requestDigest
+  const taskSlice = bundle.taskSlice;
+  requireHeld(requestDigestOf(streamId, identity, claims, deviations, critic, documents, taskSlice) === claim.requestDigest
     && canonicalJson(pendingDeviationsOf(identity, deviations)) === canonicalJson(receipt.pendingDeviations),
   'the recovered original inputs do not reproduce the held request');
   const capturedClaim = canonicalJson(claim);
   const capturedRows = members.map(row => ({ sequence: row.sequence, value: canonicalJson(row) }));
   return { kind: 'held', claims, deviations, ...(critic === undefined ? {} : { critic }),
-    ...(documents === undefined ? {} : { documents }), recheck: (currentRows, lookup) => {
+    ...(documents === undefined ? {} : { documents }), ...(taskSlice === undefined ? {} : { taskSlice }), recheck: (currentRows, lookup) => {
     try {
       return canonicalJson(lookup(operationId)) === capturedClaim && capturedRows.every(member => {
         const matching = currentRows.filter(row => row.streamId === streamId && row.sequence === member.sequence);
@@ -953,6 +957,24 @@ function readClaims(raw: unknown): SettlementClaim[] | string {
     claims.push(claim);
   }
   return claims;
+}
+
+/** Validate and canonicalize an optional incremental task slice filter. */
+function readTaskSlice(raw: unknown): readonly string[] | undefined | string {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return 'taskSlice must be a non-empty array of unique task ids';
+  }
+  const seen = new Set<string>();
+  const slice: string[] = [];
+  for (const [i, entry] of raw.entries()) {
+    const parsed = SharedStableIdSchema.safeParse(entry);
+    if (!parsed.success) return `taskSlice[${i}] must be a valid task id`;
+    if (seen.has(parsed.data)) return `taskSlice[${i}] repeats task ${JSON.stringify(parsed.data)}`;
+    seen.add(parsed.data);
+    slice.push(parsed.data);
+  }
+  return slice.sort();
 }
 
 /** The affected task ids of one deviation as the request carries them, or the reason for the refusal. */
@@ -1972,6 +1994,7 @@ async function commitJudgement(
     ...(inputs.documents === undefined ? {} : { documentClaims: documentTracesOf(inputs.documents) }),
     ...(judgedStages === undefined ? {} : { judgedStages }),
     ...(call.executor === undefined ? {} : { executor: call.executor }),
+    ...(inputs.taskSlice === undefined ? {} : { taskSlice: [...inputs.taskSlice] }),
     settledAt,
   });
 
@@ -2216,6 +2239,7 @@ interface ReplayRequest {
   readonly deviations: readonly ProposedDeviation[];
   readonly critic?: CriticClaim;
   readonly documents?: readonly DocumentClaim[];
+  readonly taskSlice?: readonly string[];
   readonly submitted?: RemitCapsuleV1;
 }
 
@@ -2251,7 +2275,7 @@ async function replaySettlement(request: ReplayRequest): Promise<ToolResult | un
       }
     }
     const digest = round === DECISION_ROUND ? decisionDigestOf(streamId, receipt.capsule, request.decisions)
-      : requestDigestOf(streamId, receipt.capsule, request.claims, request.deviations, request.critic, request.documents);
+      : requestDigestOf(streamId, receipt.capsule, request.claims, request.deviations, request.critic, request.documents, request.taskSlice);
     if (claim.requestDigest !== digest) return refused('OPERATION_DIGEST_MISMATCH',
       `Batch '${batchId}' was already ${round === DECISION_ROUND ? 'decided' : 'settled'} under a different request.`);
     return receiptResult(receipt);
@@ -2356,6 +2380,12 @@ export async function handleSettle(
   const parsedDocuments = deciding ? undefined : documentClaimsOfRequest(raw.documents);
   if (typeof parsedDocuments === 'string') return invalid(parsedDocuments);
   const submittedDocuments: readonly DocumentClaim[] | undefined = parsedDocuments;
+  if (deciding && raw.taskSlice !== undefined) {
+    return invalid('a decision round carries decisions only: taskSlice belongs to the held submission');
+  }
+  const parsedTaskSlice = deciding ? undefined : readTaskSlice(raw.taskSlice);
+  if (typeof parsedTaskSlice === 'string') return invalid(parsedTaskSlice);
+  const submittedTaskSlice: readonly string[] | undefined = parsedTaskSlice;
 
   const parsedExecutor = raw.executor === undefined ? undefined : SettlementExecutorSchema.safeParse(raw.executor);
   if (parsedExecutor !== undefined && !parsedExecutor.success) {
@@ -2369,6 +2399,7 @@ export async function handleSettle(
     decisions, claims: submittedClaims, deviations: submittedDeviations, ...(submitted ? { submitted } : {}),
     ...(submittedCritic === undefined ? {} : { critic: submittedCritic }),
     ...(submittedDocuments === undefined ? {} : { documents: submittedDocuments }),
+    ...(submittedTaskSlice === undefined ? {} : { taskSlice: submittedTaskSlice }),
   });
   const existing = await replay();
   if (existing !== undefined) return existing;
@@ -2422,6 +2453,14 @@ export async function handleSettle(
     return invalid(`critic.stageId ${JSON.stringify(submittedCritic.stageId)} names no critic stage of the capsule`);
   }
 
+  if (submittedTaskSlice !== undefined) {
+    const graphTaskIds = new Set(capsule.graph.tasks.map((task) => task.taskId));
+    const unknownSlice = submittedTaskSlice.filter((taskId) => !graphTaskIds.has(taskId));
+    if (unknownSlice.length > 0) {
+      return invalid(`taskSlice names unknown task(s): ${unknownSlice.map((id) => JSON.stringify(id)).join(', ')}`);
+    }
+  }
+
   if (capsule.settlementContract.verificationProfileApproval === undefined) {
     return refused('CAPSULE_UNRESOLVED',
       'The capsule has no approved verification profile. Prepare again with the approved profile digest before settling new results.');
@@ -2448,7 +2487,7 @@ export async function handleSettle(
   const operationId = settlementClaimKey(streamId, identity, round);
   const requestDigest = deciding
     ? decisionDigestOf(streamId, identity, decisions)
-    : requestDigestOf(streamId, identity, submittedClaims, submittedDeviations, submittedCritic, submittedDocuments);
+    : requestDigestOf(streamId, identity, submittedClaims, submittedDeviations, submittedCritic, submittedDocuments, submittedTaskSlice);
   const batchLabel = `batch '${identity.batchId}' of capsule v${identity.capsuleVersion}`;
 
   return runExclusivePerOperation(operationId, async (): Promise<ToolResult> => {
@@ -2462,6 +2501,7 @@ export async function handleSettle(
     let deviations: ProposedDeviation[] = submittedDeviations;
     let critic: CriticClaim | undefined = submittedCritic;
     let documents: readonly DocumentClaim[] | undefined = submittedDocuments;
+    let taskSlice: readonly string[] | undefined = submittedTaskSlice;
     let heldOrigin: HeldOriginFence | undefined;
     if (deciding) {
       let held: HeldBatchLookup;
@@ -2487,6 +2527,7 @@ export async function handleSettle(
       deviations = held.deviations;
       critic = held.critic;
       documents = held.documents;
+      taskSlice = held.taskSlice;
       heldOrigin = held.recheck;
       const pending = new Map(pendingDeviationsOf(identity, deviations).map((p) => [p.deviationId, p]));
       const unknown = decisions.filter((decision) => !pending.has(decision.deviationId));
@@ -2514,7 +2555,10 @@ export async function handleSettle(
       decidedOf.get(deviationIdOf(identity, deviation));
 
     {
-      const shape = adjudicateSettlement(capsule, claims, deviations, { evidenceResolves: () => true });
+      const shape = adjudicateSettlement(capsule, claims, deviations, {
+        evidenceResolves: () => true,
+        ...(taskSlice === undefined ? {} : { taskSlice: new Set(taskSlice) }),
+      });
       const invalidShape = shape.findings.filter(finding => ['unknown-task', 'duplicate-claim', 'undeclared-result-shape',
         'missing-field', 'field-type-mismatch', 'undeclared-field'].includes(finding.kind));
       if (invalidShape.length > 0) return invalid(invalidShape.map(finding => `${finding.at}: ${finding.message}`).join('; '));
@@ -2532,7 +2576,8 @@ export async function handleSettle(
     ]));
     let inputs: SettlementInputs = { capsule, claims, deviations, decided, round, evidenceChecks: new Map(), observations, planDecisions,
       ...(critic === undefined ? {} : { critic }),
-      ...(documents === undefined || documentObservations === undefined ? {} : { documents, documentObservations }) };
+      ...(documents === undefined || documentObservations === undefined ? {} : { documents, documentObservations }),
+      ...(taskSlice === undefined ? {} : { taskSlice }) };
 
     const call: SettlementCall = {
       ctx,
@@ -2566,6 +2611,21 @@ export async function handleSettle(
       catch (error) {
         if (!(error instanceof SettlementStandingCorrupt)) throw error;
         return (await replay()) ?? refused('SEGMENT_INPUT_REFUSED', error.message);
+      }
+      if (taskSlice !== undefined) {
+        const sliceSet = new Set(taskSlice);
+        const claimedCompleted = new Set(claims.filter(claim => claim.status === undefined).map(claim => claim.taskId));
+        for (const edge of capsule.graph.dependencies) {
+          if (!sliceSet.has(edge.to)) continue;
+          const satisfied = call.inputs.acceptedStanding?.has(edge.from) === true
+            || (sliceSet.has(edge.from) && claimedCompleted.has(edge.from));
+          if (!satisfied) {
+            return (await replay()) ?? refused(
+              'SLICE_DEPENDENCIES_UNSATISFIED',
+              `Cannot settle taskSlice: task ${JSON.stringify(edge.to)} depends on unsatisfied upstream task ${JSON.stringify(edge.from)}.`,
+            );
+          }
+        }
       }
       const observed = claims.filter(claim => !call.runs.has(claim.taskId) && !call.inputs.acceptedStanding?.has(claim.taskId));
       const observations = await observeClaimedTrees(ctx, capsule, observed);

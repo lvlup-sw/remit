@@ -1,40 +1,91 @@
 /**
- * The check of a decision in a typed plan.
- * A `testgen` check holds an input domain, an expected domain and a table of cases. A `test` check holds the path of a test file.
+ * The check of a decision or requirement in a typed plan.
+ * A `testgen` check holds an input domain, an expected domain, and a table of cases or metamorphic properties.
+ * A `test` check holds the path of a test file.
  *
- * The domain grammar is the grammar of the testgen domains. The workflow layer does not import testgen, so this file holds a copy.
+ * The domain grammar extends the grammar of the testgen domains. The workflow layer does not import testgen, so this file holds a copy.
  * A test compares the copy with testgen on a corpus of domains and values.
  * The limits of the input domain that the table does not cover are named, and prepare reports them.
- * The testgen request of a check holds the table only. It holds no generation and no reduction, because these change the expected values.
+ * The testgen request of a check holds the table (and any metamorphic properties) only.
  */
 import { z } from 'zod';
 
 /** A JSON value, as a case of a table holds it. */
 export type CheckJsonValue = null | boolean | number | string | readonly CheckJsonValue[] | { readonly [key: string]: CheckJsonValue };
 
+/** The largest length allowed on a CheckDomain string. */
+export const CHECK_STRING_MAX_LENGTH = 4096;
+
+/** The largest length allowed on a CheckDomain array. */
+export const CHECK_ARRAY_MAX_LENGTH = 64;
+
+/** The maximum number of explicit boundary lengths on a string or array domain. */
+export const CHECK_BOUNDARY_LENGTHS_MAX = 32;
+
+/** Relational properties that need no per-seed human expected label. */
+export const METAMORPHIC_PROPERTIES = [
+  'idempotent',
+  'preserves-unmentioned-keys',
+  'order-invariant',
+  'monotonic',
+] as const;
+
+/** A supported metamorphic property name on a testgen check. */
+export type MetamorphicProperty = (typeof METAMORPHIC_PROPERTIES)[number];
+
+/** Schema for one metamorphic property name. */
+export const MetamorphicPropertySchema = z.enum(METAMORPHIC_PROPERTIES);
+
 /** One domain of the testgen grammar. */
 export type CheckDomain =
   | { readonly kind: 'boolean' }
   | { readonly kind: 'integer'; readonly min: string; readonly max: string }
   | { readonly kind: 'number'; readonly min: number; readonly max: number }
-  | { readonly kind: 'string'; readonly alphabet: string; readonly minLength: number; readonly maxLength: number }
+  | {
+    readonly kind: 'string';
+    readonly alphabet: string;
+    readonly minLength: number;
+    readonly maxLength: number;
+    readonly boundaryLengths?: readonly number[] | undefined;
+  }
   | { readonly kind: 'enum'; readonly values: readonly string[] }
   | { readonly kind: 'nullable'; readonly value: CheckDomain }
-  | { readonly kind: 'array'; readonly element: CheckDomain; readonly minLength: number; readonly maxLength: number }
+  | {
+    readonly kind: 'array';
+    readonly element: CheckDomain;
+    readonly minLength: number;
+    readonly maxLength: number;
+    readonly boundaryLengths?: readonly number[] | undefined;
+  }
   | { readonly kind: 'record'; readonly fields: Readonly<Record<string, CheckDomain>> };
 
 const decimalInteger = z.string().max(128).regex(/^(?:0|-?[1-9][0-9]*)(?![\s\S])/);
-const length = z.number().int().min(0).max(64);
+const stringLength = z.number().int().min(0).max(CHECK_STRING_MAX_LENGTH);
+const arrayLength = z.number().int().min(0).max(CHECK_ARRAY_MAX_LENGTH);
+const stringBoundaryLengths = z.array(stringLength).min(1).max(CHECK_BOUNDARY_LENGTHS_MAX).optional();
+const arrayBoundaryLengths = z.array(arrayLength).min(1).max(CHECK_BOUNDARY_LENGTHS_MAX).optional();
 
 /** The form of one domain. The bounds and the uniqueness rules are in {@link checkDomainProblem}. */
 export const CheckDomainSchema: z.ZodType<CheckDomain> = z.lazy(() => z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('boolean') }),
   z.strictObject({ kind: z.literal('integer'), min: decimalInteger, max: decimalInteger }),
   z.strictObject({ kind: z.literal('number'), min: z.number(), max: z.number() }),
-  z.strictObject({ kind: z.literal('string'), alphabet: z.string().min(1).max(256), minLength: length, maxLength: length }),
+  z.strictObject({
+    kind: z.literal('string'),
+    alphabet: z.string().min(1).max(256),
+    minLength: stringLength,
+    maxLength: stringLength,
+    boundaryLengths: stringBoundaryLengths,
+  }),
   z.strictObject({ kind: z.literal('enum'), values: z.array(z.string().max(256)).min(1).max(64) }),
   z.strictObject({ kind: z.literal('nullable'), value: CheckDomainSchema }),
-  z.strictObject({ kind: z.literal('array'), element: CheckDomainSchema, minLength: length, maxLength: length }),
+  z.strictObject({
+    kind: z.literal('array'),
+    element: CheckDomainSchema,
+    minLength: arrayLength,
+    maxLength: arrayLength,
+    boundaryLengths: arrayBoundaryLengths,
+  }),
   z.strictObject({ kind: z.literal('record'), fields: z.record(z.string().min(1).max(100), CheckDomainSchema) }),
 ]));
 
@@ -53,11 +104,16 @@ export const TYPED_PROPERTY_REF_MAX_LENGTH = 250;
 /** The domains of a `testgen` check: one for the input and one for the expected value. */
 export const CheckDomainPairSchema = z.strictObject({ input: CheckDomainSchema, expected: CheckDomainSchema });
 
+/** The kind of design unit that owns a check. */
+export type UnitKind = 'decision' | 'requirement';
+
 /** The form of a `testgen` check. {@link decisionCheckProblems} holds the rules over its values. */
 export interface TestgenDecisionCheck {
   readonly kind: 'testgen';
   readonly domain: { readonly input: CheckDomain; readonly expected: CheckDomain };
-  readonly cases: readonly { readonly input: CheckJsonValue; readonly expected: CheckJsonValue }[];
+  readonly cases?: readonly { readonly input: CheckJsonValue; readonly expected: CheckJsonValue }[] | undefined;
+  readonly metamorphic?: readonly MetamorphicProperty[] | undefined;
+  readonly waiveBoundaryCoverage?: boolean | undefined;
 }
 
 /** The form of a `test` check. */
@@ -68,6 +124,29 @@ export interface TestDecisionCheck {
 
 /** The check of one decision. */
 export type DecisionCheck = TestgenDecisionCheck | TestDecisionCheck;
+
+/** The check of one requirement. */
+export type RequirementCheck = DecisionCheck;
+
+/** A `testgen` check of a requirement. */
+export type TestgenRequirementCheck = TestgenDecisionCheck;
+
+/** A `test` check of a requirement. */
+export type TestRequirementCheck = TestDecisionCheck;
+
+/** Unified check type shared by decisions and requirements. */
+export type UnitCheck = DecisionCheck;
+
+/** Unified `testgen` check type shared by decisions and requirements. */
+export type TestgenUnitCheck = TestgenDecisionCheck;
+
+/** Unified `test` check type shared by decisions and requirements. */
+export type TestUnitCheck = TestDecisionCheck;
+
+/** Options controlling check validation beyond structural domain/case membership. */
+export interface CheckValidationOptions {
+  readonly requireBoundaryCoverage?: boolean;
+}
 
 /** True when the text holds no lone surrogate. */
 function isScalarText(value: string): boolean {
@@ -84,6 +163,18 @@ function valueSize(domain: CheckDomain): number {
   }
 }
 
+/** Check explicit boundary lengths against [minLength, maxLength] and uniqueness. */
+function boundaryLengthsProblem(minLength: number, maxLength: number, boundaryLengths?: readonly number[]): string | undefined {
+  if (boundaryLengths === undefined) return undefined;
+  if (boundaryLengths.some((len) => len < minLength || len > maxLength)) {
+    return 'Boundary lengths must stay within [minLength, maxLength].';
+  }
+  if (new Set(boundaryLengths).size !== boundaryLengths.length) {
+    return 'Boundary lengths must be unique.';
+  }
+  return undefined;
+}
+
 /** The first rule that a domain breaks, as testgen states it, or `undefined`. */
 export function checkDomainProblem(domain: CheckDomain, depth = 0): string | undefined {
   if (valueSize(domain) > 4096) return 'A domain value exceeds the 4096-node budget.';
@@ -97,7 +188,7 @@ export function checkDomainProblem(domain: CheckDomain, depth = 0): string | und
       if (domain.minLength > domain.maxLength) return 'String length bounds are reversed.';
       if (!isScalarText(domain.alphabet)) return 'String alphabets require Unicode scalar values.';
       if (new Set(domain.alphabet).size !== [...domain.alphabet].length) return 'Alphabet characters must be unique.';
-      return undefined;
+      return boundaryLengthsProblem(domain.minLength, domain.maxLength, domain.boundaryLengths);
     case 'enum':
       if (domain.values.some((value) => !isScalarText(value))) return 'Enum values require Unicode scalar values.';
       return new Set(domain.values).size !== domain.values.length ? 'Enum values must be unique.' : undefined;
@@ -105,7 +196,8 @@ export function checkDomainProblem(domain: CheckDomain, depth = 0): string | und
       return checkDomainProblem(domain.value, depth + 1);
     case 'array':
       if (domain.minLength > domain.maxLength) return 'Array length bounds are reversed.';
-      return checkDomainProblem(domain.element, depth + 1);
+      return boundaryLengthsProblem(domain.minLength, domain.maxLength, domain.boundaryLengths)
+        ?? checkDomainProblem(domain.element, depth + 1);
     case 'record': {
       if (Object.keys(domain.fields).some((key) => !isScalarText(key))) return 'Record keys require Unicode scalar values.';
       const fields = Object.values(domain.fields);
@@ -159,20 +251,25 @@ export function checkRecordDomain(check: TestgenDecisionCheck): CheckDomain {
 }
 
 /**
- * Each rule that the values of a check break. A `test` check has no rule here.
- * A `testgen` check has valid domains and at least two rows. Each row is in the domains, and no two rows have the same input.
- * A decision that fixes one value has no rule over inputs, so it takes a `test` check or none.
+ * Each rule that the values of a unit check break. A `test` check has no rule here.
+ * A `testgen` check has valid domains, unique metamorphic properties if declared, and at least two rows unless metamorphic properties are declared.
+ * Each supplied row must be in the domains, and no two rows share an input.
  */
-export function decisionCheckProblems(check: DecisionCheck): string[] {
+export function unitCheckProblems(check: UnitCheck, options: CheckValidationOptions = {}): string[] {
   if (check.kind === 'test') return [];
   const domainProblem = checkDomainProblem(checkRecordDomain(check));
   if (domainProblem !== undefined) return [domainProblem];
   const problems: string[] = [];
-  if (check.cases.length < 2) {
+  if (check.metamorphic !== undefined && new Set(check.metamorphic).size !== check.metamorphic.length) {
+    problems.push('Metamorphic properties must be unique.');
+  }
+  const cases = check.cases ?? [];
+  const hasMetamorphic = check.metamorphic !== undefined && check.metamorphic.length > 0;
+  if (!hasMetamorphic && cases.length < 2) {
     problems.push('A testgen check needs at least two cases. A decision that fixes one value takes a test check or no check.');
   }
   const inputs = new Map<string, number>();
-  check.cases.forEach((row, index) => {
+  cases.forEach((row, index) => {
     if (!inCheckDomain(check.domain.input, row.input)) problems.push(`Case ${index + 1}: the input is outside the input domain.`);
     if (!inCheckDomain(check.domain.expected, row.expected)) problems.push(`Case ${index + 1}: the expected value is outside the expected domain.`);
     const key = canonicalCheckJson(row.input);
@@ -180,7 +277,20 @@ export function decisionCheckProblems(check: DecisionCheck): string[] {
     if (first === undefined) inputs.set(key, index + 1);
     else problems.push(`Case ${index + 1} repeats the input of case ${first}.`);
   });
+  if (options.requireBoundaryCoverage === true) {
+    problems.push(...boundaryCoverageProblems(check));
+  }
   return problems;
+}
+
+/** Rules over a decision check. Delegates to {@link unitCheckProblems}. */
+export function decisionCheckProblems(check: DecisionCheck, options: CheckValidationOptions = {}): string[] {
+  return unitCheckProblems(check, options);
+}
+
+/** Rules over a requirement check. Delegates to {@link unitCheckProblems}. */
+export function requirementCheckProblems(check: RequirementCheck, options: CheckValidationOptions = {}): string[] {
+  return unitCheckProblems(check, options);
 }
 
 /**
@@ -229,13 +339,22 @@ function missingValues(limits: readonly CheckJsonValue[], path: string, values: 
 }
 
 /** The length limits that no value at the path has. */
-function missingLengths(minLength: number, maxLength: number, path: string, lengths: readonly number[]): CheckLimit[] {
-  return [...new Set([minLength, maxLength])].filter((length) => !lengths.includes(length)).map((length) => ({ path, length }));
+function missingLengths(
+  minLength: number,
+  maxLength: number,
+  path: string,
+  lengths: readonly number[],
+  boundaryLengths?: readonly number[],
+): CheckLimit[] {
+  const targets = boundaryLengths === undefined
+    ? [...new Set([minLength, maxLength])]
+    : [...new Set([minLength, ...boundaryLengths, maxLength])].sort((a, b) => a - b);
+  return targets.filter((length) => !lengths.includes(length)).map((length) => ({ path, length }));
 }
 
 /**
  * The limits of a domain that no value at the path covers. An integer or a number bound has four value limits.
- * An enum, a boolean and the null of a nullable domain have a value limit for each member. A string or an array has its shortest and its longest length.
+ * An enum, a boolean and the null of a nullable domain have a value limit for each member. A string or an array has its shortest, longest, and explicit boundary lengths.
  */
 function uncoveredLimits(domain: CheckDomain, path: string, values: readonly unknown[]): CheckLimit[] {
   switch (domain.kind) {
@@ -244,14 +363,14 @@ function uncoveredLimits(domain: CheckDomain, path: string, values: readonly unk
     case 'number': return missingValues(boundLimits(domain), path, values);
     case 'enum': return missingValues(domain.values, path, values);
     case 'string': return missingLengths(domain.minLength, domain.maxLength, path,
-      values.filter((value) => typeof value === 'string').map((value) => [...value].length));
+      values.filter((value) => typeof value === 'string').map((value) => [...value].length), domain.boundaryLengths);
     case 'nullable': return [
       ...missingValues([null], path, values),
       ...uncoveredLimits(domain.value, path, values),
     ].filter((limit, index, all) => all.findIndex((other) => JSON.stringify(other) === JSON.stringify(limit)) === index);
     case 'array': {
       const arrays: unknown[][] = values.filter((value): value is unknown[] => Array.isArray(value));
-      const lengths = missingLengths(domain.minLength, domain.maxLength, path, arrays.map((value) => value.length));
+      const lengths = missingLengths(domain.minLength, domain.maxLength, path, arrays.map((value) => value.length), domain.boundaryLengths);
       return domain.maxLength === 0 ? lengths : [...lengths, ...uncoveredLimits(domain.element, `${path}[]`, arrays.flat(1))];
     }
     case 'record': {
@@ -262,25 +381,117 @@ function uncoveredLimits(domain: CheckDomain, path: string, values: readonly unk
   }
 }
 
+/** True when a domain declares numeric bounds or string/array threshold bounds. */
+export function hasThresholdBounds(domain: CheckDomain): boolean {
+  switch (domain.kind) {
+    case 'integer':
+    case 'number':
+      return true;
+    case 'string':
+      return domain.minLength !== domain.maxLength || domain.boundaryLengths !== undefined;
+    case 'array':
+      return domain.minLength !== domain.maxLength || domain.boundaryLengths !== undefined || hasThresholdBounds(domain.element);
+    case 'nullable':
+      return hasThresholdBounds(domain.value);
+    case 'record':
+      return Object.values(domain.fields).some(hasThresholdBounds);
+    case 'boolean':
+    case 'enum':
+      return false;
+  }
+}
+
+/** Uncovered limits specifically for declared numeric and string/array threshold bounds. */
+function uncoveredThresholdLimits(domain: CheckDomain, path: string, values: readonly unknown[]): CheckLimit[] {
+  switch (domain.kind) {
+    case 'boolean':
+    case 'enum':
+      return [];
+    case 'integer':
+    case 'number':
+      return missingValues(boundLimits(domain), path, values);
+    case 'string':
+      return domain.minLength !== domain.maxLength || domain.boundaryLengths !== undefined
+        ? missingLengths(domain.minLength, domain.maxLength, path,
+          values.filter((value) => typeof value === 'string').map((value) => [...value].length), domain.boundaryLengths)
+        : [];
+    case 'nullable':
+      return uncoveredThresholdLimits(domain.value, path, values);
+    case 'array': {
+      const arrays: unknown[][] = values.filter((value): value is unknown[] => Array.isArray(value));
+      const lengths = domain.minLength !== domain.maxLength || domain.boundaryLengths !== undefined
+        ? missingLengths(domain.minLength, domain.maxLength, path, arrays.map((value) => value.length), domain.boundaryLengths)
+        : [];
+      return domain.maxLength === 0 ? lengths : [...lengths, ...uncoveredThresholdLimits(domain.element, `${path}[]`, arrays.flat(1))];
+    }
+    case 'record': {
+      const records = values.filter(isJsonRecord);
+      return Object.entries(domain.fields).flatMap(([key, field]) => uncoveredThresholdLimits(field, fieldPath(path, key),
+        records.filter((value) => Object.hasOwn(value, key)).map((value) => value[key])));
+    }
+  }
+}
+
+/** Format one check limit for human-readable diagnostics. */
+function formatLimit(limit: CheckLimit): string {
+  return 'length' in limit ? `${limit.path}.length=${limit.length}` : `${limit.path}=${JSON.stringify(limit.value)}`;
+}
+
+/**
+ * Enforce boundary coverage when numeric/string threshold bounds are declared unless explicitly waived.
+ * Pure metamorphic checks with zero human-authored cases are exempt because they do not use a case table.
+ */
+export function boundaryCoverageProblems(check: TestgenDecisionCheck): string[] {
+  if (check.waiveBoundaryCoverage === true) return [];
+  const cases = check.cases ?? [];
+  if (check.metamorphic !== undefined && check.metamorphic.length > 0 && cases.length === 0) return [];
+  if (!hasThresholdBounds(check.domain.input)) return [];
+  const uncovered = uncoveredThresholdLimits(check.domain.input, 'input', cases.map((row) => row.input));
+  if (uncovered.length === 0) return [];
+  return [`Uncovered boundary limits (${uncovered.map(formatLimit).join(', ')}). Cover all declared threshold bounds or waive explicitly.`];
+}
+
+/** Enforce boundary coverage on any unit check when `requireBoundaryCoverage` is true. */
+export function enforceBoundaryCoverage(check: UnitCheck, requireBoundaryCoverage = false): string[] {
+  if (!requireBoundaryCoverage || check.kind === 'test') return [];
+  return boundaryCoverageProblems(check);
+}
+
 /**
  * Each limit of the input domain of a `testgen` check that no case of the table covers, in the order of the domain.
  * Prepare names these limits in its receipt. It does not refuse a table for them.
  */
 export function uncoveredCheckLimits(check: TestgenDecisionCheck): CheckLimit[] {
-  return uncoveredLimits(check.domain.input, 'input', check.cases.map((row) => row.input));
+  const cases = check.cases ?? [];
+  return uncoveredLimits(check.domain.input, 'input', cases.map((row) => row.input));
+}
+
+/** Unified alias for {@link uncoveredCheckLimits}. */
+export function uncoveredUnitCheckLimits(check: TestgenUnitCheck): CheckLimit[] {
+  return uncoveredCheckLimits(check);
 }
 
 /**
  * The fields of the testgen request of a `testgen` check that the plan fixes.
- * The `propertyRef` is the reference of the decision. The worker adds the framework and the target.
+ * The `propertyRef` is the reference of the unit. The worker adds the framework and the target.
  */
 export function checkTestgenRequest(reference: string, check: TestgenDecisionCheck) {
+  const contractVersion: 2 = 2;
   const assumptions: string[] = [];
+  const cases = check.cases ?? [];
   return {
-    contractVersion: 2 as const,
+    contractVersion,
     propertyRef: reference,
     assumptions,
     domain: checkRecordDomain(check),
-    cases: check.cases.map((row): CheckJsonValue => ({ input: row.input, expected: row.expected })),
+    cases: cases.map((row): CheckJsonValue => ({ input: row.input, expected: row.expected })),
+    ...(check.metamorphic !== undefined && check.metamorphic.length > 0
+      ? { metamorphic: [...check.metamorphic] }
+      : {}),
   };
+}
+
+/** Unified alias for {@link checkTestgenRequest} for any design unit (decision or requirement). */
+export function unitCheckTestgenRequest(reference: string, check: TestgenUnitCheck) {
+  return checkTestgenRequest(reference, check);
 }

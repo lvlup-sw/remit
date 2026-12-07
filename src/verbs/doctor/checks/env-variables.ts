@@ -26,6 +26,9 @@ const KNOWN: ReadonlySet<string> = new Set([
   'REMIT_MAX_CACHE_ENTRIES',
   'REMIT_MAX_IDEMPOTENCY_KEYS',
   'REMIT_OUTPUT_ROOT',
+  'REMIT_OVERRIDE_EXPECTED_JSON',
+  'REMIT_PERTURB_CASE_INDEX',
+  'REMIT_PERTURB_PROPERTY_REF',
   'REMIT_PLUGIN_TARGETS',
   'REMIT_PROJECT_ROOT',
   'REMIT_RUNTIMES_FROM_DISK',
@@ -37,7 +40,8 @@ export async function envVariables(
   probes: DoctorProbes,
   _signal: AbortSignal,
 ): Promise<CheckResult> {
-  const base = { category: 'env' as const, name: 'variables', durationMs: 0 };
+  const category: 'env' = 'env';
+  const base = { category, name: 'variables', durationMs: 0 };
   const unknown = Object.keys(probes.env)
     .filter((k) => k.startsWith('REMIT_') && !KNOWN.has(k))
     .sort();

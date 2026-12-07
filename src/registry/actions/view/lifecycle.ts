@@ -215,12 +215,18 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
     roles: ROLE_ANY,
     cli: {
       topLevel: 'design',
-      flags: { featureId: { alias: 'f' }, query: { alias: 'q' }, taskId: { alias: 't' } },
+      flags: {
+        featureId: { alias: 'f' },
+        query: { alias: 'q' },
+        taskId: { alias: 't' },
+        includeNeighbors: { longAlias: 'neighbors' },
+        intentQuery: { longAlias: 'intent' },
+      },
       examples: [
         'remit design --id my-feature#DR-3',
         'remit design -f my-feature -t T-04',
-        'remit design --files src/a.ts,src/b.ts',
-        'remit design -q "operator grant"',
+        'remit design --files src/a.ts,src/b.ts --neighbors',
+        'remit design -q "operator grant" --intent "input validation"',
         'remit design -f my-feature --budget 2000 --parts intent,state',
         'remit design --current --path src/verbs/prepare/',
         'remit design --history my-feature#DR-3',

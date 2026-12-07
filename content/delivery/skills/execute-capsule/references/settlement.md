@@ -75,6 +75,8 @@ Write the request to a file and settle it. The batch holds the task claims and t
 remit settle --input settle-request.json --json
 ```
 
+**Incremental slice checkpointing:** when foundational tasks finish while downstream tasks are still running, pass `--tasks <taskId,...>` (or `"taskSlice": ["..."]` in the JSON request) to settle only that slice without marking unstarted downstream tasks as `missing-claim`. All upstream dependencies of the slice must already be satisfied (`SLICE_DEPENDENCIES_UNSATISFIED` otherwise).
+
 For the overhaul track of refactor, the batch also holds the `documents` claim of the `overhaul-update-docs` stage. Without it, the walk stays at `overhaul-update-docs`. If no document needs an update, commit a short documentation review record on the integration branch before critic review. Include that new file in the claim at the documentation commit.
 
 The `batchId` is the settlement key. A retry with the same `batchId` and the identical request returns the recorded verdict. A correction takes a new `batchId`. A submitted batch carries at least one claim or a critic claim. Settlement orders the claimed tasks by the pinned DAG, so you can submit any eligible subset of the graph.
@@ -148,6 +150,8 @@ Then settle the corrected request under a **new** `batchId` on the same capsule.
 Decide every pending deviation in that one call. Settlement refuses a decision that omits one (`DECISION_INCOMPLETE`). After an `accepted` decision, settlement verifies the held work, and the outcome is `settled`, `accepted-with-rationale` or `corrective-capsule`. After a `rejected` decision, the outcome is `rejected` with a `deviation-rejected` finding.
 
 **`designRevision` on the receipt.** The round accepted a deviation of a material kind and recorded one design revision (`design.revised`). Revise the plan, get approval for the new bytes, and prepare a compile continuation (Step 1). Then settle under the new capsule.
+
+**Mid-build contrastive escalation (`propose-decision`) and Merkle slice overlays:** when an implementation-time unknown-unknown affects one task slice without invalidating sibling tasks, record a structured escalation with `remit propose-decision -f <featureId> -t <taskId> --question <q> --contrast <json> --json`. After the human resolves the contrast, pass `overlayOf` (`remit prepare --overlay-of <json> ...`) to compile an append-only Merkle slice overlay linking back to `baseRootDigest`. Sibling tasks whose `taskSliceDigests` and `authorityDigest` did not change preserve their accepted standing across versions.
 
 **`recompile-required`.** The capsule was stale when the batch arrived: a design revision after the capsule names a task that the batch claims, or a required task that is not complete (`claim-superseded-by-revision`). Prepare a compile continuation, then settle under the new capsule.
 

@@ -10,6 +10,7 @@ export interface CliActionHints {
   readonly examples?: readonly string[];
   readonly flags?: Readonly<Record<string, {
     readonly alias?: string;
+    readonly longAlias?: string;
     readonly description?: string;
   }>>;
   readonly format?: 'table' | 'json' | 'tree';

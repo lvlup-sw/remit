@@ -10,6 +10,7 @@
 
 import { BaseDecisionRunsSchema } from '../../../contract/verification/decision-run.js';
 import { InvariantAuditReviewSchema } from '../../../contract/capsule/invariant-policy.js';
+import { SharedStableIdSchema } from '../../../contract/capsule/stable-id.js';
 import { z } from 'zod';
 import { withCappedShape } from '../../../output-schema-declaration.js';
 import { CLAIM_STATUSES } from '../../../verbs/settle/adjudicate.js';
@@ -231,6 +232,11 @@ export const settleActions: readonly BuiltinToolAction[] = [
             'One decision per pending deviation. Omit claims.',
           ),
         executor: SettlementExecutorSchema.optional(),
+        taskSlice: z
+          .array(SharedStableIdSchema)
+          .min(1)
+          .optional()
+          .describe('Task slice IDs.'),
         /**
          * An alias, because `streamId` is the bare featureId. The call needs
          * at least one of the two. When it passes both, the values must match.
@@ -245,7 +251,10 @@ export const settleActions: readonly BuiltinToolAction[] = [
      */
     phases: new Set<string>([...DELEGATE_PHASES, ...REVIEW_PHASES]),
     roles: ROLE_ANY,
-    cli: { topLevel: 'settle' },
+    cli: {
+      topLevel: 'settle',
+      flags: { taskSlice: { longAlias: 'tasks' } },
+    },
     /**
      * It runs the compiled segment of each accepted task in-process, and those gates shell out to
      * the project toolchain.
@@ -321,42 +330,42 @@ export const settleActions: readonly BuiltinToolAction[] = [
         owner: 'orchestrate',
         role: 'primary',
         description:
-          'one when a decision accepts a material deviation, after the decisions and before the receipt record',
+          'one when accepting a material deviation',
       },
       {
         event: 'task.failed',
         condition: 'conditional',
         owner: 'orchestrate',
         role: 'primary',
-        description: 'one per unresolved task whose verification segment returned a gate failure',
+        description: 'one per task failing a verification gate',
       },
       {
         event: 'workflow.fix-cycle',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one when a failed stage uses its rework allowance',
+        description: 'one per rework cycle used',
       },
       {
         event: 'workflow.transition',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one per stage move before the receipt record',
+        description: 'one per stage move before receipt',
       },
       {
         event: 'phase.exited',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one with each phase move of the commit, after its workflow.transition row',
+        description: 'one per phase move exit',
       },
       {
         event: 'phase.entered',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one with each phase move into a step with a kind; it freezes the gates of the target',
+        description: 'one per phase move entry; freezes target gates',
       },
     ),
   }),

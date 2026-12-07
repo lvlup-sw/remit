@@ -35,6 +35,7 @@ import {
   type DesignFileRead,
   type DesignIncompleteStream,
   type DesignPart,
+  type DesignPrecedentHit,
   type DesignRead,
   type DesignRelatedChange,
   type DesignResultChange,
@@ -43,14 +44,25 @@ import {
   type DesignUnitVersion,
   type DesignUnitView,
 } from './read-schema.js';
+import { expandImportNeighborhood } from './import-graph.js';
 import { normalPath } from './units.js';
 import { isLiveState, isTerminalState } from './lifecycle.js';
+import {
+  DEFAULT_SEMANTIC_THRESHOLD,
+  deserializeVector,
+  hybridSearchUnits,
+  tokenizeText,
+  type SemanticUnitCandidate,
+} from './semantic-index.js';
 import {
   backfillDesignUnits,
   parseUnitReference,
   readDesignUnit,
+  readDesignUnitEmbeddings,
   readDesignUnitStore,
+  readDesignUnitTouchedPaths,
   readPreparedDesignRecord,
+  searchDesignUnitsRelaxed,
   type DesignUnitRelatedEntry,
   type DesignUnitResultEntry,
   type DesignUnitStore,
@@ -78,6 +90,7 @@ interface Selection {
   readonly exportKind?: DesignExport;
   readonly title?: string;
   readonly emptyMessage: string;
+  readonly precedents?: readonly DesignPrecedentHit[];
 }
 
 /** A record under this size in bytes is cheaper to read as a file than through any read of its units. */
@@ -273,15 +286,25 @@ function readOf(args: DesignArguments): DesignRead | string {
     args.history !== undefined, args.export !== undefined].filter(Boolean).length;
   if (named > 1) return 'Name one read: id, taskId, files, query, current, history or export.';
   if (args.path !== undefined && !current) return 'path goes with current: pass current with path.';
+  const hasPrecedentArgs = args.includeNeighbors === true || args.intentQuery !== undefined;
   if (current) return args.path === undefined ? 'A current read needs path.' : 'current';
   if (args.history !== undefined) {
+    if (hasPrecedentArgs) return 'includeNeighbors and intentQuery go with context, current or find.';
     return args.featureId === undefined ? 'history' : 'A history reference names its workflow, so do not give featureId with history.';
   }
-  if (args.export !== undefined) return args.featureId === undefined ? 'An export needs featureId.' : 'export';
-  if (args.id !== undefined) return args.featureId === undefined ? 'unit' : 'A unit reference names its workflow, so do not give featureId with id.';
+  if (args.export !== undefined) {
+    if (hasPrecedentArgs) return 'includeNeighbors and intentQuery go with context, current or find.';
+    return args.featureId === undefined ? 'An export needs featureId.' : 'export';
+  }
+  if (args.id !== undefined) {
+    if (hasPrecedentArgs) return 'includeNeighbors and intentQuery go with context, current or find.';
+    return args.featureId === undefined ? 'unit' : 'A unit reference names its workflow, so do not give featureId with id.';
+  }
   if (args.taskId !== undefined) return args.featureId === undefined ? 'A taskId read needs featureId.' : 'context';
   if (args.files !== undefined) return 'context';
   if (args.query !== undefined) return 'find';
+  if (args.intentQuery !== undefined) return 'find';
+  if (args.includeNeighbors === true) return 'includeNeighbors goes with context, current or find.';
   return args.featureId === undefined
     ? 'Name one read: id, taskId, files, query, current with path, history, export, or featureId alone for an outline.' : 'outline';
 }
@@ -338,13 +361,242 @@ export function earlierCheckedDecisions(eventStore: EventStore, feature: string,
   });
 }
 
-/** The heads of the units whose title or text holds each term, best match first. */
+/** True when a unit is a decision whose latest settlement result verified it. */
+function isVerifiedDecision(unit: DesignUnitV1, cache: StoreCache): boolean {
+  if (unit.kind !== 'decision') return false;
+  const latest = cache.resultsOf(unit).at(-1);
+  return latest?.result.kind === 'decision' && latest.result.level === 'verified';
+}
+
+/** Runs hybrid BM25 + cosine RRF search over persisted unit embeddings. */
+function runHybridPrecedentSearch(
+  queryText: string,
+  options: { readonly feature?: string | undefined; readonly limit: number; readonly liveOnly: boolean },
+  eventStore: EventStore,
+  cache: StoreCache,
+): { readonly unit: DesignUnitV1; readonly precedent: DesignPrecedentHit }[] {
+  const trimmed = queryText.trim();
+  if (trimmed.length === 0) return [];
+  const embeddingRows = readDesignUnitEmbeddings(eventStore, options.feature === undefined ? {} : { streamId: options.feature });
+  const newestByStream = new Map<string, Set<string>>();
+  const candidates: SemanticUnitCandidate[] = [];
+  const unitByRef = new Map<string, DesignUnitV1>();
+  for (const row of embeddingRows) {
+    const store = cache.of(row.streamId);
+    let newestRefs = newestByStream.get(row.streamId);
+    if (newestRefs === undefined) {
+      newestRefs = new Set(newestUnits(store).map(unit => unit.reference));
+      newestByStream.set(row.streamId, newestRefs);
+    }
+    const unit = store.units.find(entry => entry.reference === row.reference);
+    if (unit === undefined) continue;
+    const live = newestRefs.has(unit.reference) && !isTerminalState(cache.stateOf(unit.reference)?.state);
+    if (options.liveOnly && !live) continue;
+    unitByRef.set(unit.reference, unit);
+    candidates.push({
+      streamId: row.streamId,
+      reference: row.reference,
+      kind: row.kind,
+      vector: deserializeVector(row.vector, row.dims, row.quantization),
+      live,
+      verifiedDecision: isVerifiedDecision(unit, cache),
+    });
+  }
+  if (candidates.length === 0) return [];
+  const cleanTerms = tokenizeText(trimmed);
+  const ftsTerms = cleanTerms.length > 0 ? cleanTerms : trimmed.split(/\s+/u).filter(term => term.length > 0);
+  const bm25Limit = Math.max(options.limit * 3, 30);
+  let bm25Hits: { readonly reference: string }[] = [];
+  if (ftsTerms.length > 0) {
+    try {
+      const exact = eventStore.searchDesignUnits(ftsTerms, bm25Limit, options.feature);
+      const relaxed = searchDesignUnitsRelaxed(eventStore, ftsTerms, bm25Limit, options.feature);
+      const seen = new Set<string>();
+      bm25Hits = [...exact, ...relaxed].filter(hit => (seen.has(hit.reference) ? false : (seen.add(hit.reference), true)));
+    } catch {
+      bm25Hits = [];
+    }
+  }
+  const hits = hybridSearchUnits({
+    query: trimmed,
+    candidates,
+    bm25Hits,
+    limit: options.limit,
+    minCosineSimilarity: DEFAULT_SEMANTIC_THRESHOLD,
+    liveOnly: options.liveOnly,
+  });
+  return hits.flatMap((hit) => {
+    const unit = unitByRef.get(hit.reference);
+    if (unit === undefined) return [];
+    return [{
+      unit,
+      precedent: {
+        reference: hit.reference,
+        match: hit.match,
+        score: hit.score,
+        ...(hit.verifiedDecision ? { verified: true } : {}),
+      },
+    }];
+  });
+}
+
+/** Collects live units touching `files` (excluding tasks already in `seenRefs`) alongside the matched file. */
+function liveUnitsForNeighborFiles(
+  neighborFiles: readonly string[],
+  scopeFeature: string | undefined,
+  seenRefs: ReadonlySet<string>,
+  eventStore: EventStore,
+  cache: StoreCache,
+): { readonly unit: DesignUnitV1; readonly matchedFile: string }[] {
+  if (neighborFiles.length === 0) return [];
+  const links = eventStore.readDesignUnitLinksTo('touches', neighborFiles)
+    .filter(link => scopeFeature === undefined || link.streamId === scopeFeature);
+  const matched: { readonly unit: DesignUnitV1; readonly matchedFile: string }[] = [];
+  const added = new Set<string>(seenRefs);
+  for (const streamId of [...new Set(links.map(link => link.streamId))]) {
+    const store = cache.of(streamId);
+    const streamLinks = links.filter(link => link.streamId === streamId);
+    const fileByTask = new Map<string, string>();
+    for (const link of streamLinks) if (!fileByTask.has(link.from)) fileByTask.set(link.from, link.to);
+    const liveTasks = newestUnits(store).filter(unit => unit.kind === 'task' && fileByTask.has(unit.reference)
+      && !added.has(unit.reference) && !isTerminalState(cache.stateOf(unit.reference)?.state));
+    for (const task of liveTasks) {
+      const via = fileByTask.get(task.reference) ?? '';
+      const bundle = contextOfTasks(store, [task])
+        .filter(unit => unit.reference === task.reference || (!added.has(unit.reference) && !isTerminalState(cache.stateOf(unit.reference)?.state)));
+      for (const unit of bundle) {
+        if (added.has(unit.reference)) continue;
+        added.add(unit.reference);
+        matched.push({ unit, matchedFile: via });
+      }
+    }
+  }
+  return matched;
+}
+
+/** Expands a Tier-1 selection with Tier-2 1-hop import neighbors and Tier-3 hybrid semantic precedents. */
+async function expandSelectionWithPrecedents(
+  base: Selection,
+  seedFiles: readonly string[],
+  options: {
+    readonly cwd: string;
+    readonly scopeFeature: string | undefined;
+    readonly includeNeighbors: boolean;
+    readonly intentQuery: string | undefined;
+    readonly limit: number;
+  },
+  eventStore: EventStore,
+  cache: StoreCache,
+): Promise<Selection> {
+  const units: DesignUnitV1[] = [...base.units];
+  const seen = new Set(units.map(unit => unit.reference));
+  const precedents: DesignPrecedentHit[] = units.map(unit => ({
+    reference: unit.reference,
+    match: 'direct',
+    score: 1,
+    ...(isVerifiedDecision(unit, cache) ? { verified: true } : {}),
+  }));
+
+  if (options.includeNeighbors && seedFiles.length > 0) {
+    const candidateFiles = readDesignUnitTouchedPaths(eventStore);
+    const neighborhood = await expandImportNeighborhood({ cwd: options.cwd, files: seedFiles, candidateFiles });
+    const neighborFiles = neighborhood.neighbors.map(entry => entry.file);
+    for (const { unit, matchedFile } of liveUnitsForNeighborFiles(neighborFiles, options.scopeFeature, seen, eventStore, cache)) {
+      if (seen.has(unit.reference)) continue;
+      seen.add(unit.reference);
+      units.push(unit);
+      precedents.push({
+        reference: unit.reference,
+        match: 'neighbor',
+        score: 0.75,
+        viaFile: matchedFile,
+        ...(isVerifiedDecision(unit, cache) ? { verified: true } : {}),
+      });
+    }
+  }
+
+  const semanticQuery = options.intentQuery
+    ?? (options.includeNeighbors ? [...seedFiles, ...base.units.slice(0, 3).map(unit => unit.title)].join(' ').trim() : '');
+  if (semanticQuery.length > 0) {
+    for (const hit of runHybridPrecedentSearch(semanticQuery, {
+      feature: options.scopeFeature, limit: options.limit, liveOnly: true,
+    }, eventStore, cache)) {
+      if (seen.has(hit.unit.reference)) continue;
+      seen.add(hit.unit.reference);
+      units.push(hit.unit);
+      precedents.push(hit.precedent);
+    }
+  }
+
+  return { ...base, units, ...(precedents.length > 0 ? { precedents } : {}) };
+}
+
+/** The heads of the units matching exact FTS5 or hybrid BM25 + semantic precedent search. */
 function selectFind(query: string, feature: string | undefined, limit: number, eventStore: EventStore, cache: StoreCache): Selection {
   const terms = query.split(/\s+/u).filter(term => term.length > 0);
   const units = eventStore.searchDesignUnits(terms, limit, feature)
     .map(hit => cache.of(hit.streamId).units.find(unit => unit.reference === hit.reference))
     .filter((unit): unit is DesignUnitV1 => unit !== undefined);
   return { read: 'find', as: 'heads', units, emptyMessage: `No unit holds the terms '${query}'.` };
+}
+
+/** Hybrid `find` combining FTS5 BM25 + cosine RRF and optional 1-hop neighbor expansion. */
+async function selectFindHybrid(
+  args: DesignArguments,
+  feature: string | undefined,
+  cwd: string,
+  eventStore: EventStore,
+  cache: StoreCache,
+): Promise<Selection> {
+  const query = args.query ?? '';
+  const limit = args.limit ?? DEFAULT_FIND_LIMIT;
+  const useHybridExplicit = args.intentQuery !== undefined || args.includeNeighbors === true;
+  if (!useHybridExplicit) {
+    const exact = selectFind(query, feature, limit, eventStore, cache);
+    if (exact.units.length > 0 || query.trim().length === 0) return exact;
+    const fallback = runHybridPrecedentSearch(query, { feature, limit, liveOnly: false }, eventStore, cache);
+    if (fallback.length === 0) return exact;
+    return {
+      read: 'find',
+      as: 'heads',
+      units: fallback.map(entry => entry.unit),
+      precedents: fallback.map(entry => entry.precedent),
+      emptyMessage: exact.emptyMessage,
+    };
+  }
+  const combined = [query, args.intentQuery].filter((part): part is string => part !== undefined && part.trim().length > 0).join(' ');
+  const hits = runHybridPrecedentSearch(combined, { feature, limit, liveOnly: false }, eventStore, cache);
+  const units = hits.map(entry => entry.unit);
+  const precedents: DesignPrecedentHit[] = hits.map(entry => entry.precedent);
+  const seen = new Set(units.map(unit => unit.reference));
+
+  if (args.includeNeighbors === true) {
+    const seedFiles = [...new Set(units.flatMap(unit => (unit.kind === 'task' ? unit.touches : [])))];
+    if (seedFiles.length > 0) {
+      const candidateFiles = readDesignUnitTouchedPaths(eventStore);
+      const neighborhood = await expandImportNeighborhood({ cwd, files: seedFiles, candidateFiles });
+      const neighborFiles = neighborhood.neighbors.map(entry => entry.file);
+      for (const { unit, matchedFile } of liveUnitsForNeighborFiles(neighborFiles, feature, seen, eventStore, cache)) {
+        if (seen.has(unit.reference)) continue;
+        seen.add(unit.reference);
+        units.push(unit);
+        precedents.push({
+          reference: unit.reference,
+          match: 'neighbor',
+          score: 0.75,
+          viaFile: matchedFile,
+          ...(isVerifiedDecision(unit, cache) ? { verified: true } : {}),
+        });
+      }
+    }
+  }
+  return {
+    read: 'find',
+    as: 'heads',
+    units,
+    ...(precedents.length > 0 ? { precedents } : {}),
+    emptyMessage: `No unit matches '${combined}'.`,
+  };
 }
 
 /** The heads of the units of the newest design version of a workflow, in the order of the design record. */
@@ -499,17 +751,53 @@ function blockOf(unit: DesignUnitV1, cache: StoreCache): ExportBlock {
 }
 
 /** The selection of the read that the arguments name. */
-function selectionOf(read: DesignRead, args: DesignArguments, prefix: string | undefined, eventStore: EventStore, cache: StoreCache): Selection {
+async function selectionOf(
+  read: DesignRead,
+  args: DesignArguments,
+  prefix: string | undefined,
+  cwd: string,
+  eventStore: EventStore,
+  cache: StoreCache,
+): Promise<Selection> {
   const feature = args.featureId;
+  const expand = args.includeNeighbors === true || args.intentQuery !== undefined;
+  const limit = args.limit ?? DEFAULT_FIND_LIMIT;
   switch (read) {
     case 'unit': return selectUnits(args.id ?? [], eventStore);
-    case 'find': return selectFind(args.query ?? '', feature, args.limit ?? DEFAULT_FIND_LIMIT, eventStore, cache);
+    case 'find': return selectFindHybrid(args, feature, cwd, eventStore, cache);
     case 'outline': return selectOutline(feature ?? '', cache);
-    case 'current': return selectCurrent(prefix ?? '', feature, eventStore, cache);
+    case 'current': {
+      const base = selectCurrent(prefix ?? '', feature, eventStore, cache);
+      if (!expand) return base;
+      const seedFiles = [...new Set([
+        ...base.units.flatMap(unit => (unit.kind === 'task' ? unit.touches : [])),
+        ...(prefix !== undefined && !prefix.endsWith('/') ? [prefix] : []),
+      ])];
+      return expandSelectionWithPrecedents(base, seedFiles, {
+        cwd, scopeFeature: feature, includeNeighbors: args.includeNeighbors === true,
+        intentQuery: args.intentQuery, limit,
+      }, eventStore, cache);
+    }
     case 'history': return selectHistory(args.history ?? '', cache);
     case 'export': return selectExport(feature ?? '', args.export ?? 'decisions', cache);
-    case 'context': return args.taskId !== undefined ? selectTask(feature ?? '', args.taskId, cache)
-      : selectFiles(args.files ?? [], feature, eventStore, cache);
+    case 'context': {
+      if (args.taskId !== undefined) {
+        const base = selectTask(feature ?? '', args.taskId, cache);
+        if (!expand) return base;
+        const seedFiles = [...new Set(base.units.flatMap(unit => (unit.kind === 'task' ? unit.touches : [])))];
+        return expandSelectionWithPrecedents(base, seedFiles, {
+          cwd, scopeFeature: undefined, includeNeighbors: args.includeNeighbors === true,
+          intentQuery: args.intentQuery, limit,
+        }, eventStore, cache);
+      }
+      const files = args.files ?? [];
+      const base = selectFiles(files, feature, eventStore, cache);
+      if (!expand) return base;
+      return expandSelectionWithPrecedents(base, files.map(normalPath), {
+        cwd, scopeFeature: feature, includeNeighbors: args.includeNeighbors === true,
+        intentQuery: args.intentQuery, limit,
+      }, eventStore, cache);
+    }
   }
 }
 
@@ -529,9 +817,12 @@ const MAX_REASON_CHARS = 500;
 
 /**
  * True when a read can hold units of any stream: a find, a current read or a context of files with no `featureId`.
- * A stream whose store is not complete can then lack a unit or a link, so the read touches each such stream.
+ * Also true when a task context read requests cross-workflow neighbors or semantic precedents.
  */
 function readsEveryStream(read: DesignRead, args: DesignArguments): boolean {
+  if (read === 'context' && args.taskId !== undefined && (args.includeNeighbors === true || args.intentQuery !== undefined)) {
+    return true;
+  }
   if (args.featureId !== undefined) return false;
   return read === 'find' || read === 'current' || (read === 'context' && args.taskId === undefined);
 }
@@ -633,8 +924,9 @@ export async function handleDesign(raw: Record<string, unknown>, ctx: DispatchCo
     const message = error instanceof Error ? error.message : String(error);
     return { success: false, error: { code: 'CUSTODY_CORRUPT', message: `The design units cannot be folded from custody: ${message}` } };
   }
+  const cwd = ctx.cwd ?? process.cwd();
   const cache = new StoreCache(eventStore);
-  const selection = selectionOf(named, args, prefix, eventStore, cache);
+  const selection = await selectionOf(named, args, prefix, cwd, eventStore, cache);
   const parts = new Set<DesignPart>(args.parts ?? DESIGN_PARTS);
   const budget = args.budget ?? DESIGN_DEFAULT_BUDGET_TOKENS;
   const empty = selection.units.length === 0;
@@ -656,12 +948,15 @@ export async function handleDesign(raw: Record<string, unknown>, ctx: DispatchCo
   const textUnits = selection.as === 'export' || (selection.as === 'units' && parts.has('intent')) ? selection.units : [];
   let fileRead: DesignFileRead | undefined;
   try {
-    fileRead = await fileReadOf(named, textUnits, selection.as === 'export' ? blocks : views, ctx.cwd ?? process.cwd(), eventStore);
+    fileRead = await fileReadOf(named, textUnits, selection.as === 'export' ? blocks : views, cwd, eventStore);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { success: false, error: { code: 'CUSTODY_CORRUPT', message: `The design record cannot be read from custody: ${message}` } };
   }
-  const ceiling = ceilingOf({ ...fixed, fileRead, title: selection.title });
+  const ceiling = ceilingOf({
+    ...fixed, fileRead, title: selection.title,
+    ...(selection.precedents !== undefined ? { precedents: selection.precedents } : {}),
+  });
   if (selection.as === 'export') {
     if (fileRead || args.exportOffset !== undefined) {
       const offset = args.exportOffset ?? 0;
@@ -691,7 +986,13 @@ export async function handleDesign(raw: Record<string, unknown>, ctx: DispatchCo
     const items = selection.as === 'versions' ? versions : selection.as === 'heads' ? heads : fileRead ? views.map(withoutIntent) : views;
     const fitted = fit<DesignUnitVersion | DesignUnitHead | DesignUnitView>(items, budget, ceiling);
     ({ used, omitted } = fitted);
-    body = { [selection.as]: fitted.kept, ...(fileRead ? { fileRead } : {}) };
+    const keptRefs = new Set(fitted.kept.map(item => item.reference));
+    const keptPrecedents = selection.precedents?.filter(entry => keptRefs.has(entry.reference));
+    body = {
+      [selection.as]: fitted.kept,
+      ...(fileRead ? { fileRead } : {}),
+      ...(keptPrecedents !== undefined && keptPrecedents.length > 0 ? { precedents: keptPrecedents } : {}),
+    };
   }
   if (tokensOf({ ...body, omitted, ...fixed }) > DESIGN_ECONOMY_BUDGET_TOKENS - ENVELOPE_RESERVE_TOKENS) {
     return invalid('This selection exceeds the response ceiling, including the references of omitted units. Narrow the read by task, file or unit ID.');

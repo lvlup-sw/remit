@@ -322,7 +322,7 @@ describe('inspect (DR-4 single-workflow projection)', () => {
     const slim = buildToolDescription(view, true);
     expect(slim).toBe(view.slimDescription);
     expect(slim).toContain(
-      'doctor, onboard, prepare, read_prepared_capsule, settle, feedback, inspect, export, describe',
+      'doctor, onboard, prepare, read_prepared_capsule, settle, validate_plan, verify_claim, analyze_design, propose_decision, feedback, inspect, export, receipt, find, design, describe',
     );
   });
 });

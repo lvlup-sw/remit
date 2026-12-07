@@ -83,8 +83,10 @@ The `decisions` list of the plan block holds the answers to the open points of t
 | `id` | `D-1`, `D-2` and so on, in the order of the questions. It differs from each requirement and task id. |
 | `question` | The question as the user saw it. It names the part of the product and states the options. |
 | `default` | The decision that the implementer builds when the user gives no answer. |
-| `status` | `approved` (the default is the decision), `answered` (the user wrote another decision) or `delegated` (the implementer decides and states the choice at settle). |
+| `status` | `approved` (the default is the decision), `answered` (the user wrote another decision) or `delegated` (the implementer decides and states the choice at settle). Decisions with `tier: "fork"` cannot use `approved`. |
 | `answer` | The decision of the user. Write it only when the status is `answered`. |
+| `tier` | Optional. Epistemic symmetry tier: `"recommended"`, `"fork"` (symmetric choice requiring `answered` or `delegated`), or `"delegated"`. |
+| `contrast` | Optional. Concrete divergence frame `{ "input": <json>, "optionA": "...", "optionB": "...", "frame"?: "..." }`. |
 | `appliesTo` | The `DR-N` requirements or the task ids that the point changes. |
 | `round` | `1` for a point that the user answers before the build. `2` is for a point that comes after the build. |
 | `supersedes` | Optional. Each decision of an earlier workflow that this decision replaces, as `<feature>#<id>` or `<feature>#<id>@<version>`. |
@@ -98,21 +100,21 @@ A design with no open point has an empty list, `"decisions": []`. A plan with no
 
 ## The check of a decision
 
-A decision that states a rule over inputs can carry a `check`. It is off by default. The approval digest covers the check, so the implementer cannot change an expected value.
+A decision or requirement that states a rule over inputs can carry a `check`. For requirements, attach it on `{ "id": "DR-N", "check": { ... } }` in `requirements`. The approval digest covers each check, so the implementer cannot change an expected value.
 
 | Kind | Keys |
 | --- | --- |
-| `testgen` | `domain`: an `input` domain and an `expected` domain, in the domain types of testgen. `cases`: the table, each row an `input` and its `expected` value. |
+| `testgen` | `domain`: an `input` domain and an `expected` domain (string `maxLength` up to `4096`, with optional `boundaryLengths`). `cases`: the table, each row an `input` and its `expected` value. Optional `metamorphic`: array of `idempotent`, `preserves-unmentioned-keys`, `order-invariant`, `monotonic`. Optional `waiveBoundaryCoverage`: boolean. |
 | `test` | `path`: the relative path of a test file that the build adds. |
 
 ```json
-{ "id": "D-4", "question": "Badge: which text for a count over 99?", "default": "0 gives 0, 99 gives 99, 100 gives 99+, 1000 gives 99+.", "status": "approved", "appliesTo": ["DR-1"], "round": 1,
+{ "id": "D-4", "question": "Badge: which text for a count over 99?", "default": "0 gives 0, 99 gives 99, 100 gives 99+, 1000 gives 99+.", "status": "approved", "tier": "recommended", "appliesTo": ["DR-1"], "round": 1,
   "check": { "kind": "testgen",
-    "domain": { "input": { "kind": "integer", "min": "0", "max": "1000" }, "expected": { "kind": "string", "alphabet": "0123456789+", "minLength": 1, "maxLength": 4 } },
+    "domain": { "input": { "kind": "integer", "min": "0", "max": "1000" }, "expected": { "kind": "string", "alphabet": "0123456789+", "minLength": 1, "maxLength": 4, "boundaryLengths": [1, 3] } },
     "cases": [ { "input": "0", "expected": "0" }, { "input": "99", "expected": "99" }, { "input": "100", "expected": "99+" }, { "input": "1000", "expected": "99+" } ] } }
 ```
 
-A `testgen` table holds 2 to 256 rows. Prepare refuses with `PLAN_UNSOUND` and names the decision when a domain breaks a rule of testgen, a value is outside its domain, or two rows have the same input. A decision that fixes one value has no domain. It gets no check, or a `test` check. The `propertyRef` of the testgen request is the reference of the decision. The request holds the table only, with no `generation`, because a generated row has no approved expected value.
+A `testgen` check requires `cases` (2 to 256 rows when present) or `metamorphic` properties. Prepare and `validate-plan` refuse when a domain breaks a rule of testgen, a value is outside its domain, two rows have the same input, or boundary coverage is missing without `waiveBoundaryCoverage: true`. A decision that fixes one value has no domain. It gets no check, or a `test` check. The `propertyRef` of the testgen request is the reference of the decision or requirement. The request holds the table and metamorphic properties only, with no `generation`, because a generated row has no approved expected value.
 
 ## The workflow block
 
@@ -144,7 +146,7 @@ A unit of an earlier workflow that this change replaces gets a `supersedes` refe
 
 | Where | Form |
 | --- | --- |
-| A requirement | Write the entry of `requirements` as an object: `{ "id": "DR-2", "supersedes": ["billing#DR-4"] }`. A plain id keeps its meaning. |
+| A requirement | Write the entry of `requirements` as an object: `{ "id": "DR-2", "supersedes": ["billing#DR-4"], "check": { ... } }` (supply `supersedes`, `check`, or both). A plain id keeps its meaning. |
 | A task | Add `"supersedes": ["billing#T-03"]` to the task object. |
 | A decision | Add `"supersedes": ["billing#D-2"]` to the decision entry. |
 
