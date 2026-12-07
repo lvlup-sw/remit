@@ -1,7 +1,7 @@
 {
   "name": "remit",
   "description": "Local design verification and workflow skills for coding agents, through the separately installed Remit CLI.",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "author": {
     "name": "LevelUp Software"
   },
@@ -22,7 +22,7 @@
   "skills": "./skills/",
   "metadata": {
     "compat": {
-      "minBinaryVersion": "3.0.0"
+      "minBinaryVersion": "3.0.1"
     }
   }
 }

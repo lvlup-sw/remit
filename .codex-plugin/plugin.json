@@ -1,6 +1,6 @@
 {
   "name": "remit",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Local design verification and workflow skills for coding agents, through the separately installed Remit CLI.",
   "author": {
     "name": "LevelUp Software"
