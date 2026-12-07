@@ -5,6 +5,10 @@
 
 # Verify design intent before and after agents build
 
+[![Release](https://img.shields.io/github/v/release/lvlup-sw/remit)](https://github.com/lvlup-sw/remit/releases/latest)
+[![Release workflow](https://github.com/lvlup-sw/remit/actions/workflows/release.yml/badge.svg)](https://github.com/lvlup-sw/remit/actions/workflows/release.yml)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
 <!-- homepage:intro -->
 
 Coding agents pass CI while silently violating what you meant. Remit surfaces open behavioral choices before code is written, pins your answers into a versioned capsule, and verifies the delivered Git revision — including counterfactual probes that catch tests which cannot fail.
