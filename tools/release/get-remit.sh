@@ -635,16 +635,21 @@ resolve_latest_version() {
     fi
     # Find the newest stable Remit release, or its newest candidate before the
     # first stable publication. The signed manifest identifies the release family.
-    local page=1 choice candidate="" body stable prerelease count
+    local page=1 choice candidate="" body_file stable prerelease count
     while :; do
-        body="$(curl -fsSL "${GITHUB_RELEASES_API}?per_page=100&page=${page}")" || die "could not list GitHub releases"
-        choice="$(printf '%s' "$body" | node -e '
-            const releases = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        body_file="$(mktemp)" || die "could not create temporary file for release metadata"
+        if ! curl -fsSL -o "$body_file" "${GITHUB_RELEASES_API}?per_page=100&page=${page}"; then
+            rm -f "$body_file"
+            die "could not list GitHub releases"
+        fi
+        choice="$(node -e '
+            const releases = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             const eligible = releases.filter(r => !r.draft && /^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(r.tag_name)
                 && r.assets.some(a => a.name === "remit-release-manifest.json"));
             console.log([eligible.find(r => !r.prerelease)?.tag_name || "-",
                 eligible.find(r => r.prerelease)?.tag_name || "-", releases.length].join(" "));
-        ')" || die "could not read release metadata with Node.js"
+        ' "$body_file")" || { rm -f "$body_file"; die "could not read release metadata with Node.js"; }
+        rm -f "$body_file"
         read -r stable prerelease count <<<"$choice"
         if [ "$stable" != - ]; then printf '%s\n' "$stable"; return; fi
         if [ -z "$candidate" ] && [ "$prerelease" != - ]; then candidate="$prerelease"; fi
