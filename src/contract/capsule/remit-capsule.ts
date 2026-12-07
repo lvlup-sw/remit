@@ -17,6 +17,7 @@ import {
   WorkflowDefinitionV1Schema,
 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { zodToJsonSchema } from '../../utils/json-schema.js';
+import { POSIX_ABSOLUTE_PATH } from '../../utils/paths.js';
 import { VerificationProfileSchema } from '../../workflow/verification/profile.js';
 import { EdgeConditionDeclarationSchema, EdgeConditionNodeSchema } from './condition-schema.js';
 import { SharedStableIdSchema } from './stable-id.js';
@@ -484,13 +485,14 @@ const CapsuleCommitSchema = z
   .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/, 'a commit is a full object name of 40 or 64 lowercase hex digits');
 
 /**
- * An absolute path in POSIX form: a slash, or a drive letter and a slash. It is a pattern, not a refinement,
- * so the JSON Schema projection carries the same rule.
+ * An absolute path in POSIX form: a slash, or a drive letter and a slash, and no backslash anywhere.
+ * It is a pattern, not a refinement, so the JSON Schema projection carries the same rule.
+ * The git readers give paths of this form only, so a backslash here is a fault of the writer.
  */
 const CapsuleAbsolutePathSchema = z
   .string()
   .max(4096)
-  .regex(/^(?:\/|[A-Za-z]:\/)/, 'a path starts with "/" or with a drive letter and "/"');
+  .regex(POSIX_ABSOLUTE_PATH, 'a path starts with "/" or with a drive letter and "/", and holds no backslash');
 
 /** A content-addressed proof reference uses the existing artifact id and digest grammar. */
 const CapsuleProofReferenceSchema = z.object({

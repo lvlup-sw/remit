@@ -349,6 +349,14 @@ describe('prepare writes each path of the scope in POSIX form', () => {
     expect(parsed.success).toBe(false);
   });
 
+  /** A path with a drive letter and a slash, and a backslash after that, is refused too. Only the POSIX form passes. */
+  it('CapsuleScope_ABackslashAfterTheDrive_IsRefused', () => {
+    const scope = (checkout: string) => ({ repository: 'C:/work/repo/.git', checkout, configDigest: 'a'.repeat(64) });
+    expect(CapsuleScopeSchema.safeParse(scope('C:/work\\repo')).success).toBe(false);
+    expect(CapsuleScopeSchema.safeParse(scope('C:/work/repo')).success).toBe(true);
+    expect(CapsuleScopeSchema.safeParse(scope('/home/work/repo')).success).toBe(true);
+  });
+
   /** The scope read changes each backslash to a slash, and the capsule contract accepts the result. */
   it('ObserveScope_AWin32Seam_GivesPosixPathsThatTheCapsuleContractAccepts', async () => {
     const git = win32Seam();
