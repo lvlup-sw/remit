@@ -25,8 +25,8 @@ import { bindInvariantPolicy, capturePolicySources } from './bind-policy.js';
 import { ZodError } from 'zod';
 import path from 'node:path';
 
-import { capsuleDigest, contentDigest } from '../../contract/capsule/capsule-digest.js';
-import { CapsuleBaseRefSchema } from '../../contract/capsule/remit-capsule.js';
+import { capsuleDigest, changedTasksBetweenMerkle, computeCapsuleMerkle, contentDigest } from '../../contract/capsule/capsule-digest.js';
+import { CapsuleBaseRefSchema, type CapsuleMerkle, type CapsuleMerkleOverlay } from '../../contract/capsule/remit-capsule.js';
 import { requestDigest as canonicalRequestDigest } from '../../contract/request-context.js';
 import type { ResolvedProjectConfig } from '../../config/resolve.js';
 import { resolveVerificationProfile } from '../../config/verification-profile.js';
@@ -53,7 +53,8 @@ import { currentStandingProofs, preparedTaskTerms, loadPreparedCustody, selectPr
 import { pinStagePath } from '../../workflow/stages/kernel.js';
 import { isBuiltInWorkflowType, stagePathFor, type StageTemplate } from '../../workflow/stages/template.js';
 import { completionFactsOf } from '../../workflow/stages/facts.js';
-import { designUnitReference, type DesignRecordSnapshot } from '../../workflow/design-record/schema.js';
+import { decisionReachesTask, designUnitReference, type DesignRecordSnapshot } from '../../workflow/design-record/schema.js';
+import { TYPED_PROPERTY_REF_MAX_LENGTH, unitCheckProblems } from '../../workflow/design-record/decision-check.js';
 import { validateDesignRecord } from '../../workflow/design-record/validate.js';
 import { FeatureIdSchema } from '../../workflow/schemas.js';
 import { VERIFICATION_GATE_NAMES } from '../../workflow/verification-policy.js';
@@ -73,7 +74,7 @@ import {
   type CompileCapsuleInput,
 } from './compile-capsule.js';
 import { DESIGN_REVISED_TYPE, designVersionOf } from './design-version.js';
-import { PrepareIntentSchema, type CompileIntent } from './intent.js';
+import { PrepareIntentSchema, PrepareOverlaySchema, type CompileIntent, type PrepareOverlayInput } from './intent.js';
 import { partitionStageGraph, typedPlanTasks } from './partition-tasks.js';
 import {
   configDigestAt,
@@ -90,7 +91,7 @@ import {
   type LocatedCheckout,
   type ScopeGit,
 } from './prepare-scope.js';
-import { commitPreparedCapsule, type PreparedCommit } from './prepared-record.js';
+import { capsuleOfRecord, commitPreparedCapsule, preparedRecordOf, type PreparedCommit } from './prepared-record.js';
 import { backfillDesignUnitsOf, DesignUnitApprovalError, UnresolvedSupersedesError } from '../../projections/views/design-units/store.js';
 import { planSupersedesUnits, supersededFeatures, supersedesFindings } from '../../projections/views/design-units/supersedes.js';
 import { PreparedCapsuleReceiptData } from './schemas.js';
@@ -729,9 +730,18 @@ export async function handlePrepare(
   const { repoRoot } = root;
   const parsedIntent = PrepareIntentSchema.optional().safeParse(raw.intent);
   if (!parsedIntent.success) return invalid(parsedIntent.error.message);
+  const parsedTopOverlay = PrepareOverlaySchema.optional().safeParse(raw.overlayOf);
+  if (!parsedTopOverlay.success) return invalid(parsedTopOverlay.error.message);
   const intent = parsedIntent.data;
   if (intent?.mode !== 'bootstrap') {
-    return prepareFromSnapshot(intent, streamId, repoRoot, await ctx.eventStore.query(streamId), ctx, deps);
+    if (intent?.overlayOf !== undefined && parsedTopOverlay.data !== undefined) {
+      return invalid('Supply overlayOf either on intent or at top level, not both.');
+    }
+    const overlayInput = intent?.overlayOf ?? parsedTopOverlay.data;
+    return prepareFromSnapshot(intent, streamId, repoRoot, await ctx.eventStore.query(streamId), ctx, deps, undefined, overlayInput);
+  }
+  if (parsedTopOverlay.data !== undefined) {
+    return invalid('overlayOf requires compile mode on an existing prepared workflow.');
   }
   if (!FeatureIdSchema.safeParse(streamId).success) return invalid('Bootstrap requires a valid feature ID.');
 
@@ -763,6 +773,51 @@ export async function handlePrepare(
   return replayBootstrap(ctx, bootstrap, current, original);
 }
 
+interface ResolvedOverlayContext {
+  readonly baseVersion: number;
+  readonly baseMerkle: CapsuleMerkle;
+  readonly declaredChangedTasks?: readonly string[] | undefined;
+}
+
+/** Validate overlay resolution targets and check tables before binding. */
+function validateOverlayResolutions(
+  resolutions: NonNullable<PrepareOverlayInput['resolutions']>,
+  snapshot: DesignRecordSnapshot,
+  unitReference: (id: string) => string,
+): PrepareRefusal | undefined {
+  const taskIds = new Set(snapshot.tasks.map((task) => task.id));
+  const reqIds = new Set(snapshot.requirements);
+  for (const res of resolutions) {
+    if (res.taskId !== undefined && !taskIds.has(res.taskId)) {
+      return { code: 'PLAN_UNSOUND', message: `Overlay decision '${res.decisionId}' names unknown task '${res.taskId}'.` };
+    }
+    for (const target of res.appliesTo ?? []) {
+      if (!taskIds.has(target) && !reqIds.has(target)) {
+        return { code: 'PLAN_UNSOUND', message: `Overlay decision '${res.decisionId}' applies to unknown unit '${target}'.` };
+      }
+    }
+    if (res.check !== undefined) {
+      if (res.check.kind === 'testgen' && unitReference(res.decisionId).length > TYPED_PROPERTY_REF_MAX_LENGTH) {
+        return { code: 'PLAN_UNSOUND', message: `Overlay decision '${res.decisionId}' reference exceeds ${TYPED_PROPERTY_REF_MAX_LENGTH} characters.` };
+      }
+      const problems = unitCheckProblems(res.check);
+      if (problems.length > 0) {
+        return { code: 'PLAN_UNSOUND', message: `Overlay decision '${res.decisionId}' check: ${problems.join(' ')}` };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Parse the integer base capsule version from an overlay specification. */
+function parseOverlayVersion(rawVersion: number | string | undefined, fallback: number | undefined): number | undefined {
+  if (rawVersion === undefined) return fallback;
+  if (typeof rawVersion === 'number') return Number.isSafeInteger(rawVersion) && rawVersion >= 1 ? rawVersion : undefined;
+  if (!/^[1-9][0-9]*$/.test(rawVersion)) return undefined;
+  const parsed = Number(rawVersion);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
 /**
  * Compile from the first stream read. An empty stream supplies only checked bootstrap facts.
  * An empty stream with no bootstrap request refuses, because the typed-plan bootstrap is the only start of a workflow.
@@ -775,6 +830,7 @@ async function prepareFromSnapshot(
   ctx: DispatchContext,
   deps: PrepareDeps,
   bootstrap?: BootstrapRequest,
+  overlayInput?: PrepareOverlayInput,
 ): Promise<ToolResult> {
   if (events.length === 0 && bootstrap === undefined) {
     return refused({
@@ -1047,13 +1103,91 @@ async function prepareFromSnapshot(
   const catalog = catalogOf(deps, { checkout, config: loaded.config, phase: stepId, workflowType, ...capturedInput });
   if (!catalog.ok) return refused(catalog.refusal);
   const catalogInvariants = catalogTerms(catalog.invariants);
+  const overlayResolutions = overlayInput?.resolutions ?? [];
+  if (overlayResolutions.length > 0) {
+    const resolutionRefusal = validateOverlayResolutions(overlayResolutions, snapshot, unitReference);
+    if (resolutionRefusal !== undefined) return refused(resolutionRefusal);
+  }
+  let overlayContext: ResolvedOverlayContext | undefined;
+  let overlayBaseCapsule: PreparedCapsuleReceipt['capsule'] | undefined;
+  if (overlayInput !== undefined) {
+    if (authority === undefined) {
+      return refused({ code: 'PREPARED_AUTHORITY_INVALID', message: 'Cannot compile an overlay without a prior prepared capsule.' });
+    }
+    const baseVersion = parseOverlayVersion(overlayInput.capsuleVersion, authority.record.capsuleVersion);
+    if (baseVersion === undefined) {
+      return invalid('Overlay capsuleVersion must be a positive integer.');
+    }
+    try {
+      let baseCapsule: PreparedCapsuleReceipt['capsule'] | undefined;
+      if (baseVersion === authority.record.capsuleVersion) {
+        checkedPin ??= await loadPreparedCustody(authority, bundles);
+        baseCapsule = checkedPin.capsule;
+      } else {
+        const priorRecord = preparedRecordOf(events, baseVersion);
+        if (priorRecord === undefined) {
+          return refused({ code: 'PREPARED_AUTHORITY_INVALID', message: `No prepared capsule v${baseVersion} exists to overlay.` });
+        }
+        baseCapsule = (await capsuleOfRecord(priorRecord.record, bundles))?.capsule;
+      }
+      if (baseCapsule === undefined) {
+        return refused({ code: 'PREPARED_AUTHORITY_INVALID', message: `Prepared capsule v${baseVersion} is unavailable in custody.` });
+      }
+      const baseMerkle = baseCapsule.identity.merkle ?? computeCapsuleMerkle(baseCapsule);
+      if (overlayInput.baseRootDigest !== undefined && overlayInput.baseRootDigest !== baseMerkle.rootDigest) {
+        return refused({
+          code: 'PREPARED_AUTHORITY_INVALID',
+          message: `Overlay baseRootDigest ${overlayInput.baseRootDigest} does not match capsule v${baseVersion} root ${baseMerkle.rootDigest}.`,
+        });
+      }
+      overlayBaseCapsule = baseCapsule;
+      overlayContext = { baseVersion, baseMerkle, declaredChangedTasks: overlayInput.changedTasks };
+    } catch (error) {
+      return preparedAuthorityRefusal(error);
+    }
+  }
   let decisionBinding: PreparedDecisionBinding | undefined;
   if (verificationProfileApproval !== undefined) {
-    const knowledge = await bindTaskKnowledge(checkout, snapshot, batch, catalog.invariants, lowered.definition.authority, unitReference);
+    const knowledge = await bindTaskKnowledge(
+      checkout,
+      snapshot,
+      batch,
+      catalog.invariants,
+      lowered.definition.authority,
+      unitReference,
+      overlayResolutions,
+    );
     if (!knowledge.ok) return refused(knowledge.refusal);
     batch = knowledge.batch;
+    if (overlayBaseCapsule !== undefined) {
+      const baseTaskMap = new Map(overlayBaseCapsule.graph.tasks.map((t) => [t.taskId, t]));
+      const planTaskById = new Map(snapshot.tasks.map((t) => [t.id, t]));
+      const reachedByOverlay = new Set<string>();
+      for (const task of batch.tasks) {
+        const planTask = planTaskById.get(task.taskId);
+        const isReached = overlayResolutions.some(
+          (res) =>
+            res.taskId === task.taskId ||
+            (planTask !== undefined &&
+              res.appliesTo !== undefined &&
+              decisionReachesTask({ appliesTo: res.appliesTo }, planTask)),
+        );
+        if (isReached) reachedByOverlay.add(task.taskId);
+      }
+      batch = {
+        ...batch,
+        tasks: batch.tasks.map((task) => {
+          if (reachedByOverlay.has(task.taskId)) return task;
+          const priorContext = baseTaskMap.get(task.taskId)?.taskContext;
+          return priorContext === undefined ? task : { ...task, taskContext: priorContext };
+        }),
+      };
+    }
     decisionBinding = knowledge.decisions;
   }
+  const enableMerkle = decisionBinding !== undefined
+    || (snapshot.requirementChecks?.length ?? 0) > 0
+    || overlayContext !== undefined;
   const criticCatalog = criticStep === undefined ? undefined
     : catalogOf(deps, { checkout, config: loaded.config, phase: criticStep, workflowType, ...capturedInput });
   if (criticCatalog !== undefined && !criticCatalog.ok) return refused(criticCatalog.refusal);
@@ -1115,7 +1249,9 @@ async function prepareFromSnapshot(
         ...(verificationProfileApproval === undefined ? {} : { verificationProfileApproval }),
         executionProfile: { capabilities }, verificationSequence: sequenceOf, disabledGates,
         ...(skipPhases === undefined ? {} : { skipPhases }), stages,
-        ...(criticCatalogInvariants === undefined ? {} : { criticCatalogInvariants }), compiledAt: (deps.now ?? (() => new Date().toISOString()))() });
+        ...(criticCatalogInvariants === undefined ? {} : { criticCatalogInvariants }),
+        ...(enableMerkle ? { enableMerkle: true } : {}),
+        compiledAt: (deps.now ?? (() => new Date().toISOString()))() });
       if (!candidate.ok) return refused(candidate.refusal);
       const candidates = new Map<string, Extract<Awaited<ReturnType<typeof resolveTaskStanding>>, { kind: 'accepted' | 'provisional' }>['proof']>();
       const reopened = new Set(recompile?.invalidatedTasks ?? []);
@@ -1170,6 +1306,7 @@ async function prepareFromSnapshot(
     } : {}),
     ...(bootstrap === undefined ? {} : { bootstrapRequestDigest: bootstrap.entryDigest }),
     ...(designRecordDigest !== undefined ? { designSource: { sourceId: 'design-record', digest: designRecordDigest } } : {}),
+    ...(overlayInput === undefined ? {} : { overlayOf: overlayInput }),
   };
   const operationId = `prepare:${contentDigest(inputs)}`;
   const requestDigest = canonicalRequestDigest(inputs);
@@ -1244,7 +1381,8 @@ async function prepareFromSnapshot(
     );
     if (!accepted.ok) return refused(accepted.refusal);
 
-    const compiled = compileDelegationCapsule({
+    const compiledAt = (deps.now ?? (() => new Date().toISOString()))();
+    const compileArgs = {
       workflowId: streamId,
       capsuleVersion,
       lowered,
@@ -1268,9 +1406,34 @@ async function prepareFromSnapshot(
       ...(skipPhases !== undefined ? { skipPhases } : {}),
       stages,
       ...(criticCatalogInvariants === undefined ? {} : { criticCatalogInvariants }),
-      compiledAt: (deps.now ?? (() => new Date().toISOString()))(),
-    });
+      ...(enableMerkle ? { enableMerkle: true } : {}),
+      compiledAt,
+    };
+    let compiled = compileDelegationCapsule(compileArgs);
     if (!compiled.ok) return refused(compiled.refusal);
+    if (overlayContext !== undefined) {
+      const prelimMerkle = compiled.capsule.identity.merkle ?? computeCapsuleMerkle(compiled.capsule);
+      const actualChanged = changedTasksBetweenMerkle(overlayContext.baseMerkle, prelimMerkle);
+      if (overlayContext.declaredChangedTasks !== undefined) {
+        const declaredSet = new Set(overlayContext.declaredChangedTasks);
+        const unexpected = actualChanged.filter((id) => !declaredSet.has(id));
+        if (unexpected.length > 0) {
+          return refused({
+            code: 'CAPSULE_DIFF_REFUSED',
+            message: `Overlay mutated unaffected task slice(s): ${unexpected.join(', ')}.`,
+          });
+        }
+      }
+      const resolvedOverlayOf: CapsuleMerkleOverlay = {
+        capsuleVersion: String(overlayContext.baseVersion),
+        baseRootDigest: overlayContext.baseMerkle.rootDigest,
+        changedTasks: overlayContext.declaredChangedTasks !== undefined
+          ? [...new Set(overlayContext.declaredChangedTasks)]
+          : actualChanged,
+      };
+      compiled = compileDelegationCapsule({ ...compileArgs, enableMerkle: true, overlayOf: resolvedOverlayOf });
+      if (!compiled.ok) return refused(compiled.refusal);
+    }
 
     let capsuleDiff: CapsuleDiffReport | undefined;
     if (recompile !== undefined) {

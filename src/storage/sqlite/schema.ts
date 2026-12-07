@@ -226,4 +226,18 @@ CREATE VIRTUAL TABLE IF NOT EXISTS design_unit_text USING fts5(
   title,
   text
 );
+
+CREATE TABLE IF NOT EXISTS design_unit_embeddings (
+  streamId     TEXT NOT NULL,
+  reference    TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  digest       TEXT NOT NULL,
+  model        TEXT NOT NULL,
+  dims         INTEGER NOT NULL,
+  quantization TEXT NOT NULL,
+  vector       BLOB NOT NULL,
+  PRIMARY KEY (streamId, reference, model)
+);
+CREATE INDEX IF NOT EXISTS idx_design_unit_embeddings_model
+  ON design_unit_embeddings(model, streamId);
 `;

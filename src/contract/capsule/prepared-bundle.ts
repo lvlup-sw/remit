@@ -8,7 +8,7 @@ import { workflowPlanFactsOf } from '../../workflow/design-record/workflow-facts
 import { validateDesignRecord } from '../../workflow/design-record/validate.js';
 import { resolvePreparedCapsuleReferences } from './capsule-references.js';
 import { RemitCapsuleV1Schema, type RemitCapsuleV1 } from './remit-capsule.js';
-import { contentDigest } from './capsule-digest.js';
+import { computeCapsuleMerkle, contentDigest } from './capsule-digest.js';
 import { canonicalJson } from '../request-context.js';
 import { PREPARE_COMPILER_VERSION } from './compiler-version.js';
 
@@ -46,6 +46,12 @@ export function validatePreparedBundle(bundle: PreparedBundleV1, options: { read
   }
   const verdict = resolvePreparedCapsuleReferences(bundle.capsule, { definition: bundle.definition });
   if (!verdict.ok) throw new Error(`Incomplete prepared custody: ${JSON.stringify(verdict.violations)}`);
+  if (bundle.capsule.identity.merkle !== undefined) {
+    const expectedMerkle = computeCapsuleMerkle(bundle.capsule, bundle.capsule.identity.merkle.overlayOf);
+    if (canonicalJson(expectedMerkle) !== canonicalJson(bundle.capsule.identity.merkle)) {
+      throw new Error('Prepared capsule Merkle unit digests disagree with capsule contents');
+    }
+  }
   if (bundle.designRecord === undefined) throw new Error('Prepared custody requires the approved design record');
   const taskKind = bundle.capsule.graph.stages?.[0]?.kind;
   const firstStep = bundle.capsule.graph.stages?.[0]?.stepId;

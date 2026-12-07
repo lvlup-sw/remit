@@ -16,7 +16,7 @@ import {
   PREPARE_ECONOMY_BUDGET_TOKENS,
   summarizePreparedCapsuleReceipt,
 } from '../../../verbs/prepare/economy.js';
-import { PrepareIntentSchema } from '../../../verbs/prepare/intent.js';
+import { PrepareIntentSchema, PrepareOverlaySchema } from '../../../verbs/prepare/intent.js';
 import { ABSOLUTE_REPO_ROOT } from '../../../verbs/prepare/prepare-scope.js';
 import { PreparedCapsuleOutputSchema } from '../../../verbs/prepare/schemas.js';
 import { declared, none, withActionContract, type ActionContract, type ActionEmission } from '../../action-contract.js';
@@ -80,6 +80,9 @@ export const prepareActions: readonly BuiltinToolAction[] = [
         streamId: z.string().min(1).optional(),
         featureId: z.string().min(1).optional(),
         intent: PrepareIntentSchema.optional(),
+        overlayOf: PrepareOverlaySchema
+          .optional()
+          .describe('Append-only Merkle slice overlay linking back to a prior capsule version.'),
         /**
          * Required, with the absolute pattern, the base type string and no default. Dispatch and `describe` apply the pattern.
          * The MCP wire schema keeps the first declaration of the field, so the handler checks the rule again.

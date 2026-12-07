@@ -81,10 +81,20 @@ export function* boundaries(domain: Domain): Generator<JsonValue> {
     case 'enum': yield* domain.values; break;
     case 'string':
       for (const character of domain.alphabet) yield character.repeat(domain.maxLength);
+      for (const len of domain.boundaryLengths ?? []) {
+        if (len >= domain.minLength && len <= domain.maxLength) {
+          yield select([...domain.alphabet], 0).repeat(len);
+        }
+      }
       break;
     case 'nullable': yield* boundaries(domain.value); break;
     case 'array':
       yield Array.from({ length: domain.maxLength }, () => simplest(domain.element));
+      for (const len of domain.boundaryLengths ?? []) {
+        if (len >= domain.minLength && len <= domain.maxLength) {
+          yield Array.from({ length: len }, () => simplest(domain.element));
+        }
+      }
       if (domain.maxLength > 0) {
         for (const value of boundaries(domain.element)) {
           yield Array.from({ length: Math.max(1, domain.minLength) }, () => value);

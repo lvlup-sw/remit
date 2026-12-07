@@ -8,6 +8,7 @@ import { makeUnifiedDescribeAction } from './describe-actions.js';
 import type { BuiltinCompositeTool, BuiltinToolAction } from './types.js';
 import { doctorActions } from './actions/orchestrate/doctor.js';
 import { onboardingActions } from './actions/orchestrate/onboarding.js';
+import { preflightActions } from './actions/orchestrate/preflight.js';
 import { prepareActions } from './actions/orchestrate/prepare.js';
 import { readPreparedCapsuleActions } from './actions/orchestrate/read-prepared-capsule.js';
 import { settleActions } from './actions/orchestrate/settle.js';
@@ -26,6 +27,7 @@ export const ACTION_REGISTRY: readonly BuiltinToolAction[] = [
   ...prepareActions,
   ...readPreparedCapsuleActions,
   ...settleActions,
+  ...preflightActions,
   feedback,
   ...lifecycleViewActions,
   makeUnifiedDescribeAction(),
@@ -40,7 +42,8 @@ export const TOOL_REGISTRY: readonly BuiltinCompositeTool[] = [
     name: 'remit',
     description: 'Prepare a design capsule, settle the work, and read the local record',
     actions: ACTION_REGISTRY,
-    slimDescription: 'Verbs: doctor, onboard, prepare, read_prepared_capsule, settle, feedback, inspect, export, describe',
+    slimDescription:
+      'Verbs: doctor, onboard, prepare, read_prepared_capsule, settle, validate_plan, verify_claim, analyze_design, propose_decision, feedback, inspect, export, receipt, find, design, describe',
   },
 ];
 

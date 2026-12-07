@@ -10,16 +10,44 @@ import type { WorkflowAuthorityV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 import { appliesToIntersects } from '../../workflow/policy/project-catalog.js';
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import { MAX_DELEGATED_CHOICES } from '../../contract/capsule/remit-capsule.js';
-import { boundDecisionText, decisionReachesTask, delegatedDecisionStatement, type DesignRecordSnapshot } from '../../workflow/design-record/schema.js';
-import { checkTestgenRequest, uncoveredCheckLimits } from '../../workflow/design-record/decision-check.js';
+import {
+  boundDecisionText,
+  decisionReachesTask,
+  delegatedDecisionStatement,
+  requirementReachesTask,
+  type DecisionContrast,
+  type DecisionTier,
+  type DesignRecordSnapshot,
+} from '../../workflow/design-record/schema.js';
+import {
+  checkTestgenRequest,
+  uncoveredCheckLimits,
+  unitCheckTestgenRequest,
+  type DecisionCheck,
+} from '../../workflow/design-record/decision-check.js';
 import type { CatalogInvariant } from './bind-authority.js';
+import { synthesizeTaskCompiledSpec, type PacketDecisionInput } from './packet-synthesis.js';
 import type { DelegationBatch } from './partition-tasks.js';
 import type { PreparedDecisionBinding, PrepareRefusal, UnboundDecision, UncoveredCheckLimit } from './types.js';
 
 const MAX_RECORD_BYTES = 4096;
 /** The most bound decisions of one task. Knowledge files and plan decisions share this list. */
 const MAX_BOUND_DECISIONS = 16;
+const MAX_UNIT_CHECKS = 32;
 const RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** Resolved mid-build escalation applied to a targeted task slice as an overlay decision. */
+export interface OverlayDecisionResolution {
+  readonly decisionId: string;
+  readonly taskId?: string | undefined;
+  readonly appliesTo?: readonly string[] | undefined;
+  readonly question: string;
+  readonly answer: string;
+  readonly default?: string | undefined;
+  readonly tier?: DecisionTier | undefined;
+  readonly contrast?: DecisionContrast | undefined;
+  readonly check?: DecisionCheck | undefined;
+}
 
 /** Read a selected decision once. The canonical path must stay under the checkout's knowledge directory. */
 async function readDecision(checkout: string, id: string) {
@@ -53,15 +81,82 @@ type BoundBatch = { readonly ok: true; readonly batch: DelegationBatch; readonly
   | { readonly ok: false; readonly refusal: PrepareRefusal };
 
 type PlanDecision = NonNullable<DesignRecordSnapshot['decisions']>[number];
+type BoundDecisionEntry = PacketDecisionInput;
+type BoundRequirementCheck =
+  | { readonly kind: 'test'; readonly requirementId: string; readonly path: string }
+  | { readonly kind: 'testgen'; readonly requirementId: string; readonly request: ReturnType<typeof unitCheckTestgenRequest> };
+type BoundUnitCheck =
+  | { readonly kind: 'test'; readonly unitKind: 'decision' | 'requirement'; readonly unitId: string; readonly path: string }
+  | { readonly kind: 'testgen'; readonly unitKind: 'decision' | 'requirement'; readonly unitId: string; readonly request: ReturnType<typeof unitCheckTestgenRequest> };
+
 /**
  * The bound text of an approved or answered decision. The plan check refuses a bound text over the limit.
  * This throw guards a snapshot that skipped the plan check.
  */
-function decisionText(decision: PlanDecision): string {
+function decisionText(decision: Pick<BoundDecisionEntry, 'id' | 'question' | 'default' | 'status' | 'answer'>): string {
   if (decision.status === 'answered' && decision.answer === undefined) throw new Error(`Decision '${decision.id}' has no answer.`);
   const text = boundDecisionText(decision);
   if (Buffer.byteLength(text, 'utf8') > MAX_RECORD_BYTES) throw new Error(`Decision '${decision.id}' exceeds ${MAX_RECORD_BYTES} bytes.`);
   return text;
+}
+
+/** Merge plan decisions with any overlay decision resolutions reaching one task. */
+function effectiveTaskDecisions(
+  planDecisions: readonly PlanDecision[],
+  source: DesignRecordSnapshot['tasks'][number],
+  resolutions: readonly OverlayDecisionResolution[],
+): BoundDecisionEntry[] {
+  const reachingResolutions = resolutions.filter((res) => {
+    if (res.taskId === source.id) return true;
+    return res.appliesTo !== undefined && decisionReachesTask({ appliesTo: res.appliesTo }, source);
+  });
+  const byId = new Map<string, OverlayDecisionResolution>();
+  for (const res of reachingResolutions) {
+    const existing = byId.get(res.decisionId);
+    if (existing !== undefined) {
+      throw new Error(
+        `Duplicate overlay resolution for decision '${res.decisionId}' on task '${source.id}'.`,
+      );
+    }
+    byId.set(res.decisionId, res);
+  }
+  const merged: BoundDecisionEntry[] = [];
+  const seen = new Set<string>();
+  for (const decision of planDecisions) {
+    if (!decisionReachesTask(decision, source)) continue;
+    seen.add(decision.id);
+    const override = byId.get(decision.id);
+    if (override === undefined) {
+      merged.push(decision);
+    } else {
+      merged.push({
+        id: decision.id,
+        question: override.question || decision.question,
+        default: override.default ?? decision.default,
+        status: 'answered',
+        answer: override.answer,
+        tier: override.tier ?? decision.tier,
+        contrast: override.contrast ?? decision.contrast,
+        appliesTo: override.appliesTo ?? decision.appliesTo,
+        check: override.check ?? decision.check,
+      });
+    }
+  }
+  for (const res of reachingResolutions) {
+    if (seen.has(res.decisionId)) continue;
+    merged.push({
+      id: res.decisionId,
+      question: res.question,
+      default: res.default ?? res.answer,
+      status: 'answered',
+      answer: res.answer,
+      ...(res.tier === undefined ? {} : { tier: res.tier }),
+      ...(res.contrast === undefined ? {} : { contrast: res.contrast }),
+      appliesTo: res.appliesTo ?? [source.id],
+      ...(res.check === undefined ? {} : { check: res.check }),
+    });
+  }
+  return merged;
 }
 
 /** The count of the plan decisions for each status. */
@@ -84,9 +179,10 @@ function decisionBinding(decisions: readonly PlanDecision[], unbound: readonly U
 }
 
 /**
- * Resolve each reference from approved plan bytes, the effective invariant catalog and the pinned workflow definition.
- * `unitReference` gives the unit reference of a decision. An approved or answered decision with a `testgen` check
- * binds its testgen request to each task that it reaches. The `propertyRef` of the request is the unit reference.
+ * Resolve each reference from approved plan bytes, the effective invariant catalog, and the pinned workflow definition.
+ * `unitReference` gives the unit reference of a decision or requirement.
+ * Inlines approved and answered decisions directly beneath each requirement with an override header and contrast table.
+ * Binds both decision and requirement checks into `boundKnowledge`.
  */
 export async function bindTaskKnowledge(
   checkout: string,
@@ -94,7 +190,8 @@ export async function bindTaskKnowledge(
   batch: DelegationBatch,
   catalog: readonly CatalogInvariant[],
   authority?: WorkflowAuthorityV1,
-  unitReference?: (decisionId: string) => string,
+  unitReference?: (unitId: string) => string,
+  overlayResolutions: readonly OverlayDecisionResolution[] = [],
 ): Promise<BoundBatch> {
   const plan = new Map(snapshot.tasks.map(task => [task.id, task]));
   const definitions = new Map(snapshot.definitions.map(definition => [definition.id, definition]));
@@ -127,15 +224,16 @@ export async function bindTaskKnowledge(
       const missing = [...invariantIds].find(id => !selected.has(id));
       if (missing !== undefined) throw new Error(`Invariant '${missing}' is not in the effective catalog.`);
 
-      const rationale = source.implements.map(id => {
-        const requirement = definitions.get(id);
-        if (requirement === undefined) throw new Error(`Requirement '${id}' has no approved rationale.`);
-        const { start, end } = requirement.bodySpan;
-        const body = design.slice(start, end).trim();
-        const statement = body.length === 0 ? requirement.title : `${requirement.title}\n${body}`;
-        if (Buffer.byteLength(statement, 'utf8') > MAX_RECORD_BYTES) throw new Error(`Rationale for '${id}' exceeds ${MAX_RECORD_BYTES} bytes.`);
-        return { id, statement };
+      const effectiveDecisions = effectiveTaskDecisions(snapshot.decisions ?? [], source, overlayResolutions);
+      const { rationale } = synthesizeTaskCompiledSpec({
+        taskId: source.id,
+        implements: source.implements,
+        definitions,
+        designText: design,
+        decisions: effectiveDecisions,
+        maxRawBytes: MAX_RECORD_BYTES,
       });
+
       const records: { reference: string; digest: string; text: string }[] = [];
       for (const id of context.knowledgeSlice.adrRefs) {
         const record = decisions.get(id) ?? await readDecision(checkout, id);
@@ -145,8 +243,16 @@ export async function bindTaskKnowledge(
       const delegatedChoices = [...(authority?.delegatedDecisions ?? [])];
       const fileChecks: { decisionId: string; path: string }[] = [];
       const checks: { decisionId: string; request: ReturnType<typeof checkTestgenRequest> }[] = [];
-      for (const decision of snapshot.decisions ?? []) {
-        if (!decisionReachesTask(decision, source)) continue;
+      const requirementChecks: BoundRequirementCheck[] = [];
+      const unitChecks: BoundUnitCheck[] = [];
+      const pushUnitCheck = (entry: BoundUnitCheck): void => {
+        if (unitChecks.length >= MAX_UNIT_CHECKS) {
+          throw new Error(`Unit '${entry.unitId}' exceeds ${MAX_UNIT_CHECKS} bound unit checks.`);
+        }
+        unitChecks.push(entry);
+      };
+
+      for (const decision of effectiveDecisions) {
         if (decision.status === 'delegated') {
           if (delegatedChoices.length < MAX_DELEGATED_CHOICES) {
             delegatedChoices.push({ id: decision.id, statement: delegatedDecisionStatement(decision) });
@@ -156,19 +262,41 @@ export async function bindTaskKnowledge(
           if (records.length < MAX_BOUND_DECISIONS) records.push({ reference: snapshot.reference, digest: contentDigest(text), text });
           else unbound.push({ taskId: task.taskId, decisionId: decision.id });
           if (decision.check?.kind === 'test') {
+            if (fileChecks.length >= MAX_BOUND_DECISIONS) throw new Error(`Decision '${decision.id}' exceeds ${MAX_BOUND_DECISIONS} bound file checks.`);
             fileChecks.push({ decisionId: decision.id, path: decision.check.path });
+            pushUnitCheck({ kind: 'test', unitKind: 'decision', unitId: decision.id, path: decision.check.path });
           }
           if (decision.check?.kind === 'testgen' && unitReference !== undefined) {
             if (checks.length >= MAX_BOUND_DECISIONS) throw new Error(`Decision '${decision.id}' exceeds ${MAX_BOUND_DECISIONS} bound checks.`);
-            checks.push({ decisionId: decision.id, request: checkTestgenRequest(unitReference(decision.id), decision.check) });
+            const request = checkTestgenRequest(unitReference(decision.id), decision.check);
+            checks.push({ decisionId: decision.id, request });
+            pushUnitCheck({ kind: 'testgen', unitKind: 'decision', unitId: decision.id, request });
           }
         }
       }
+
+      for (const reqCheck of snapshot.requirementChecks ?? []) {
+        if (!requirementReachesTask(reqCheck.id, source)) continue;
+        if (requirementChecks.length >= MAX_BOUND_DECISIONS) {
+          throw new Error(`Requirement '${reqCheck.id}' exceeds ${MAX_BOUND_DECISIONS} bound requirement checks.`);
+        }
+        if (reqCheck.check.kind === 'test') {
+          requirementChecks.push({ kind: 'test', requirementId: reqCheck.id, path: reqCheck.check.path });
+          pushUnitCheck({ kind: 'test', unitKind: 'requirement', unitId: reqCheck.id, path: reqCheck.check.path });
+        } else if (reqCheck.check.kind === 'testgen' && unitReference !== undefined) {
+          const request = unitCheckTestgenRequest(unitReference(reqCheck.id), reqCheck.check);
+          requirementChecks.push({ kind: 'testgen', requirementId: reqCheck.id, request });
+          pushUnitCheck({ kind: 'testgen', unitKind: 'requirement', unitId: reqCheck.id, request });
+        }
+      }
+
       tasks.push({ ...task, taskContext: { ...context, boundKnowledge: {
         mustPreserve, rationale, decisions: records, assumptions: [...(authority?.assumptions ?? [])],
         delegatedChoices, escalationTriggers: [...(authority?.escalationBoundaries ?? [])],
         ...(fileChecks.length === 0 ? {} : { fileChecks }),
         ...(checks.length === 0 ? {} : { checks }),
+        ...(requirementChecks.length === 0 ? {} : { requirementChecks }),
+        ...(unitChecks.length === 0 ? {} : { unitChecks }),
       } } });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

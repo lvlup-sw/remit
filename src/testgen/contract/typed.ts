@@ -13,6 +13,7 @@ const common = {
   assumptions: z.array(z.string().min(1).max(400)).max(20),
   domain: domainSchema,
   cases: z.array(jsonValueSchema).max(256),
+  metamorphic: z.array(z.string().min(1).max(64)).max(8).optional(),
   generation: generation.optional(),
   reduction: z.strictObject({ maxAttempts: z.number().int().min(0).max(256) }).optional(),
 };

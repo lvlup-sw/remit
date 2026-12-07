@@ -159,6 +159,22 @@ export function proposedDeviationsOf(rows: readonly CommittedRow[]): Map<string,
   return proposals;
 }
 
+/** True when a checked run proves assertion or perturbation sensitivity without runner error. */
+export function isVerifiedCheckRun(run: CheckedDecision): boolean {
+  if (run.baseFailureKind === 'runner-error') return false;
+  if (run.perturbation !== undefined) {
+    if (!run.perturbation.passed) return false;
+    if (run.perturbation.totalCases > 0) return true;
+  }
+  return run.baseOutcome === 'failed';
+}
+
+/** One requirement unit of a design version, as the fold reads it. */
+interface VersionRequirement {
+  readonly reference: string;
+  readonly id: string;
+}
+
 /** One decision unit of a design version, as the fold reads it. */
 interface VersionDecision {
   readonly reference: string;
@@ -169,7 +185,7 @@ interface VersionDecision {
 /** The units of one design version, as the fold reads them. `tasks` maps the reference of each task to its id. */
 interface VersionUnits {
   readonly tasks: ReadonlyMap<string, string>;
-  readonly requirements: readonly string[];
+  readonly requirements: readonly VersionRequirement[];
   readonly decisions: readonly VersionDecision[];
 }
 
@@ -182,7 +198,7 @@ function unitsOfVersion(rows: DesignUnitRowSet, version: number): VersionUnits {
   });
   return {
     tasks: new Map(at.filter(row => row.kind === 'task').map(row => [row.reference, row.unitId])),
-    requirements: at.filter(row => row.kind === 'requirement').map(row => row.reference),
+    requirements: at.filter(row => row.kind === 'requirement').map(row => ({ reference: row.reference, id: row.unitId })),
     decisions,
   };
 }
@@ -379,12 +395,19 @@ export function foldSettledUnits(
       verification: verification === undefined ? [] : [...verification], ...tip, choices });
   }
   for (const requirement of version.requirements) {
-    const tasks = implementers.get(requirement) ?? [];
+    const tasks = implementers.get(requirement.reference) ?? [];
     const facts = settledFacts(tasks, reached, task => step.ownStateOf(task));
-    step.advance(requirement, facts);
+    step.advance(requirement.reference, facts);
     if (admitsUnitState(SETTLED_STATE, trigger.type, facts)) {
-      step.addResult({ kind: 'requirement', reference: requirement, batchId: batch.batchId,
-        evidence: distinct(tasks.flatMap(task => evidenceByTask.get(task) ?? [])), ...tip });
+      const reqRuns = batch.checkedDecisions?.filter(run =>
+        (run.decisionId === requirement.id || run.decisionId === requirement.reference)
+        && run.finalCommit === batch.integrationTip
+        && batch.accepted.has(run.taskId)) ?? [];
+      const checkEvidence: DesignEvidenceV1[] = reqRuns
+        .filter(isVerifiedCheckRun)
+        .map(run => ({ kind: 'test', ref: run.testPath }));
+      step.addResult({ kind: 'requirement', reference: requirement.reference, batchId: batch.batchId,
+        evidence: distinct([...tasks.flatMap(task => evidenceByTask.get(task) ?? []), ...checkEvidence]), ...tip });
     }
   }
   for (const decision of version.decisions) {
@@ -392,18 +415,21 @@ export function foldSettledUnits(
     const choices = distinct(named.get(decision.reference) ?? []);
     step.advance(decision.reference, settledFacts(tasks, reached, task => step.ownStateOf(task)));
     if (!tasks.some(task => accepted.has(task))) continue;
-    const runs = batch.checkedDecisions?.filter(run => run.decisionId === decision.id && run.finalCommit === batch.integrationTip
+    const runs = batch.checkedDecisions?.filter(run =>
+      (run.decisionId === decision.id || run.decisionId === decision.reference)
+      && run.finalCommit === batch.integrationTip
       && batch.accepted.has(run.taskId)) ?? [];
     const result = { kind: 'decision' as const, reference: decision.reference, batchId: batch.batchId,
       ...(choices.length ? { choices } : {}) };
-    const proof = runs.find(run => run.baseOutcome === 'failed');
-    if (proof && runs.every(run => run.baseCommit === proof.baseCommit && run.baseOutcome === 'failed')) {
+    const proof = runs.find((run) => run.baseOutcome === 'failed' && isVerifiedCheckRun(run));
+    if (proof && runs.every(run => run.baseCommit === proof.baseCommit && (run.baseOutcome === 'failed' || run.baseOutcome === undefined) && isVerifiedCheckRun(run))) {
       step.addResult({ ...result, level: 'verified', baseCommit: proof.baseCommit, baseOutcome: 'failed',
         finalCommit: proof.finalCommit, finalOutcome: 'passed' });
     } else if (decision.delegated && choices.length > 0) {
       step.addResult({ ...result, level: 'chosen', choices });
     } else {
-      step.addResult({ ...result, level: 'settled-under', ...(runs.some(run => run.baseOutcome === 'passed') ? { checkNote: 'cannot-fail' as const } : {}) });
+      const cannotFail = runs.some(run => !isVerifiedCheckRun(run));
+      step.addResult({ ...result, level: 'settled-under', ...(cannotFail ? { checkNote: 'cannot-fail' as const } : {}) });
     }
   }
   return { ...current, states: [...current.states, ...step.states], results: [...current.results, ...step.results],

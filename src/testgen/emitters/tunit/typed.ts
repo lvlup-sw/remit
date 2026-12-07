@@ -27,7 +27,7 @@ export function emitTypedTUnit(input: Input, method: TypedMethod): string {
   const cases = input.cases.map((value, index) => {
     const name = `Case_${index + 1}` === input.target.className ? `Case_${index + 1}_` : `Case_${index + 1}`;
     return { name, body: `        using var document = JsonDocument.Parse(${csharpLiteral(canonicalJson(value))});
-        await ${runtime}.RunCase(document.RootElement, "Case_${index + 1}");` };
+        await ${runtime}.RunCase(document.RootElement, "Case_${index + 1}", ${index});` };
   });
   return csharpFile(input.target.namespace, input.target.className, cases, `
 
@@ -53,8 +53,26 @@ ${csharpReduction}
 ${methods[method]}
     }
 
-    internal static async Task RunCase(JsonElement source, string caseId)
+    internal static async Task RunCase(JsonElement source, string caseId, int caseIndex = -1)
     {
+        var perturbRef = Environment.GetEnvironmentVariable("REMIT_PERTURB_PROPERTY_REF");
+        if (!string.IsNullOrEmpty(perturbRef) && perturbRef != ${csharpLiteral(input.propertyRef)}) return;
+        var rawPerturbIndex = Environment.GetEnvironmentVariable("REMIT_PERTURB_CASE_INDEX");
+        if (int.TryParse(rawPerturbIndex, out var perturbIndex))
+        {
+            if (caseIndex >= 0 && perturbIndex != caseIndex) return;
+            var overrideExpected = Environment.GetEnvironmentVariable("REMIT_OVERRIDE_EXPECTED_JSON");
+            if (overrideExpected is not null && source.ValueKind == JsonValueKind.Object && source.TryGetProperty("expected", out _))
+            {
+                var node = System.Text.Json.Nodes.JsonNode.Parse(source.GetRawText())?.AsObject();
+                if (node is not null)
+                {
+                    node["expected"] = System.Text.Json.Nodes.JsonNode.Parse(overrideExpected);
+                    using var patched = JsonDocument.Parse(node.ToJsonString());
+                    source = patched.RootElement.Clone();
+                }
+            }
+        }
         bool passed;
         try { passed = await Check(source); }
         catch (InvalidCaseException error)

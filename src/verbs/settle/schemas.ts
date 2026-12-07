@@ -141,7 +141,9 @@ const ReceiptPhaseMoveSchema = z
       })
       .passthrough(),
   ])
-  .describe('The outcome next-call instruction takes priority. `moved`: the phase moved. Absent, `stayed` or `not-decided`: call `transition` after required work, with no earlier outcome call');
+  .describe(
+    'Phase move outcome. Call any next step required by the outcome first (e.g. `settle` with decisions on `deviation-pending`); use `transition` only as a fallback after required calls.',
+  );
 
 /** The call after one outcome, from the rule of the outcome, as the start of a sentence. */
 function nextCallSentence(outcome: SettlementOutcome): string {

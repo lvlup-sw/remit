@@ -3,7 +3,18 @@ import { z } from 'zod';
 import { AuthoredPolicyCheckSchema } from '../../contract/capsule/invariant-policy.js';
 import { CapsuleKnowledgeSliceSchema } from '../../contract/capsule/remit-capsule.js';
 import { SharedStableIdSchema } from '../../contract/capsule/stable-id.js';
-import { CHECK_CASES_MAX, CheckCaseSchema, CheckDomainPairSchema } from './decision-check.js';
+import {
+  CHECK_CASES_MAX,
+  CheckCaseSchema,
+  CheckDomainPairSchema,
+  CheckJsonValueSchema,
+  METAMORPHIC_PROPERTIES,
+  MetamorphicPropertySchema,
+  type RequirementCheck,
+  type UnitCheck,
+} from './decision-check.js';
+
+export type { RequirementCheck, UnitCheck } from './decision-check.js';
 
 const TextSchema = z.string().refine((value) => value.trim().length > 0, 'Expected nonempty text');
 const RequirementSchema = z.string().regex(/^DR-[1-9][0-9]*$/);
@@ -34,12 +45,41 @@ export function designUnitReference(feature: string, id: string, designVersion: 
 }
 
 /**
- * One entry of the requirement list: the id, or an object with the id and the units of earlier workflows that it supersedes.
- * The object form is optional, so a plan with a list of ids keeps its meaning.
+ * The closed form of the check of a decision or requirement.
+ * A `testgen` check holds two domains and a table of cases (or metamorphic properties). A `test` check holds a test path.
+ * The plan check applies the rules over the values of a table.
+ */
+export const DesignDecisionCheckSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('testgen'),
+    domain: CheckDomainPairSchema,
+    cases: z.array(CheckCaseSchema).max(CHECK_CASES_MAX).optional(),
+    metamorphic: z.array(MetamorphicPropertySchema).min(1).max(METAMORPHIC_PROPERTIES.length).optional(),
+    waiveBoundaryCoverage: z.boolean().optional(),
+  }).refine(
+    (check) => check.cases !== undefined || (check.metamorphic !== undefined && check.metamorphic.length > 0),
+    'A testgen check requires cases or metamorphic properties',
+  ),
+  z.strictObject({ kind: z.literal('test'), path: FileSchema }),
+]);
+
+/** The closed form of a requirement check. Shares the exact schema of {@link DesignDecisionCheckSchema}. */
+export const DesignRequirementCheckSchema = DesignDecisionCheckSchema;
+
+/**
+ * One entry of the requirement list: the id, or an object with the id, optional supersedes references, and an optional check.
+ * The object form requires at least `supersedes` or `check`, so a bare `{ id }` remains invalid.
  */
 const RequirementEntrySchema = z.union([
   RequirementSchema,
-  z.object({ id: RequirementSchema, supersedes: unique(UnitReferenceSchema).min(1) }).strict(),
+  z.object({
+    id: RequirementSchema,
+    supersedes: unique(UnitReferenceSchema).min(1).optional(),
+    check: DesignRequirementCheckSchema.optional(),
+  }).strict().refine(
+    (entry) => entry.supersedes !== undefined || entry.check !== undefined,
+    'Requirement object requires supersedes or check',
+  ),
 ]);
 
 /** The id of one requirement entry. */
@@ -95,14 +135,22 @@ export type DesignWorkflow = z.infer<typeof DesignWorkflowSchema>;
 /** The largest decision text, in UTF-8 bytes. A bound decision of a capsule holds at most this text. */
 const DECISION_TEXT_MAX_BYTES = 4096;
 
-/**
- * The closed form of the check of a decision. A `testgen` check holds two domains and a table of cases. A `test` check holds a test path.
- * The plan check applies the rules over the values of a table.
- */
-export const DesignDecisionCheckSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('testgen'), domain: CheckDomainPairSchema, cases: z.array(CheckCaseSchema).max(CHECK_CASES_MAX) }),
-  z.strictObject({ kind: z.literal('test'), path: FileSchema }),
-]);
+/** Epistemic symmetry tier of a decision. Symmetric forks require explicit resolution rather than blanket approval. */
+export const DecisionTierSchema = z.enum(['recommended', 'fork', 'delegated']);
+
+/** Epistemic symmetry tier of a decision. */
+export type DecisionTier = z.infer<typeof DecisionTierSchema>;
+
+/** Contrastive frame showing a concrete input where two options diverge. */
+export const DecisionContrastSchema = z.object({
+  input: CheckJsonValueSchema,
+  optionA: TextSchema,
+  optionB: TextSchema,
+  frame: TextSchema.optional(),
+}).strict();
+
+/** Contrastive frame of a decision. */
+export type DecisionContrast = z.infer<typeof DecisionContrastSchema>;
 
 /**
  * The closed form of one decision entry. The keys and their types are strict.
@@ -114,6 +162,8 @@ export const DesignDecisionShapeSchema = z.object({
   default: TextSchema,
   status: z.enum(['approved', 'answered', 'delegated']).optional(),
   answer: TextSchema.optional(),
+  tier: DecisionTierSchema.optional(),
+  contrast: DecisionContrastSchema.optional(),
   appliesTo: unique(SharedStableIdSchema),
   round: z.union([z.literal(1), z.literal(2)]),
   supersedes: unique(UnitReferenceSchema).optional(),
@@ -134,8 +184,9 @@ export function delegatedDecisionStatement(decision: DecisionText): string {
 }
 
 /**
- * One complete decision. It has a status, an `answered` decision has an answer,
- * and each text is at most {@link DECISION_TEXT_MAX_BYTES} UTF-8 bytes.
+ * One complete decision. It has a status, and an `answered` decision has an answer.
+ * A `fork` decision cannot use blanket `approved` status.
+ * Each text is at most {@link DECISION_TEXT_MAX_BYTES} UTF-8 bytes.
  * The text that prepare binds from the decision is also at most {@link DECISION_TEXT_MAX_BYTES} UTF-8 bytes.
  */
 export const DesignDecisionSchema = DesignDecisionShapeSchema.superRefine((decision, ctx) => {
@@ -145,10 +196,27 @@ export const DesignDecisionSchema = DesignDecisionShapeSchema.superRefine((decis
   if (decision.status === 'answered' && decision.answer === undefined) {
     ctx.addIssue({ code: 'custom', path: ['answer'], message: 'An answered decision requires an answer' });
   }
-  for (const key of ['question', 'default', 'answer'] as const) {
+  if (decision.tier === 'fork' && decision.status === 'approved') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['status'],
+      message: 'A fork decision cannot use blanket approval; supply status "answered" with an explicit answer or status "delegated"',
+    });
+  }
+  const textFields: readonly ('question' | 'default' | 'answer')[] = ['question', 'default', 'answer'];
+  for (const key of textFields) {
     const text = decision[key];
     if (text !== undefined && Buffer.byteLength(text, 'utf8') > DECISION_TEXT_MAX_BYTES) {
       ctx.addIssue({ code: 'custom', path: [key], message: `Decision text exceeds ${DECISION_TEXT_MAX_BYTES} UTF-8 bytes` });
+    }
+  }
+  if (decision.contrast !== undefined) {
+    const contrastFields: readonly ('optionA' | 'optionB' | 'frame')[] = ['optionA', 'optionB', 'frame'];
+    for (const key of contrastFields) {
+      const text = decision.contrast[key];
+      if (text !== undefined && Buffer.byteLength(text, 'utf8') > DECISION_TEXT_MAX_BYTES) {
+        ctx.addIssue({ code: 'custom', path: ['contrast', key], message: `Decision contrast text exceeds ${DECISION_TEXT_MAX_BYTES} UTF-8 bytes` });
+      }
     }
   }
   if (decision.status === 'approved' || (decision.status === 'answered' && decision.answer !== undefined)) {
@@ -188,6 +256,22 @@ export function decisionReachesTask(
   return decision.appliesTo.some(id => id === task.id || task.implements.includes(id));
 }
 
+/** A requirement reaches a task that implements it. */
+export function requirementReachesTask(
+  requirementId: string,
+  task: { readonly implements: readonly string[] },
+): boolean {
+  return task.implements.includes(requirementId);
+}
+
+/** Unified reachability check for a decision or requirement unit against a task. */
+export function unitReachesTask(
+  unit: { readonly kind: 'decision'; readonly appliesTo: readonly string[] } | { readonly kind: 'requirement'; readonly id: string },
+  task: { readonly id: string; readonly implements: readonly string[] },
+): boolean {
+  return unit.kind === 'decision' ? decisionReachesTask(unit, task) : requirementReachesTask(unit.id, task);
+}
+
 /** Offsets count UTF-16 code units, with an exclusive end. Lines start at one. */
 export interface SourceSpan {
   readonly start: number;
@@ -216,6 +300,8 @@ export interface DesignRecordSnapshot {
   readonly requirements: readonly string[];
   /** The requirements that supersede units of earlier workflows. It is absent when no requirement supersedes a unit. */
   readonly requirementSupersedes?: readonly { readonly id: string; readonly supersedes: readonly string[] }[];
+  /** The requirements that declare a check. It is absent when no requirement declares a check. */
+  readonly requirementChecks?: readonly { readonly id: string; readonly check: Immutable<RequirementCheck> }[];
   readonly tasks: readonly (Immutable<DesignTask> & { readonly span: SourceSpan })[];
   /** The decisions of the plan. It is absent when the plan has no decisions list. */
   readonly decisions?: readonly (Immutable<DesignDecision> & { readonly span: SourceSpan })[];

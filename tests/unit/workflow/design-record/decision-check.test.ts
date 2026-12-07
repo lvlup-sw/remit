@@ -241,7 +241,7 @@ const domainCorpus: unknown[] = [
   { kind: 'string', alphabet: 'aa', minLength: 0, maxLength: 3 },
   { kind: 'string', alphabet: '', minLength: 0, maxLength: 3 },
   { kind: 'string', alphabet: 'ab', minLength: 4, maxLength: 3 },
-  { kind: 'string', alphabet: 'ab', minLength: 0, maxLength: 65 },
+  { kind: 'string', alphabet: 'ab', minLength: 0, maxLength: 4097 },
   { kind: 'string', alphabet: '\uD800', minLength: 0, maxLength: 1 },
   { kind: 'enum', values: ['a', 'b'] },
   { kind: 'enum', values: ['a', 'a'] },

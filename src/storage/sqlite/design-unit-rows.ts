@@ -4,6 +4,25 @@
  * The projection layer owns the meaning of the rows. Storage only reads and replaces them.
  */
 import type { Database } from 'bun:sqlite';
+import {
+  encodeSemanticSketch,
+  LOCAL_EMBEDDING_DIMS,
+  LOCAL_EMBEDDING_MODEL,
+  LOCAL_EMBEDDING_QUANTIZATION,
+  serializeVector,
+} from '../../projections/views/design-units/semantic-index.js';
+
+/** One stored embedding row for a design unit. */
+export interface DesignUnitEmbeddingRow {
+  readonly streamId: string;
+  readonly reference: string;
+  readonly kind: string;
+  readonly digest: string;
+  readonly model: string;
+  readonly dims: number;
+  readonly quantization: string;
+  readonly vector: Uint8Array;
+}
 
 /** One unit row. `unit` is the JSON text of the unit. */
 export interface DesignUnitRow {
@@ -182,6 +201,139 @@ export function replaceDesignUnitRows(db: Database, streamId: string, rows: Desi
   const related = db.prepare('INSERT INTO design_unit_related (streamId, position, reference, sequence, event_type, timestamp) VALUES (?, ?, ?, ?, ?, ?)');
   rows.related.forEach((row, index) => related.run(streamId, index, row.reference, row.sequence, row.eventType, row.timestamp));
   indexDesignUnitText(db, streamId);
+  indexDesignUnitEmbeddings(db, streamId, rows.units);
+}
+
+/** Extracts text, touched files, and optional status from a serialized unit JSON payload. */
+function embeddingRowOf(streamId: string, row: DesignUnitRow): DesignUnitEmbeddingRow {
+  let bodyText = '';
+  let touches: readonly string[] | undefined;
+  let status: string | undefined;
+  try {
+    const parsed: unknown = JSON.parse(row.unit);
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      const rec = Object.fromEntries(Object.entries(parsed));
+      if (typeof rec['text'] === 'string') bodyText = rec['text'];
+      if (Array.isArray(rec['touches'])) touches = rec['touches'].filter((item): item is string => typeof item === 'string');
+      if (typeof rec['status'] === 'string') status = rec['status'];
+    }
+  } catch {
+    bodyText = '';
+  }
+  const sketch = encodeSemanticSketch(row.title, bodyText, {
+    kind: row.kind,
+    ...(touches === undefined ? {} : { touches }),
+    ...(status === undefined ? {} : { status }),
+  });
+  return {
+    streamId,
+    reference: row.reference,
+    kind: row.kind,
+    digest: row.digest,
+    model: LOCAL_EMBEDDING_MODEL,
+    dims: LOCAL_EMBEDDING_DIMS,
+    quantization: LOCAL_EMBEDDING_QUANTIZATION,
+    vector: serializeVector(sketch),
+  };
+}
+
+/** Rebuilds local embeddings for `streamId` and prunes stale external embeddings. Caller holds transaction. */
+function indexDesignUnitEmbeddings(db: Database, streamId: string, units: readonly DesignUnitRow[]): void {
+  db.prepare('DELETE FROM design_unit_embeddings WHERE streamId = ? AND model = ?').run(streamId, LOCAL_EMBEDDING_MODEL);
+  if (units.length === 0) {
+    db.prepare('DELETE FROM design_unit_embeddings WHERE streamId = ?').run(streamId);
+    return;
+  }
+  db.prepare(`
+    DELETE FROM design_unit_embeddings
+    WHERE streamId = ? AND model != ?
+      AND NOT EXISTS (
+        SELECT 1 FROM design_units u
+        WHERE u.streamId = design_unit_embeddings.streamId
+          AND u.reference = design_unit_embeddings.reference
+          AND u.digest = design_unit_embeddings.digest
+      )
+  `).run(streamId, LOCAL_EMBEDDING_MODEL);
+  const insert = db.prepare(`
+    INSERT INTO design_unit_embeddings (streamId, reference, kind, digest, model, dims, quantization, vector)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const unit of units) {
+    const row = embeddingRowOf(streamId, unit);
+    insert.run(row.streamId, row.reference, row.kind, row.digest, row.model, row.dims, row.quantization, row.vector);
+  }
+}
+
+/** Rebuilds missing or stale local embeddings deterministically from `design_units`. */
+export function syncDesignUnitEmbeddings(db: Database): void {
+  const counts = columns(db.prepare(`
+    SELECT (SELECT count(*) FROM design_units) AS units,
+           (SELECT count(*) FROM design_unit_embeddings WHERE model = ?) AS embeddings
+  `).get(LOCAL_EMBEDDING_MODEL));
+  if (integer(counts, 'units') === integer(counts, 'embeddings')) return;
+  db.transaction(() => {
+    const rows = rowsOf(db.prepare('SELECT streamId, reference, kind, unit_id, design_version, title, digest, unit FROM design_units ORDER BY streamId, position').all());
+    db.prepare('DELETE FROM design_unit_embeddings WHERE model = ?').run(LOCAL_EMBEDDING_MODEL);
+    const insert = db.prepare(`
+      INSERT INTO design_unit_embeddings (streamId, reference, kind, digest, model, dims, quantization, vector)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const raw of rows) {
+      const streamId = text(raw, 'streamId');
+      const unitRow: DesignUnitRow = {
+        reference: text(raw, 'reference'),
+        kind: text(raw, 'kind'),
+        unitId: text(raw, 'unit_id'),
+        designVersion: integer(raw, 'design_version'),
+        title: text(raw, 'title'),
+        digest: text(raw, 'digest'),
+        unit: text(raw, 'unit'),
+      };
+      const row = embeddingRowOf(streamId, unitRow);
+      insert.run(row.streamId, row.reference, row.kind, row.digest, row.model, row.dims, row.quantization, row.vector);
+    }
+  })();
+}
+
+/** Reads persisted embeddings for `model` (defaulting to the local sketch), optionally filtered by `streamId`. */
+export function readDesignUnitEmbeddings(
+  db: Database,
+  options: { readonly model?: string; readonly streamId?: string } = {},
+): DesignUnitEmbeddingRow[] {
+  const model = options.model ?? LOCAL_EMBEDDING_MODEL;
+  if (model === LOCAL_EMBEDDING_MODEL) syncDesignUnitEmbeddings(db);
+  const sql = options.streamId === undefined
+    ? 'SELECT streamId, reference, kind, digest, model, dims, quantization, vector FROM design_unit_embeddings WHERE model = ? ORDER BY streamId, reference'
+    : 'SELECT streamId, reference, kind, digest, model, dims, quantization, vector FROM design_unit_embeddings WHERE model = ? AND streamId = ? ORDER BY reference';
+  const rows = rowsOf(options.streamId === undefined ? db.prepare(sql).all(model) : db.prepare(sql).all(model, options.streamId));
+  return rows.map((row) => {
+    const rawVector = row['vector'];
+    if (!(rawVector instanceof Uint8Array)) throw new Error('A design unit embedding row has no binary vector.');
+    return {
+      streamId: text(row, 'streamId'),
+      reference: text(row, 'reference'),
+      kind: text(row, 'kind'),
+      digest: text(row, 'digest'),
+      model: text(row, 'model'),
+      dims: integer(row, 'dims'),
+      quantization: text(row, 'quantization'),
+      vector: new Uint8Array(rawVector.buffer, rawVector.byteOffset, rawVector.byteLength).slice(),
+    };
+  });
+}
+
+/** Persists pluggable external or local embedding vectors into `design_unit_embeddings`. */
+export function upsertDesignUnitEmbeddings(db: Database, rows: readonly DesignUnitEmbeddingRow[]): void {
+  if (rows.length === 0) return;
+  db.transaction(() => {
+    const stmt = db.prepare(`
+      INSERT OR REPLACE INTO design_unit_embeddings (streamId, reference, kind, digest, model, dims, quantization, vector)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const row of rows) {
+      stmt.run(row.streamId, row.reference, row.kind, row.digest, row.model, row.dims, row.quantization, row.vector);
+    }
+  })();
 }
 
 /** Writes the full-text rows of one stream again from its unit rows. The caller holds the transaction. */
@@ -225,6 +377,23 @@ export function searchDesignUnitText(db: Database, terms: readonly string[], lim
     : 'SELECT streamId, reference FROM design_unit_text WHERE design_unit_text MATCH ? AND streamId = ? ORDER BY rank, reference LIMIT ?';
   const rows = rowsOf(streamId === undefined ? db.prepare(sql).all(match, limit) : db.prepare(sql).all(match, streamId, limit));
   return rows.map(row => ({ streamId: text(row, 'streamId'), reference: text(row, 'reference') }));
+}
+
+/** Relaxed FTS5 OR search for the BM25 leg of hybrid Reciprocal Rank Fusion. */
+export function searchDesignUnitTextRelaxed(db: Database, terms: readonly string[], limit: number, streamId?: string): DesignUnitTextHit[] {
+  if (terms.length === 0) return [];
+  const match = terms.map(term => `"${term.replaceAll('"', '""')}"`).join(' OR ');
+  const sql = streamId === undefined
+    ? 'SELECT streamId, reference FROM design_unit_text WHERE design_unit_text MATCH ? ORDER BY rank, streamId, reference LIMIT ?'
+    : 'SELECT streamId, reference FROM design_unit_text WHERE design_unit_text MATCH ? AND streamId = ? ORDER BY rank, reference LIMIT ?';
+  const rows = rowsOf(streamId === undefined ? db.prepare(sql).all(match, limit) : db.prepare(sql).all(match, streamId, limit));
+  return rows.map(row => ({ streamId: text(row, 'streamId'), reference: text(row, 'reference') }));
+}
+
+/** Reads every distinct repository path referenced by a `touches` link across all streams. */
+export function readAllDesignUnitTouchedPaths(db: Database): string[] {
+  const rows = rowsOf(db.prepare("SELECT DISTINCT to_ref FROM design_unit_links WHERE kind = 'touches' ORDER BY to_ref").all());
+  return rows.map(row => text(row, 'to_ref'));
 }
 
 /** One link row with the stream that holds it. */

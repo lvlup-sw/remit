@@ -72,6 +72,10 @@ export const DesignArgumentsSchema = z.object({
     .describe('The parts of each unit to return: intent, decisions, state, result. The default is all four'),
   ifDigest: z.string().min(1).max(100).optional().describe('The digest of an earlier answer. The same answer returns unchanged: true'),
   limit: z.number().int().min(1).max(200).optional().describe('The largest number of hits of a find. The default is 20'),
+  includeNeighbors: z.boolean().optional()
+    .describe('With context, current or find: expand files via 1-hop import neighbors and include hybrid semantic precedents'),
+  intentQuery: z.string().min(1).max(512).optional()
+    .describe('Conceptual intent query for hybrid BM25 + semantic precedent retrieval on context, current or find'),
 }).strict();
 
 /** The parsed arguments of `remit design`. */
@@ -194,6 +198,15 @@ const UnchangedSchema = z.object({
   incomplete: z.array(IncompleteStreamSchema).optional(),
 }).strict();
 
+/** Provenance of one unit matched via direct touch, 1-hop import neighbor, or hybrid semantic precedent. */
+const PrecedentHitSchema = z.object({
+  reference: z.string(),
+  match: z.enum(['direct', 'neighbor', 'semantic', 'hybrid']),
+  score: z.number(),
+  viaFile: z.string().optional(),
+  verified: z.boolean().optional(),
+}).strict();
+
 /**
  * The answer of a read. A unit, context and current read return units, a find and an outline return heads.
  * A history read returns versions. An export returns markdown and the units that it holds.
@@ -217,11 +230,15 @@ const AnswerSchema = z.object({
   omitted: z.array(OmittedUnitSchema),
   missing: z.array(z.string()).optional(),
   incomplete: z.array(IncompleteStreamSchema).optional(),
+  precedents: z.array(PrecedentHitSchema).optional(),
   budget: z.object({ tokens: z.number(), used: z.number() }).strict(),
 }).strict();
 
 /** `design` success: the answer, or `unchanged` when the digest matches. */
 export const DesignOutputSchema = EnvelopeSchema(z.union([AnswerSchema, UnchangedSchema]));
+
+/** Provenance of one precedent unit returned by neighbor or semantic expansion. */
+export type DesignPrecedentHit = z.infer<typeof PrecedentHitSchema>;
 
 /** One unit of an answer. */
 export type DesignUnitView = z.infer<typeof DesignUnitViewSchema>;

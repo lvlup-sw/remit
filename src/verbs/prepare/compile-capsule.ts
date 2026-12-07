@@ -16,12 +16,13 @@ import { z } from 'zod';
 import { preparedDetailDeliverable } from './economy.js';
 
 import { resolvePreparedCapsuleReferences } from '../../contract/capsule/capsule-references.js';
-import { contentDigest } from '../../contract/capsule/capsule-digest.js';
+import { computeCapsuleMerkle, contentDigest } from '../../contract/capsule/capsule-digest.js';
 import {
   CRITIC_RESULT_CONTRACT_REF,
   MAX_CRITIC_AUDIT_INVARIANTS,
   RemitCapsuleAuthorityV1Schema,
   RemitCapsuleV1Schema,
+  type CapsuleMerkleOverlay,
   type CapsuleScope,
   type CapsuleStage,
   type RemitCapsuleAuthorityV1,
@@ -255,6 +256,10 @@ export interface CompileCapsuleInput {
    * The catalog of the batch step does not hold an invariant whose phase affinity names only the critic step.
    */
   readonly criticCatalogInvariants?: readonly CatalogInvariant[];
+  /** Attach Merkle unit digests (`rootDigest`, `authorityDigest`, `taskSliceDigests`) when SOTA bindings or overlays are active. */
+  readonly enableMerkle?: boolean;
+  /** Optional append-only Merkle slice overlay metadata linking this capsule to its base capsule root. */
+  readonly overlayOf?: CapsuleMerkleOverlay;
 }
 
 export type CompileOutcome =
@@ -724,7 +729,27 @@ export function compileDelegationCapsule(input: CompileCapsuleInput): CompileOut
     };
   }
 
-  const references = resolvePreparedCapsuleReferences(parsed.data, { definition: lowered.definition });
+  const hasSotaBindings = batch.tasks.some((task) => {
+    const bound = task.taskContext?.boundKnowledge;
+    if (bound === undefined) return false;
+    return (
+      (bound.checks?.length ?? 0) > 0 ||
+      (bound.fileChecks?.length ?? 0) > 0 ||
+      (bound.requirementChecks?.length ?? 0) > 0 ||
+      (bound.unitChecks?.length ?? 0) > 0 ||
+      bound.decisions.some((entry) => !entry.reference.startsWith('.remit/knowledge/'))
+    );
+  });
+  let capsule = parsed.data;
+  if (input.enableMerkle === true || input.overlayOf !== undefined || hasSotaBindings) {
+    const merkle = computeCapsuleMerkle(capsule, input.overlayOf);
+    capsule = RemitCapsuleV1Schema.parse({
+      ...capsule,
+      identity: { ...capsule.identity, merkle },
+    });
+  }
+
+  const references = resolvePreparedCapsuleReferences(capsule, { definition: lowered.definition });
   if (!references.ok) {
     return {
       ok: false,
@@ -737,8 +762,8 @@ export function compileDelegationCapsule(input: CompileCapsuleInput): CompileOut
     };
   }
 
-  if (!preparedDetailDeliverable(parsed.data)) {
+  if (!preparedDetailDeliverable(capsule)) {
     return { ok: false, refusal: { code: 'CAPSULE_UNSOUND', message: 'A complete task cannot fit the bounded prepared detail response.' } };
   }
-  return { ok: true, capsule: parsed.data };
+  return { ok: true, capsule };
 }

@@ -68,6 +68,14 @@ const CLI_VERBS: Readonly<Record<string, string>> = {
   doctor: 'remit.doctor',
   onboard: 'remit.onboard',
   feedback: 'remit.feedback',
+  'validate-plan': 'remit.validate_plan',
+  validate_plan: 'remit.validate_plan',
+  'verify-claim': 'remit.verify_claim',
+  verify_claim: 'remit.verify_claim',
+  'analyze-design': 'remit.analyze_design',
+  analyze_design: 'remit.analyze_design',
+  'propose-decision': 'remit.propose_decision',
+  propose_decision: 'remit.propose_decision',
 };
 
 /** A CLI call at the start of a command line or inline code span. */

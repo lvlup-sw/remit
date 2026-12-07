@@ -28,7 +28,10 @@ Design intent verification makes the intended behavior explicit, then checks the
 
 The plugin looks up settled decisions for the files in scope before it asks new questions. You can approve a proposed answer, supply your own, or leave the choice to the builder. Remit links the approved requirements and decisions to the tasks in a versioned **capsule**. A fresh agent can resume from that capsule and read the same approved terms.
 
-![Decompose records the author’s decisions. Execute-capsule gives a fresh builder the pinned tasks. Test-campaign supplies base evidence for approved checks. Settle checks the landed commit and records the outcome.](docs/public/brand/remit/design-units-workflow.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/brand/remit/design-units-workflow-dark.svg">
+  <img src="docs/public/brand/remit/design-units-workflow.svg" alt="Analyze-design surfaces tiered fork and frame cards from sources and precedent. Decompose records the author's decisions and validates the typed plan with validate-plan. Prepare compiles override packets and Merkle task slices. Execute-capsule dispatches fresh builders and can escalate mid-build forks via propose-decision. Test-campaign preflights claims fail-closed with verify-claim. Settle runs counterfactual probes on task slices and records the outcome.">
+</picture>
 
 Use `remit design` to look up decisions by file, inspect the requirements for a task, or read a decision’s history as JSON. If a later design replaces a settled decision, name the earlier record so future work can follow the replacement.
 

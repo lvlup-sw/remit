@@ -1,9 +1,47 @@
 /** The closed request for an approved design record. */
 import { z } from 'zod';
 import { CapsuleBaseRefSchema } from '../../contract/capsule/remit-capsule.js';
+import { SharedStableIdSchema } from '../../contract/capsule/stable-id.js';
+import {
+  DecisionContrastSchema,
+  DecisionTierSchema,
+  DesignDecisionCheckSchema,
+} from '../../workflow/design-record/schema.js';
 import { DurableWorkflowTypeSchema } from '../../workflow/schemas.js';
 
 const NonemptyText = z.string().refine((value) => value.trim().length > 0);
+
+/** Resolved mid-build escalation applied to a targeted task slice in an overlay compile. */
+export const OverlayDecisionResolutionSchema = z
+  .object({
+    decisionId: SharedStableIdSchema,
+    taskId: SharedStableIdSchema.optional(),
+    appliesTo: z.array(SharedStableIdSchema).min(1).optional(),
+    question: NonemptyText,
+    answer: NonemptyText,
+    default: NonemptyText.optional(),
+    tier: DecisionTierSchema.optional(),
+    contrast: DecisionContrastSchema.optional(),
+    check: DesignDecisionCheckSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (entry) => entry.taskId !== undefined || (entry.appliesTo !== undefined && entry.appliesTo.length > 0),
+    'An overlay decision resolution requires taskId or appliesTo',
+  );
+
+/** Overlay compile specification linking an append-only slice overlay back to a base capsule root. */
+export const PrepareOverlaySchema = z
+  .object({
+    capsuleVersion: z.union([z.number().int().min(1), z.string().min(1).max(64)]).optional(),
+    baseRootDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    changedTasks: z.array(SharedStableIdSchema).optional(),
+    resolutions: z.array(OverlayDecisionResolutionSchema).max(16).optional(),
+  })
+  .strict();
+
+export type PrepareOverlayInput = z.infer<typeof PrepareOverlaySchema>;
+
 const intentFields = {
   designRef: NonemptyText.describe('Relative path to the unified design record'),
   approval: z.object({
@@ -32,6 +70,7 @@ export const PrepareIntentSchema = z.discriminatedUnion('mode', [
     mode: z.literal('compile'),
     workflowType: DurableWorkflowTypeSchema.optional(),
     baseRef: CapsuleBaseRefSchema.optional(),
+    overlayOf: PrepareOverlaySchema.optional(),
     ...intentFields,
   }).strict(),
 ]).superRefine((intent, ctx) => {

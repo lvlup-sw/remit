@@ -18,8 +18,11 @@ invariants:
       mode: audit
       audit-prompt: >
         Does any read-model hold state across calls that is not a left-fold over
-        the event log? Flag in-place mutations, adapter-local mutable caches,
-        and side databases that bypass the append-only store.
+        the event log? Are settle pass/hold verdicts and ledger folds strictly
+        deterministic functions of recorded observations (keeping any model or
+        embedding inference confined to stateless analysis and semantic retrieval)?
+        Flag in-place mutations, non-deterministic settlement gates, adapter-local
+        mutable caches, and side databases that bypass the append-only store.
     axis: substrate
     cost-of-load: always-load
     applies-to:
@@ -32,7 +35,10 @@ invariants:
       left-fold over events; state mutations are events, not in-place updates.
       Reducers must be pure, deterministic, and structurally share state. Stores
       that hold derived state across calls must be projections over events,
-      never in-memory side databases.
+      never in-memory side databases. Settlement adjudication and ledger folds
+      remain 100% deterministic functions of recorded observations; bounded
+      model or embedding inference is permitted on the pre-approval analysis and
+      semantic retrieval planes, never inside settle gate evaluation.
     citations:
       - "Fowler, *Event Sourcing* (2005):
         https://martinfowler.com/eaaDev/EventSourcing.html"
@@ -201,9 +207,13 @@ invariants:
       mode: audit
       audit-prompt: >
         Does prepare check the capability manifest before delegation and does
-        settle verify evidence against the prepared capsule? Does the harness
-        own process lifecycle and worktree placement? Flag filesystem claims
-        that exceed the harness's declared confinement.
+        settle verify evidence against the prepared capsule or its Merkle slice
+        overlays? Does the harness own process lifecycle, worker scheduling,
+        retries, and worktree placement without Remit crossing into execution?
+        Are worker Remit invocations restricted to stateless preflights
+        (verify-claim, testgen) and scoped reads (design) with zero direct
+        governance state writes? Flag filesystem claims that exceed the
+        harness's declared confinement.
     axis: substrate
     cost-of-load: always-load
     applies-to:
@@ -213,12 +223,19 @@ invariants:
       - settle
       - capability-resolver
     summary: >
-      The capsule pins execution authority and scope. Prepare checks the
-      declared runtime capabilities. Settle verifies worktree identity and
-      judges the evidence against the capsule. The harness owns process
-      lifecycle and worktree placement. Filesystem confinement is a declared
-      harness capability with a posture of prevention, detection, advisory,
-      or unavailable. A cwd or worktree path supplies no confinement guarantee.
+      The capsule pins execution authority and scope as a cryptographically
+      immutable Merkle DAG of unit digests with append-only slice overlays,
+      allowing localized decision or check updates without invalidating
+      unaffected sibling tasks. Prepare checks the declared runtime
+      capabilities. Settle verifies worktree identity and judges the evidence
+      against the capsule. The harness owns process lifecycle and worktree
+      placement, as well as worker scheduling, code authoring, and retries —
+      Remit never crosses the execution boundary. Workers never mutate
+      governance state directly, but may invoke stateless local preflights
+      (verify-claim) and scoped precedent reads (design --current). Filesystem
+      confinement is a declared harness capability with a posture of prevention,
+      detection, advisory, or unavailable. A cwd or worktree path supplies no
+      confinement guarantee.
     citations:
       - "Mark S. Miller, *Robust Composition* (PhD dissertation, JHU 2006):
         https://papers.agoric.com/papers/robust-composition/full-text"
@@ -649,8 +666,9 @@ invariants:
     summary: >
       Remit CLI design borrows deliberately from Aspire — queryable,
       dry-run-capable, JSON-explicit control-plane verbs. Agents query state;
-      they don't drive scripts. ps / describe / wait / export are observation
-      verbs; mutating verbs default to --dry-run.
+      they don't drive scripts. ps / describe / design / wait / export and
+      stateless preflights (validate-plan, verify-claim) are observation and
+      verification verbs; mutating verbs default to --dry-run.
     citations:
       - "Microsoft, *.NET Aspire overview* (2024):
         https://learn.microsoft.com/en-us/dotnet/aspire/get-started/aspire-over\
@@ -674,9 +692,13 @@ invariants:
       # structural fact, not a diff property. Judgment stays with the reviewer.
       mode: audit
       audit-prompt: >
-        Do prepare and settle remain the two workflow verbs? Does each request
-        address a registered action with its own annotation and schema? Flag an
-        Remit MCP server registration or an added workflow verb.
+        Do prepare and settle remain the lifecycle workflow anchors, complemented
+        only by stateless preflights (validate-plan, verify-claim), pre-approval
+        specification analysis (analyze-design), and slice-scoped checkpoint or
+        decision-escalation actions (propose-decision / settle --tasks) that
+        leave execution strictly in the harness? Does each request address a
+        registered action with its own annotation and schema? Flag a Remit MCP
+        server registration or any verb that assumes execution scheduling.
     axis: substrate
     cost-of-load: reference-only
     applies-to:
@@ -684,9 +706,12 @@ invariants:
       - cli-commands
       - internal-request-handler
     summary: >
-      Prepare and settle are the public workflow verbs. The private request
-      contract retains stable group and action names for routing and historical
-      records. Each action owns its schemas and annotations.
+      Prepare and settle are the lifecycle workflow anchors, complemented by
+      stateless preflights (validate-plan, verify-claim), pre-approval
+      specification analysis (analyze-design), and slice-scoped checkpoint or
+      decision-escalation actions that never cross into harness execution. The
+      private request contract retains stable group and action names for routing
+      and historical records. Each action owns its schemas and annotations.
     references:
       - lvlup-sw/docs:remit/docs/architecture/invariants/references/INV-5d-action-discriminator.md
       - src/verbs/gates/check-invariant-conformance.ts

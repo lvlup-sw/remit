@@ -1,7 +1,18 @@
 import { z } from 'zod';
-import { domainSchema, jsonValueSchema, canonicalJson } from '../domains/schema.js';
+import { domainSchema, jsonValueSchema } from '../domains/schema.js';
 import { typedInput } from './typed.js';
 import { statefulInput } from './stateful.js';
+
+function canonicalUnknown(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalUnknown).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalUnknown(entry)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
 
 const common = {
   version: z.literal(2), propertyRef: z.string().min(1).max(250), signature: z.string().min(1).max(250),
@@ -24,13 +35,13 @@ export function replayRequest(input: ReplayInput) {
   if (request.propertyRef !== fixture.propertyRef) return { problem: 'The replay property reference differs from the request.' };
   const { generation: _generation, ...base } = request;
   if ('histories' in request && fixture.method === 'stateful') {
-    if (canonicalJson(request.operations) !== canonicalJson(fixture.operations)) return { problem: 'The replay operation domains differ from the request.' };
+    if (canonicalUnknown(request.operations) !== canonicalUnknown(fixture.operations)) return { problem: 'The replay operation domains differ from the request.' };
     const signatures = ['stateful/initial-state', ...request.operations.map(({ name }) => `stateful/${name}/state-mismatch`)];
     if (!signatures.includes(fixture.signature)) return { problem: 'The replay failure signature is unsupported.' };
     return { operation: 'generate_stateful_tests', request: { ...base, histories: fixture.histories, reduction: { maxAttempts: 0 } } };
   }
   if ('domain' in request && fixture.method !== 'stateful') {
-    if (canonicalJson(request.domain) !== canonicalJson(fixture.domain)) return { problem: 'The replay domain differs from the request.' };
+    if (canonicalUnknown(request.domain) !== canonicalUnknown(fixture.domain)) return { problem: 'The replay domain differs from the request.' };
     if (fixture.signature !== `${fixture.method}/oracle-false`) return { problem: 'The replay failure signature is unsupported.' };
     return { operation: `generate_${fixture.method}_tests`, request: { ...base, cases: fixture.cases, reduction: { maxAttempts: 0 } } };
   }

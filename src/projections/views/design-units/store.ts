@@ -39,11 +39,13 @@ import type { EventStore } from '../../../events/store.js';
 import {
   EMPTY_DESIGN_UNIT_ROWS,
   type CommittedRow,
+  type DesignUnitEmbeddingRow,
   type DesignUnitFold,
   type DesignUnitFoldPosition,
   type DesignUnitRow,
   type DesignUnitRowSet,
   type DesignUnitStateOfStream,
+  type DesignUnitTextHit,
 } from '../../../storage/sqlite/design-unit-rows.js';
 import { capsuleOfRecord, CustodyCorruptError } from '../../../workflow/capsule/prepared-custody.js';
 import {
@@ -871,4 +873,35 @@ export async function readPreparedDesignRecord(
     }
   }
   return undefined;
+}
+
+/** Reads persisted unit embeddings through the event store's SQLite backend. */
+export function readDesignUnitEmbeddings(
+  eventStore: EventStore,
+  options: { readonly model?: string; readonly streamId?: string } = {},
+): DesignUnitEmbeddingRow[] {
+  return eventStore.getAppender().ensureSqliteBackendSync().readDesignUnitEmbeddings(options);
+}
+
+/** Stores pluggable external or local embedding rows in `design_unit_embeddings`. */
+export function upsertDesignUnitEmbeddings(
+  eventStore: EventStore,
+  rows: readonly DesignUnitEmbeddingRow[],
+): void {
+  eventStore.getAppender().ensureSqliteBackendSync().upsertDesignUnitEmbeddings(rows);
+}
+
+/** Runs a relaxed FTS5 OR query for the BM25 leg of hybrid precedent search. */
+export function searchDesignUnitsRelaxed(
+  eventStore: EventStore,
+  terms: readonly string[],
+  limit: number,
+  streamId?: string,
+): DesignUnitTextHit[] {
+  return eventStore.getAppender().ensureSqliteBackendSync().searchDesignUnitsRelaxed(terms, limit, streamId);
+}
+
+/** Lists all distinct repository paths touched by stored design units. */
+export function readDesignUnitTouchedPaths(eventStore: EventStore): string[] {
+  return eventStore.getAppender().ensureSqliteBackendSync().readDesignUnitTouchedPaths();
 }

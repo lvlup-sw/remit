@@ -14,20 +14,26 @@ For a root task the starting commit is the pinned base. For a compiler-8 depende
 [The design read of the task (`remit design -f <featureId> -t <taskId>`), which the coordinator makes before dispatch: the text of each requirement that the task implements and each decision that reaches the task, verbatim, each with its reference. Omit the section when the read is empty.]
 
 ## Design Decisions
-[Compiler 8: `taskContext.boundKnowledge.decisions[].text` and `taskContext.boundKnowledge.delegatedChoices`, verbatim. Omit the section when the task context has no `boundKnowledge`.]
+[Compiler 8: `taskContext.boundKnowledge.rationale` (including synthesized `[AUTHORITATIVE DECISION OVERRIDE — SUPERSEDES CONFLICTING PROSE]` blocks with `(input -> expected | frame)` contrast tables), `taskContext.boundKnowledge.decisions[].text`, and `taskContext.boundKnowledge.delegatedChoices`, verbatim. Omit the section when the task context has no `boundKnowledge`.]
 
-Build each bound decision as it is written: it is an approved answer of the design. A delegated choice is yours to make. To recover design context, make no Remit call, and read no design file. The coordinator supplies the approved text.
+Build each bound decision as it is written: any `[AUTHORITATIVE DECISION OVERRIDE]` block and its `(input -> expected | frame)` contrast table supersede conflicting background prose. A delegated choice is yours to make. To recover design context, make no Remit call, and read no design file. The coordinator supplies the approved packet. When touching shared helper or neighboring files outside your immediate scope, you may run a scoped read-only query (`remit design --current --path <file> --json`) to inspect live design precedents without mutating governance state.
 
 ## Decision Checks
-[Each entry of `taskContext.boundKnowledge.checks`, verbatim. Omit the section when the task context has no `checks`.]
+[Each entry of `taskContext.boundKnowledge.checks` and `taskContext.boundKnowledge.requirementChecks`, verbatim. Omit the section when the task context has no checks.]
 
-For each generated check, copy `entry.request` from its `{ decisionId, request }` wrapper. Add `framework`, `frameworkVersion` and `target` to the request, write it to a file, and run `remit testgen generate_property_tests --input <file>`. Apply the patch that it prints, and write the binding module that the emitted test imports. Do not change a case, an expected value or the `propertyRef`: settle compares the cases of the emitted test with the approved table, and a changed case leaves the task unresolved. The coordinator includes the approved-check procedure from test-campaign in this packet.
+For each generated check, copy `entry.request` from its wrapper. Add `framework`, `frameworkVersion` and `target` to the request, write it to a file, and run `remit testgen generate_property_tests --input <file>`. Apply the emitted `patch` (for example with `git apply`) so the generated test file is installed at its declared `target.path`, and implement the binding function imported from `target.bindingModule`. You may host multiple decision or requirement checks in one Vitest file using `defineApprovedCheck` (supporting `REMIT_PERTURB_PROPERTY_REF`, `REMIT_PERTURB_CASE_INDEX`, and `REMIT_OVERRIDE_EXPECTED_JSON` counterfactual perturbation). Do not change a case, an expected value or the `propertyRef`: settle compares the cases of the emitted test with the approved table and verifies counterfactual kills, and a vacuous or altered check leaves the task unresolved. The coordinator includes the approved-check procedure from test-campaign in this packet.
 
 ## Build and return evidence
 
 Implement the pinned instructions. Run the scoped tests and the verification steps supplied for the task. For a bound check, preserve its declared test file and production binding. Exercise the same bytes against the pinned base and the implementation. Return the `baseRuns` evidence specified in the approved-check procedure, including the command, exit code, output and test blob. Report a missing probe or infrastructure failure explicitly.
 
-Commit the work on the assigned branch. Return the committed head, the result fields declared by the packet, and the evidence references to the coordinator. The coordinator lands the head and submits the settlement batch.
+Commit all intended work on the assigned branch first so the checkout is clean and committed bytes match what `verify-claim` checks. Then build the claim payload placing result fields (`worktreePath`, `branch`, `implements`, `tests`, `files`, and `forkCommit` when required) inside `claim.fields`, with `evidence`, `baseRuns`, and `rationale` alongside `fields`, and run the stateless local claim preflight (~200ms, zero ledger writes):
+
+```bash
+remit verify-claim -f <featureId> -t <taskId> --claim '{"fields":{"worktreePath":"<worktreePath>","branch":"<branch>","implements":["DR-1"],"tests":[],"files":["src/file.ts"]},"evidence":[],"baseRuns":[],"rationale":[]}' --worktree-path <worktreePath> --json
+```
+
+Fix any reported scope, contract, check-table, `baseRuns`, or perturbation issues before handoff. If any repair creates or amends a commit, re-run `remit verify-claim` on the clean checkout before handoff. Return the committed head, the result fields declared by the packet, and the evidence references to the coordinator. The coordinator lands the head and submits the settlement batch.
 
 ### Required Fields
 
@@ -139,4 +145,4 @@ If a capsule assumption is wrong for your own task, stop the work on the task. D
 }
 ```
 
-Then stop. Do not call `settle`, and do not decide the deviation. A person decides it, and the task stays not complete until then. If the decision accepts a change to the design, the orchestrator dispatches the task again with the new terms.
+Then stop. Do not call `settle`, and do not decide the deviation. If the unknown-unknown requires a human binary choice while unaffected sibling tasks continue, the coordinator can escalate it via `remit propose-decision` and recompile only the affected slice with a Merkle slice overlay. A person decides it, and the task stays not complete until then. If the decision accepts a change to the design, the orchestrator dispatches the task again with the new terms.

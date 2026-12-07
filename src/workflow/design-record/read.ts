@@ -176,7 +176,12 @@ export function readDesignRecord(bytes: Uint8Array, reference: string, limits: D
     const value: unknown = JSON.parse(body);
     const spans = jsonEntrySpans(body, block.start, maxDepth, span);
     const plan = DesignPlanSchema.parse(value);
-    const superseding = plan.requirements.flatMap((entry) => typeof entry === 'string' ? [] : [entry]);
+    const superseding = plan.requirements.flatMap((entry) =>
+      typeof entry !== 'string' && entry.supersedes !== undefined ? [{ id: entry.id, supersedes: entry.supersedes }] : [],
+    );
+    const requirementChecks = plan.requirements.flatMap((entry) =>
+      typeof entry !== 'string' && entry.check !== undefined ? [{ id: entry.id, check: entry.check }] : [],
+    );
     return freeze({
       kind: 'typed',
       snapshot: {
@@ -187,6 +192,7 @@ export function readDesignRecord(bytes: Uint8Array, reference: string, limits: D
         ...(plan.workflow === undefined ? {} : { workflow: plan.workflow }),
         requirements: plan.requirements.map(requirementIdOf),
         ...(superseding.length === 0 ? {} : { requirementSupersedes: superseding }),
+        ...(requirementChecks.length === 0 ? {} : { requirementChecks }),
         tasks: plan.tasks.map((task, index) => ({ ...task, span: required(spans.tasks[index]) })),
         ...(plan.decisions === undefined ? {} : {
           decisions: plan.decisions.map((decision, index) => ({ ...decision, span: required(spans.decisions[index]) })),

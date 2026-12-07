@@ -54,6 +54,10 @@ export const CLI_PROMOTED_ACTION_IDS = Object.freeze({
 export const INPUT_FILE_ACTION_IDS: ReadonlySet<string> = new Set([
   'prepare',
   'settle',
+  'validate_plan',
+  'verify_claim',
+  'analyze_design',
+  'propose_decision',
 ]);
 
 export { CONTRACT_EXIT_CODES as CLI_EXIT_CODES };

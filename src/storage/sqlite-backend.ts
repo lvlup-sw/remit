@@ -33,6 +33,8 @@ import type {
 } from './sqlite/wire-types.js';
 import { SCHEMA_VERSION, SCHEMA_DDL } from './sqlite/schema.js';
 import {
+  readAllDesignUnitTouchedPaths,
+  readDesignUnitEmbeddings,
   readDesignUnitFoldPosition,
   readIncompleteDesignUnitFolds,
   readDesignUnitLinksTo,
@@ -41,9 +43,12 @@ import {
   readDesignUnitStatesOfReference,
   replaceDesignUnitRows,
   searchDesignUnitText,
+  searchDesignUnitTextRelaxed,
   syncDesignUnitText,
+  upsertDesignUnitEmbeddings,
   writeDesignUnitFoldPosition,
   type CommittedRow,
+  type DesignUnitEmbeddingRow,
   type DesignUnitFold,
   type DesignUnitFoldOfStream,
   type DesignUnitFoldPosition,
@@ -1444,6 +1449,27 @@ export class SqliteBackend implements StorageBackend {
   searchDesignUnits(terms: readonly string[], limit: number, streamId?: string): DesignUnitTextHit[] {
     syncDesignUnitText(this.db);
     return searchDesignUnitText(this.db, terms, limit, streamId);
+  }
+
+  /** Relaxed FTS5 OR search for the BM25 leg of hybrid precedent retrieval. */
+  searchDesignUnitsRelaxed(terms: readonly string[], limit: number, streamId?: string): DesignUnitTextHit[] {
+    syncDesignUnitText(this.db);
+    return searchDesignUnitTextRelaxed(this.db, terms, limit, streamId);
+  }
+
+  /** Reads persisted design unit embeddings, rebuilding local sketches if needed. */
+  readDesignUnitEmbeddings(options: { readonly model?: string; readonly streamId?: string } = {}): DesignUnitEmbeddingRow[] {
+    return readDesignUnitEmbeddings(this.db, options);
+  }
+
+  /** Persists pluggable or local embedding vectors into `design_unit_embeddings`. */
+  upsertDesignUnitEmbeddings(rows: readonly DesignUnitEmbeddingRow[]): void {
+    upsertDesignUnitEmbeddings(this.db, rows);
+  }
+
+  /** Lists all distinct repository paths touched by stored design unit links. */
+  readDesignUnitTouchedPaths(): string[] {
+    return readAllDesignUnitTouchedPaths(this.db);
   }
 
   /** Maps the stream sequences to their durable order across all streams. */

@@ -35,7 +35,7 @@ export function emitTypedVitest(input: Input, method: TypedMethod): string {
   const selected = methods[method];
   const cases = input.cases.map((value, index) => `it('Case_${index + 1}', async () => {
   const source = JSON.parse(${JSON.stringify(canonicalJson(value))}) as Input;
-  await runCase(source, 'Case_${index + 1}');
+  await runCase(source, 'Case_${index + 1}', ${index});
 });`);
   const canonical = `
 function canonical(value: unknown): string {
@@ -66,7 +66,19 @@ async function check(source: Input): Promise<boolean> {
 ${selected.check}
 }
 
-async function runCase(source: Input, caseId: string): Promise<void> {
+async function runCase(source: Input, caseId: string, caseIndex?: number): Promise<void> {
+  const __remitEnv = typeof process !== 'undefined' && process.env ? process.env : {};
+  const __remitRef = __remitEnv.REMIT_PERTURB_PROPERTY_REF;
+  if (__remitRef !== undefined && __remitRef !== '' && __remitRef !== ${JSON.stringify(input.propertyRef)}) return;
+  const __remitRawIndex = __remitEnv.REMIT_PERTURB_CASE_INDEX;
+  if (__remitRawIndex !== undefined && /^\\d+$/.test(__remitRawIndex)) {
+    const __remitIndex = Number(__remitRawIndex);
+    if (caseIndex !== undefined && __remitIndex !== caseIndex) return;
+    const __remitOverride = __remitEnv.REMIT_OVERRIDE_EXPECTED_JSON;
+    if (__remitOverride !== undefined && source !== null && typeof source === 'object' && !Array.isArray(source) && 'expected' in source) {
+      (source as Record<string, unknown>).expected = JSON.parse(__remitOverride);
+    }
+  }
   let passed: boolean;
   try {
     passed = await check(source);

@@ -1,8 +1,8 @@
 {
   "totals": {
-    "emissionEdges": 35,
-    "edgesCarryingRole": 35,
-    "edgesCarryingOwner": 35,
+    "emissionEdges": 36,
+    "edgesCarryingRole": 36,
+    "edgesCarryingOwner": 36,
     "distinctEventsWithEdges": 23,
     "distinctOwners": 3,
     "registeredEvents": 32,
@@ -11,10 +11,10 @@
   "keys": {
     "per-event-type/primary-edges": {
       "populationSize": 23,
-      "satisfyingCount": 20,
+      "satisfyingCount": 19,
       "zeroPrimaryCount": 0,
       "unownedPrimaryCount": 0,
-      "multiPrimaryCount": 3,
+      "multiPrimaryCount": 4,
       "zeroPrimary": [],
       "unownedPrimary": [],
       "multiPrimary": [
@@ -31,6 +31,19 @@
             "remit.check_integration_suite",
             "remit.check_mock_boundary",
             "remit.check_static_analysis"
+          ]
+        },
+        {
+          "key": "deviation.proposed",
+          "primaryEdges": 2,
+          "primaryOwners": [
+            "orchestrate"
+          ],
+          "unattributedPrimaryEdges": 0,
+          "declaringEdges": 2,
+          "declaredBy": [
+            "remit.propose_decision",
+            "remit.settle"
           ]
         },
         {
@@ -69,7 +82,6 @@
         "capsule.recompiled",
         "design.revised",
         "deviation.decided",
-        "deviation.proposed",
         "diagnostic.executed",
         "execution.settled",
         "export.executed",
@@ -140,8 +152,8 @@
       }
     },
     "per-emission-site/primary-edges": {
-      "populationSize": 35,
-      "satisfyingCount": 33,
+      "populationSize": 36,
+      "satisfyingCount": 34,
       "zeroPrimaryCount": 2,
       "unownedPrimaryCount": 0,
       "multiPrimaryCount": 0,
@@ -177,6 +189,7 @@
         "capsule.recompiled@remit.prepare",
         "design.revised@remit.settle",
         "deviation.decided@remit.settle",
+        "deviation.proposed@remit.propose_decision",
         "deviation.proposed@remit.settle",
         "diagnostic.executed@remit.doctor",
         "execution.settled@remit.settle",

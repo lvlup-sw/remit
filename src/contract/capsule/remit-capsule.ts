@@ -20,7 +20,13 @@ import { zodToJsonSchema } from '../../utils/json-schema.js';
 import { VerificationProfileSchema } from '../../workflow/verification/profile.js';
 import { EdgeConditionDeclarationSchema, EdgeConditionNodeSchema } from './condition-schema.js';
 import { SharedStableIdSchema } from './stable-id.js';
-import { CHECK_CASES_MAX, CheckDomainSchema, CheckJsonValueSchema } from '../../workflow/design-record/decision-check.js';
+import {
+  CHECK_CASES_MAX,
+  CheckDomainSchema,
+  CheckJsonValueSchema,
+  METAMORPHIC_PROPERTIES,
+  MetamorphicPropertySchema,
+} from '../../workflow/design-record/decision-check.js';
 import { CapsuleInvariantPolicySchema } from './invariant-policy.js';
 import { deepStrictify, requireNonEmptyArrayFields, unwrapOptional } from './kernel-derivation.js';
 
@@ -93,6 +99,31 @@ export type _CapsuleAuthorityInventsNoCategory = Expect<
 export type _KernelAuthorityDoesNotSatisfyTheCapsule = Expect<
   IsNotAssignable<WorkflowAuthorityV1, RemitCapsuleAuthorityV1>
 >;
+/** Append-only Merkle slice overlay metadata linking an updated capsule slice back to its base capsule root. */
+export const CapsuleMerkleOverlaySchema = z
+  .object({
+    capsuleVersion: z.string().min(1).max(64),
+    baseRootDigest: KernelDigestSchema,
+    changedTasks: z.array(SharedStableIdSchema),
+  })
+  .strict();
+
+/** Append-only Merkle slice overlay reference. */
+export type CapsuleMerkleOverlay = z.infer<typeof CapsuleMerkleOverlaySchema>;
+
+/** Deterministic Merkle unit-digest addressing for a compiled capsule and its per-task slices. */
+export const CapsuleMerkleSchema = z
+  .object({
+    rootDigest: KernelDigestSchema,
+    authorityDigest: KernelDigestSchema,
+    taskSliceDigests: z.record(SharedStableIdSchema, KernelDigestSchema),
+    overlayOf: CapsuleMerkleOverlaySchema.optional(),
+  })
+  .strict();
+
+/** Deterministic Merkle unit-digest summary. */
+export type CapsuleMerkle = z.infer<typeof CapsuleMerkleSchema>;
+
 /** The source of this capsule, and which compilation it is. */
 export const CapsuleIdentitySchema = z
   .object({
@@ -102,6 +133,7 @@ export const CapsuleIdentitySchema = z
     designVersion: SharedStableIdSchema,
     /** The compilation number of that design. It increases per workflow. */
     capsuleVersion: z.number().int().min(1),
+    merkle: CapsuleMerkleSchema.optional(),
   })
   .strict();
 
@@ -129,10 +161,23 @@ export const CapsuleKnowledgeSliceSchema = z.object({
   files: z.array(CapsuleContextPathSchema).max(64),
 }).strict();
 
+/** Shared testgen request payload embedded in capsule task check bindings. */
+const CapsuleTestgenCheckRequestSchema = z.object({
+  contractVersion: z.literal(2),
+  propertyRef: z.string().min(1).max(512),
+  assumptions: z.array(z.string()).max(0),
+  domain: CheckDomainSchema,
+  cases: z.array(CheckJsonValueSchema).max(CHECK_CASES_MAX),
+  metamorphic: z.array(MetamorphicPropertySchema).min(1).max(METAMORPHIC_PROPERTIES.length).optional(),
+}).strict();
+
+/** Kind of design unit that owns a bound check. */
+export const CapsuleUnitKindSchema = z.enum(['decision', 'requirement']);
+
 /**
  * Eager guidance for one task. Source text remains with its digest for review and replay.
  * `checks` holds the testgen request of each approved decision with a `testgen` check that reaches the task.
- * The `propertyRef` of a request is the unit reference of its decision. The field is absent when no such decision reaches the task.
+ * `requirementChecks` and `unitChecks` extend binding to checked requirements and unified unit checks while keeping `checks` and `fileChecks` backward-compatible.
  */
 const CapsuleBoundKnowledgeSchema = z.object({
   mustPreserve: z.array(CapsuleStatementSchema).max(64),
@@ -148,14 +193,34 @@ const CapsuleBoundKnowledgeSchema = z.object({
   }).strict()).min(1).max(16).optional(),
   checks: z.array(z.object({
     decisionId: SharedStableIdSchema,
-    request: z.object({
-      contractVersion: z.literal(2),
-      propertyRef: z.string().min(1).max(512),
-      assumptions: z.array(z.string()).max(0),
-      domain: CheckDomainSchema,
-      cases: z.array(CheckJsonValueSchema).min(2).max(CHECK_CASES_MAX),
-    }).strict(),
+    request: CapsuleTestgenCheckRequestSchema,
   }).strict()).min(1).max(16).optional(),
+  requirementChecks: z.array(z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('test'),
+      requirementId: SharedStableIdSchema,
+      path: CapsuleContextPathSchema,
+    }).strict(),
+    z.object({
+      kind: z.literal('testgen'),
+      requirementId: SharedStableIdSchema,
+      request: CapsuleTestgenCheckRequestSchema,
+    }).strict(),
+  ])).min(1).max(16).optional(),
+  unitChecks: z.array(z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('test'),
+      unitKind: CapsuleUnitKindSchema,
+      unitId: SharedStableIdSchema,
+      path: CapsuleContextPathSchema,
+    }).strict(),
+    z.object({
+      kind: z.literal('testgen'),
+      unitKind: CapsuleUnitKindSchema,
+      unitId: SharedStableIdSchema,
+      request: CapsuleTestgenCheckRequestSchema,
+    }).strict(),
+  ])).min(1).max(32).optional(),
 }).strict();
 
 /** Source offsets use UTF-16 with an exclusive end and one-based line coordinates. */
