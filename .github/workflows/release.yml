@@ -468,18 +468,18 @@ jobs:
           body: |
             ## Install
 
-            **Unix (macOS / Linux):**
-            ```bash
-            curl -fsSL https://raw.githubusercontent.com/lvlup-sw/remit/${{ github.ref_name }}/tools/release/get-remit.sh | bash -s -- --version ${{ github.ref_name }}
+            **macOS and Linux**
+            ```sh
+            curl -fsSL https://remit.lvlup.software/get-remit.sh | bash
             ```
 
-            **Windows (PowerShell):**
+            **Windows PowerShell**
             ```powershell
-            & ([scriptblock]::Create((irm https://raw.githubusercontent.com/lvlup-sw/remit/${{ github.ref_name }}/tools/release/get-remit.ps1))) -Version ${{ github.ref_name }}
+            irm https://remit.lvlup.software/get-remit.ps1 | iex
             ```
 
             Close old Remit processes and back up the state directory before upgrading.
-            See the [upgrade notes](https://github.com/lvlup-sw/remit/blob/${{ github.ref_name }}/CHANGELOG.md#v300-rc1-upgrade).
+            See the [upgrade notes](https://github.com/lvlup-sw/remit/blob/${{ github.ref_name }}/CHANGELOG.md#upgrade-to-v3).
 
             ## Assets
 
