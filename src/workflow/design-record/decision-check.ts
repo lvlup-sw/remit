@@ -107,7 +107,7 @@ export const CheckDomainPairSchema = z.strictObject({ input: CheckDomainSchema, 
 /** The kind of design unit that owns a check. */
 export type UnitKind = 'decision' | 'requirement';
 
-/** The form of a `testgen` check. {@link decisionCheckProblems} holds the rules over its values. */
+/** The form of a `testgen` check. {@link unitCheckProblems} holds the rules over its values. */
 export interface TestgenDecisionCheck {
   readonly kind: 'testgen';
   readonly domain: { readonly input: CheckDomain; readonly expected: CheckDomain };
@@ -128,20 +128,11 @@ export type DecisionCheck = TestgenDecisionCheck | TestDecisionCheck;
 /** The check of one requirement. */
 export type RequirementCheck = DecisionCheck;
 
-/** A `testgen` check of a requirement. */
-export type TestgenRequirementCheck = TestgenDecisionCheck;
-
-/** A `test` check of a requirement. */
-export type TestRequirementCheck = TestDecisionCheck;
-
 /** Unified check type shared by decisions and requirements. */
 export type UnitCheck = DecisionCheck;
 
 /** Unified `testgen` check type shared by decisions and requirements. */
 export type TestgenUnitCheck = TestgenDecisionCheck;
-
-/** Unified `test` check type shared by decisions and requirements. */
-export type TestUnitCheck = TestDecisionCheck;
 
 /** Options controlling check validation beyond structural domain/case membership. */
 export interface CheckValidationOptions {
@@ -280,11 +271,6 @@ export function unitCheckProblems(check: UnitCheck, options: CheckValidationOpti
     problems.push(...boundaryCoverageProblems(check));
   }
   return problems;
-}
-
-/** Rules over a decision check. Delegates to {@link unitCheckProblems}. */
-export function decisionCheckProblems(check: DecisionCheck, options: CheckValidationOptions = {}): string[] {
-  return unitCheckProblems(check, options);
 }
 
 /** Rules over a requirement check. Delegates to {@link unitCheckProblems}. */
@@ -463,11 +449,6 @@ export function enforceBoundaryCoverage(check: UnitCheck, requireBoundaryCoverag
 export function uncoveredCheckLimits(check: TestgenDecisionCheck): CheckLimit[] {
   const cases = check.cases ?? [];
   return uncoveredLimits(check.domain.input, 'input', cases.map((row) => row.input));
-}
-
-/** Unified alias for {@link uncoveredCheckLimits}. */
-export function uncoveredUnitCheckLimits(check: TestgenUnitCheck): CheckLimit[] {
-  return uncoveredCheckLimits(check);
 }
 
 /**

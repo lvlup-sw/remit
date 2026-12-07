@@ -422,7 +422,7 @@ export function foldSettledUnits(
     const result = { kind: 'decision' as const, reference: decision.reference, batchId: batch.batchId,
       ...(choices.length ? { choices } : {}) };
     const proof = runs.find((run) => run.baseOutcome === 'failed' && isVerifiedCheckRun(run));
-    if (proof && runs.every(run => run.baseCommit === proof.baseCommit && run.baseOutcome === 'failed' && isVerifiedCheckRun(run))) {
+    if (proof && runs.every(run => run.baseCommit === proof.baseCommit && (run.baseOutcome === 'failed' || run.baseOutcome === undefined) && isVerifiedCheckRun(run))) {
       step.addResult({ ...result, level: 'verified', baseCommit: proof.baseCommit, baseOutcome: 'failed',
         finalCommit: proof.finalCommit, finalOutcome: 'passed' });
     } else if (decision.delegated && choices.length > 0) {

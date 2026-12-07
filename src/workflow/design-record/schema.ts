@@ -66,9 +66,6 @@ export const DesignDecisionCheckSchema = z.discriminatedUnion('kind', [
 /** The closed form of a requirement check. Shares the exact schema of {@link DesignDecisionCheckSchema}. */
 export const DesignRequirementCheckSchema = DesignDecisionCheckSchema;
 
-/** Unified schema for any design-unit check (decision or requirement). */
-export const UnitCheckSchema = DesignDecisionCheckSchema;
-
 /**
  * One entry of the requirement list: the id, or an object with the id, optional supersedes references, and an optional check.
  * The object form requires at least `supersedes` or `check`, so a bare `{ id }` remains invalid.

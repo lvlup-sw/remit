@@ -41,9 +41,6 @@ export const ContrastiveFrameSchema = z.object({
   frame: z.string().min(1),
 }).strict();
 
-/** Contrastive frame payload embedded inside a Contrastive Frame Card. */
-export type ContrastiveFrame = z.infer<typeof ContrastiveFrameSchema>;
-
 /** Verification check hint attached to a candidate question. */
 export const SuggestedCheckSchema = z.object({
   kind: z.enum(['testgen', 'test']),
@@ -108,9 +105,6 @@ export const PruneReasonSchema = z.enum([
   'duplicate',
 ]);
 
-/** Reason a candidate question was pruned. */
-export type PruneReason = z.infer<typeof PruneReasonSchema>;
-
 /** Record of a candidate question filtered out during entailment pruning. */
 export const PrunedCandidateSchema = z.object({
   id: z.string().min(1),
@@ -154,9 +148,6 @@ export const AnalyzeTaskInputSchema = z.object({
   testFiles: z.array(z.string().min(1).max(1024)).optional(),
   riskTier: z.enum(['low', 'medium', 'high']).optional(),
 }).strict();
-
-/** Optional task descriptor supplied to `analyze-design`. */
-export type AnalyzeTaskInput = z.infer<typeof AnalyzeTaskInputSchema>;
 
 /** Minimal design unit view input accepted for stateless precedent injection. */
 export const PrecedentUnitInputSchema = z.object({
