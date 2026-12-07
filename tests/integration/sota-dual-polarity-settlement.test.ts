@@ -259,6 +259,7 @@ describe('SOTA Dual-Polarity Oracle Perturbation and Multi-Check Settlement (P1 
           { input: '0', expected: false },
           { input: '10', expected: true },
         ],
+        waiveBoundaryCoverage: true,
       },
     }];
     const planText = buildPlanText({
@@ -613,7 +614,10 @@ describe('SOTA Dual-Polarity Oracle Perturbation and Multi-Check Settlement (P1 
             maxLength: 64,
           },
         },
-        cases: [],
+        cases: [
+          { input: { kind: 'bugs', range: '7d' }, expected: '?kind=bugs&range=7d' },
+          { input: { kind: 'features', range: '7d' }, expected: '?kind=features&range=7d' },
+        ],
         metamorphic: ['preserves-unmentioned-keys'],
       },
     }];
@@ -628,12 +632,12 @@ describe('SOTA Dual-Polarity Oracle Perturbation and Multi-Check Settlement (P1 
     const prepared = await ws.prepare();
     const check = prepared.capsule.graph.tasks[0]?.taskContext?.boundKnowledge?.checks?.[0];
     expect(check?.request.metamorphic).toEqual(['preserves-unmentioned-keys']);
-    expect(check?.request.cases).toEqual([]);
+    expect(check?.request.cases).toHaveLength(2);
 
     const testPath = 'tests/query-params.test.ts';
     const descriptor = JSON.stringify({
       propertyRef: check!.request.propertyRef,
-      cases: [],
+      cases: check!.request.cases,
       metamorphic: ['preserves-unmentioned-keys'],
     });
     const testSource = [
@@ -643,6 +647,15 @@ describe('SOTA Dual-Polarity Oracle Perturbation and Multi-Check Settlement (P1 
       '',
       "describe('preserves-unmentioned-keys metamorphic relation', () => {",
       "  it('preserves kind and other unmentioned params when changing range to 7d', () => {",
+      `    const cases = ${JSON.stringify(check!.request.cases)};`,
+      '    const perturbIdx = process.env.REMIT_PERTURB_CASE_INDEX ? Number(process.env.REMIT_PERTURB_CASE_INDEX) : undefined;',
+      '    const overrideJson = process.env.REMIT_OVERRIDE_EXPECTED_JSON;',
+      '    for (let i = 0; i < cases.length; i += 1) {',
+      '      const row = cases[i]!;',
+      '      const expected = perturbIdx === i && overrideJson !== undefined ? JSON.parse(overrideJson) : row.expected;',
+      '      const initial = `?kind=${row.input.kind}&range=24h`;',
+      '      expect(updateQueryParams(initial, { range: row.input.range })).toBe(expected);',
+      '    }',
       "    const pairs: [string, Record<string, string>][] = [",
       "      ['?kind=bugs&range=24h', { range: '7d' }],",
       "      ['?kind=features&range=30d&q=auth', { range: '7d' }],",

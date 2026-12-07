@@ -633,7 +633,7 @@ async function approvedDesignAt(
     return { ok: false, refusal: { code: 'DESIGN_APPROVAL_MISMATCH', message: 'The design file differs from the approved bytes.' } };
   }
   try {
-    const validation = validateDesignRecord(read.snapshot, { unitReference, requireBoundaryCoverage: true });
+    const validation = validateDesignRecord(read.snapshot, { unitReference });
     if (!validation.passed) {
       return {
         ok: false,
