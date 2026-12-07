@@ -1,200 +1,250 @@
-<svg viewBox="0 0 1380 730" width="1380" height="730" role="img" aria-labelledby="du-title du-desc" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 1280 688" width="1280" height="688" role="img" aria-labelledby="du-title du-desc" xmlns="http://www.w3.org/2000/svg">
   <title id="du-title">From design sources to verified task slices</title>
-  <desc id="du-desc">analyze-design reads design sources and settled precedent across four orthogonal lenses with entailment pruning, opposing-prior EVOI ranking, and an optional bounded model to surface tiered fork and frame cards. In the harness, decompose asks the author about open points using explicit fork choices (at most 12 points), writes the typed plan with requirements, checks, and domains, and validates it with read-only validate-plan. prepare compiles authoritative override packets and Merkle task slices into the capsule, Design record, and semantic/BM25/import-graph index. execute-capsule dispatches workers and can escalate a mid-build fork through propose-decision for a single-slice author overlay. test-campaign runs bound multi-property checks on the base and preflights claims fail-closed via verify-claim with zero ledger writes. settle runs deterministic counterfactual probes and task-slice settlement against Lifecycle table guards. A post-settle correction starts a new workflow that supersedes the earlier unit.</desc>
+  <desc id="du-desc">Read left to right across four stages and three lanes (Author on top, Harness in the middle, Remit on the bottom). In Stage 01 (Analyze and Approve), decompose invokes advisory analyze-design (reading sources and Design record precedent) to surface fork cards, collects the author's tier approvals (explicit forks, max 12 points), writes the typed plan, and validates it with read-only validate-plan. In Stage 02 (Prepare), prepare compiles authoritative override packets and Merkle task slices into the capsule and Design record. In Stage 03 (Build and Preflight), execute-capsule and test-campaign build and run checks, preflight claims fail-closed via verify-claim (zero ledger writes), and can escalate a single-slice fork through propose-decision and an author overlay. In Stage 04 (Settle), settle runs deterministic counterfactual probes against Lifecycle table guards (Bifrost Contracts) and records verified task-slice states; post-settle corrections start a superseding workflow.</desc>
   <style>
-    .paper { fill: #fbf3e7; }
+    .paper { fill: #FFF7EB; }
     .zone { fill: none; stroke-width: 1; }
-    .zone-h { stroke: #6a5850; stroke-opacity: 0.55; stroke-dasharray: 4 4; }
-    .zone-e { stroke: #752b39; stroke-opacity: 0.7; stroke-dasharray: 4 4; }
-    .zone-o { stroke: #2e2320; stroke-opacity: 0.16; }
-    .mask { fill: #fbf3e7; }
-    .n { fill: #fffdf8; stroke: #2e2320; stroke-width: 1; }
-    .n-ext { fill: #fbf3e7; stroke: #2e2320; stroke-opacity: 0.45; stroke-width: 1; }
-    .n-adv { fill: #fffdf8; stroke: #752b39; stroke-width: 1.2; stroke-dasharray: 4 3; }
-    .n-store { fill: #f4e5cd; stroke: #6a5850; stroke-width: 1; }
-    .n-input { fill: #fbf3e7; stroke: #6a5850; stroke-width: 1; }
-    .tt { font: 600 16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #2e2320; }
-    .skill { font: bold 12px monospace; fill: #752b39; text-anchor: middle; }
-    .adv { font: bold 11px monospace; fill: #752b39; text-anchor: middle; }
-    .nm { font: 600 16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #2e2320; text-anchor: middle; }
-    .sb { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; text-anchor: middle; }
-    .lb { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; text-anchor: middle; letter-spacing: 0.06em; }
-    .zl { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; text-anchor: end; letter-spacing: 0.12em; }
-    .lg { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #6a5850; }
-    .ar { fill: none; stroke: #6a5850; stroke-width: 1.2; }
-    .ar-d { stroke-dasharray: 5 4; }
-    .ah { fill: #6a5850; }
-    .hair { stroke: #2e2320; stroke-opacity: 0.16; stroke-width: 1; }
+    .zone-o { stroke: #C2A68E; stroke-opacity: 0.72; }
+    .zone-h { stroke: #8C7362; stroke-opacity: 0.65; stroke-dasharray: 4 4; }
+    .zone-e { stroke: #752B39; stroke-opacity: 0.78; stroke-dasharray: 4 4; }
+    .mask { fill: #FFF7EB; }
+    .n { fill: #FFFAF0; stroke: #342823; stroke-width: 1.15; }
+    .n-ext { fill: #FFF7EB; stroke: #58463F; stroke-opacity: 0.65; stroke-width: 1.05; }
+    .n-adv { fill: #FFFAF0; stroke: #752B39; stroke-width: 1.25; stroke-dasharray: 4 3; }
+    .n-opt { fill: #FFF0DC; stroke: #804F3C; stroke-opacity: 0.7; stroke-width: 1; stroke-dasharray: 4 3; }
+    .n-store { fill: #F7D8AF; stroke: #804F3C; stroke-width: 1; }
+    .n-bifrost { fill: #F2ECE2; stroke: #212E5E; stroke-opacity: 0.75; stroke-width: 1.1; }
+    .n-input { fill: #FFF0DC; stroke: #58463F; stroke-width: 1.1; }
+    .tt { font: 600 20px Georgia, serif; fill: #342823; letter-spacing: -0.015em; }
+    .kicker { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; letter-spacing: 0.12em; }
+    .pill-bg { fill: #F7D8AF; }
+    .pill-num { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
+    .stg { font: 700 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: start; letter-spacing: 0.08em; }
+    .zl { font: 700 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #342823; text-anchor: start; letter-spacing: 0.1em; }
+    .zsub { font: 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; text-anchor: start; }
+    .skill { font: 700 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
+    .adv { font: 700 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
+    .nm { font: 700 15px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; text-anchor: middle; }
+    .nm-left { font: 700 15px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; text-anchor: start; }
+    .sb { font: 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; text-anchor: middle; }
+    .sb-left { font: 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; text-anchor: start; }
+    .lb { font: 600 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; text-anchor: middle; letter-spacing: 0.06em; }
+    .lb-main { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; letter-spacing: 0.06em; }
+    .lg { font: 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
+    .ar-main { fill: none; stroke: #752B39; stroke-width: 1.9; }
+    .ar-sec { fill: none; stroke: #804F3C; stroke-width: 1.2; stroke-dasharray: 5 4; }
+    .ah-main { fill: #752B39; }
+    .ah-sec { fill: #804F3C; }
+    .hair { stroke: #C2A68E; stroke-opacity: 0.65; stroke-width: 1; }
+    .badge-remit-bg { fill: #752B39; }
+    .badge-remit-fg { fill: #F3BE65; }
+    .mark-remit { fill: #752B39; }
+    .lvlup-body { fill: #2E2438; }
+    .lvlup-shade { fill: #1A1023; }
+    .lvlup-wing { fill: #E45A22; }
+    .lvlup-wing-shade { fill: #C0450C; }
   </style>
   <defs>
-    <marker id="du-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="ah" points="0 0, 8 3, 0 6"/></marker>
+    <marker id="du-arrow-main" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="ah-main" points="0 0, 8 3, 0 6"/></marker>
+    <marker id="du-arrow-sec" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto"><polygon class="ah-sec" points="0 0, 7 2.5, 0 5"/></marker>
+    <clipPath id="lvlup-body-clip"><path d="M14.23 40.23L7.77 33.77Q6 32 7.77 30.23L15.73 22.27Q17.5 20.5 19.27 22.27L38.23 41.23Q40 43 40 45.5L40 55.5Q40 58 37.5 58L26.5 58Q24 58 24 55.5L24 36.5Q24 34 22.23 35.77L17.77 40.23Q16 42 14.23 40.23Z"/></clipPath>
+    <clipPath id="lvlup-underside-zone"><path d="M-8 -8L72 -8L72 72L-8 72ZM-8 72L-8 55L19 28L24 33L24 72Z" clip-rule="evenodd"/></clipPath>
+    <clipPath id="lvlup-wing-clip"><path d="M23.77 14.23L30.23 7.77Q32 6 33.77 7.77L56.23 30.23Q58 32 56.23 33.77L49.77 40.23Q48 42 46.23 40.23L23.77 17.77Q22 16 23.77 14.23Z"/></clipPath>
   </defs>
-  <rect class="paper" width="1380" height="730"/>
-  <text class="tt" x="16" y="34">From design sources to verified task slices</text>
 
-  <rect class="zone zone-h" x="16" y="52" width="1348" height="132" rx="8"/>
-  <text class="zl" x="1348" y="72">HARNESS &#183; EXECUTION, UNTRUSTED</text>
-  <rect class="zone zone-e" x="16" y="212" width="1348" height="258" rx="8"/>
-  <text class="zl" x="1348" y="232">REMIT &#183; DETERMINISTIC</text>
-  <rect class="zone zone-o" x="16" y="498" width="1348" height="122" rx="8"/>
-  <text class="zl" x="1348" y="518">AUTHOR</text>
+  <rect class="paper" width="1280" height="688"/>
 
-  <!-- Arrows -->
-  <path class="ar" d="M92,534 V316" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M496,414 H160 Q152,414 152,406 V316" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M122,248 V134 Q122,126 130,126 H260" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M346,160 V534" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M432,568 H456 Q464,568 464,560 V134 Q464,126 472,126 H496" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M582,160 V248" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M668,282 H720" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M806,248 V160" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M744,316 V380" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M892,126 H944" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M1014,160 V248" marker-end="url(#du-arrow)"/>
-  <path class="ar ar-d" d="M1046,248 V160" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M1116,126 H1136 Q1144,126 1144,134 V274 Q1144,282 1152,282 H1164" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M1196,316 V340 Q1196,348 1188,348 H786 Q778,348 778,356 V380" marker-end="url(#du-arrow)"/>
-  <path class="ar" d="M1256,380 V316" marker-end="url(#du-arrow)"/>
-  <path class="ar ar-d" d="M876,160 V168 Q876,176 884,176 H910 Q918,176 918,184 V380" marker-end="url(#du-arrow)"/>
-  <path class="ar ar-d" d="M944,448 V534" marker-end="url(#du-arrow)"/>
-  <path class="ar ar-d" d="M852,568 H832 Q824,568 824,560 V316" marker-end="url(#du-arrow)"/>
-  <path class="ar ar-d" d="M1256,602 V620 Q1256,628 1248,628 H244 Q236,628 236,620 V152 Q236,144 244,144 H260" marker-end="url(#du-arrow)"/>
+  <!-- Branded Masthead -->
+  <g transform="translate(16, 12) scale(0.25)">
+    <rect class="badge-remit-bg" width="128" height="128" rx="28"/>
+    <g transform="translate(18, 42.66) scale(0.0808436)">
+      <path class="badge-remit-fg" transform="translate(738,57)" d="M0 0 C0.72 0.49 1.43 0.98 2.17 1.48 C12.26 8.38 21.85 15.73 31.24 23.54 C33.69 25.57 36.16 27.56 38.62 29.56 C46.49 36.01 54.17 42.67 61.84 49.34 C68.21 54.89 74.62 60.37 81.19 65.69 C84.52 68.43 87.79 71.24 91.06 74.06 C96.61 78.84 102.23 83.5 108 88 C108.94 88.73 109.87 89.46 110.84 90.22 C114.21 92.83 117.6 95.42 121 98 C121.7 98.53 122.4 99.06 123.11 99.6 C140.95 113.07 159.49 125.1 179 136 C179.69 136.39 180.38 136.78 181.09 137.19 C208.95 152.9 238.7 162.25 270 168 C270.95 168.18 271.9 168.37 272.88 168.56 C276.62 169.09 280.31 169.2 284.08 169.24 C284.47 169.24 284.47 169.24 286.42 169.26 C288.06 169.28 289.69 169.29 291.33 169.3 C292.96 169.31 294.6 169.33 296.24 169.36 C308.2 169.57 318.43 168.14 330 165 C330.33 155.1 330.66 145.2 331 135 C353.11 135 375.22 135 398 135 C398 182.19 398 229.38 398 278 C375.89 278 353.78 278 331 278 C330.67 272.39 330.34 266.78 330 261 C310.89 251.18 291.54 243.36 271 237 C270.19 236.75 269.37 236.49 268.53 236.23 C240.98 227.81 209.43 224.22 181 230 C180.23 230.15 179.46 230.3 178.67 230.46 C147.53 236.71 119.95 251.29 96 272 C95.63 272.32 95.63 272.32 93.74 273.93 C82.09 284.11 70.66 295.11 61.12 307.31 C58.55 310.56 55.84 313.68 53.12 316.81 C46.61 324.37 40.48 332.2 34.38 340.09 C3.77 379.74 3.77 379.74 -9.44 392.44 C-11.17 394.17 -12.73 396 -14.31 397.88 C-18.49 402.7 -23.18 406.83 -28 411 C-28.97 411.86 -29.94 412.71 -30.93 413.59 C-72.01 449.52 -123.97 469.56 -178.56 469.31 C-179.39 469.31 -180.22 469.31 -181.07 469.31 C-194.9 469.26 -208.36 468.42 -222 466 C-222.47 465.92 -222.47 465.92 -224.84 465.53 C-248.75 461.49 -272.22 453.61 -294 443 C-294.82 442.61 -295.63 442.23 -296.48 441.83 C-316.25 432.46 -334.89 421.25 -353 409 C-353.71 408.52 -354.42 408.04 -355.15 407.55 C-365.15 400.77 -374.96 393.75 -384.72 386.65 C-386.97 385.02 -389.22 383.4 -391.47 381.78 C-392.21 381.25 -392.94 380.72 -393.7 380.17 C-395.2 379.09 -396.71 378.01 -398.21 376.93 C-401.9 374.27 -405.57 371.58 -409.2 368.84 C-430.77 352.59 -453.47 337.28 -477 324 C-477.93 323.48 -478.85 322.95 -479.8 322.41 C-500.49 310.79 -521.67 301.02 -544 293 C-544.38 292.86 -544.38 292.86 -546.28 292.17 C-585.73 277.97 -627.33 273.89 -669 273 C-669 274.65 -669 276.3 -669 278 C-691.11 278 -713.22 278 -736 278 C-736.04 242.43 -736.04 242.43 -736.05 227.57 C-736.05 217.3 -736.06 207.02 -736.08 196.74 C-736.09 189.26 -736.09 181.78 -736.09 174.3 C-736.1 170.33 -736.1 166.37 -736.11 162.4 C-736.11 158.68 -736.11 154.95 -736.11 151.22 C-736.11 149.85 -736.12 148.48 -736.12 147.11 C-736.12 145.24 -736.12 143.38 -736.12 141.51 C-736.12 140.46 -736.12 139.42 -736.12 138.34 C-736 136 -736 136 -735 135 C-732.94 134.91 -730.89 134.88 -728.83 134.89 C-728.51 134.89 -728.51 134.89 -726.88 134.89 C-724.74 134.89 -722.6 134.89 -720.46 134.9 C-718.99 134.9 -717.51 134.91 -716.03 134.91 C-712.13 134.91 -708.23 134.92 -704.34 134.93 C-700.36 134.94 -696.39 134.95 -692.41 134.95 C-684.61 134.96 -676.8 134.98 -669 135 C-669 136.98 -669 138.96 -669 141 C-619.05 140.49 -572.43 138.16 -526 118 C-525.17 117.64 -524.34 117.28 -523.48 116.91 C-490.15 102.22 -461.01 80.3 -432.05 58.54 C-423.75 52.3 -415.38 46.14 -407 40 C-406.24 39.45 -405.49 38.89 -404.71 38.32 C-379.13 19.63 -352.9 2.06 -325 -13 C-324.13 -13.47 -323.26 -13.94 -322.36 -14.42 C-281.91 -36.02 -237.58 -49.97 -192 -55 C-190.87 -55.13 -189.73 -55.26 -188.56 -55.4 C-121.06 -61.9 -54.86 -37.93 0 0 Z M-363 92.11 C-373.74 98.03 -384.68 103.56 -395.61 109.14 C-397.2 109.95 -398.79 110.76 -400.38 111.58 C-401.15 111.97 -401.92 112.36 -402.71 112.77 C-407.47 115.21 -412.21 117.69 -416.93 120.23 C-497.15 163.36 -578.8 177.95 -669 180 C-669 182.31 -669 184.62 -669 187 C-668.05 187.01 -667.11 187.01 -666.13 187.02 C-653.63 187.1 -641.13 187.2 -628.62 187.31 C-628.11 187.32 -628.11 187.32 -625.51 187.34 C-592.91 187.64 -560.34 188.37 -527.76 189.46 C-440.72 192.36 -357.74 190.28 -211.58 154.08 C-179.58 145.81 -147.69 138 -115 133 C-114.26 132.89 -113.53 132.77 -112.77 132.66 C-91.27 129.38 -69.71 127.84 -48 127 C-47.1 126.96 -46.2 126.93 -45.28 126.89 C-40.17 126.71 -35.1 126.8 -30 127 C-28.8 127.05 -27.6 127.09 -26.37 127.14 C5.24 128.43 36.02 132.5 67 139 C68.17 139.24 69.34 139.48 70.55 139.73 C105.17 146.87 139.15 157.03 173.02 167.06 C190.24 172.15 207.56 176.75 225 181 C226.19 181.29 227.37 181.58 228.6 181.88 C242.08 185.15 255.61 187.72 269.31 189.81 C269.65 189.87 269.65 189.87 271.39 190.13 C280.59 191.53 289.71 192.48 299 193 C296.05 191.36 293.51 190.61 290.19 190.1 C232.99 180.59 180.22 154.71 131 125 C129.95 124.37 128.91 123.74 127.83 123.09 C117.69 116.99 107.61 110.81 97.71 104.33 C86.95 97.32 75.96 90.68 65 84 C64.24 83.54 63.49 83.08 62.71 82.6 C58.49 80.03 54.26 77.5 50 75 C49.25 74.56 48.49 74.12 47.71 73.66 C-45.08 19.49 -142.48 3.05 -363 92.11 Z M-22 165 C-23.27 165.2 -24.53 165.4 -25.84 165.6 C-77.07 173.73 -125.27 191.4 -173.67 209.52 C-269.34 245.29 -356.24 256.34 -480.25 237.46 C-540.41 228.03 -540.41 228.03 -567 226 C-567.71 225.94 -568.42 225.89 -569.15 225.83 C-602.36 223.21 -635.71 223.79 -669 224 C-669 226.31 -669 228.62 -669 231 C-668.72 231.01 -668.72 231.01 -667.32 231.06 C-563.35 234.53 -475.3 258.41 -383.01 307.35 C-373.52 312.38 -363.98 317.32 -354.43 322.23 C-352.21 323.38 -349.99 324.53 -347.77 325.69 C-290.49 355.54 -226.7 376.51 -162.59 357.28 C-142 350.76 -123.11 340.08 -106 327 C-105.69 326.77 -105.69 326.77 -104.15 325.6 C-92.12 316.47 -80.77 306.57 -69.65 296.37 C-66.09 293.19 -62.39 290.2 -58.67 287.21 C-56.1 285.08 -53.64 282.88 -51.19 280.62 C-45.61 275.55 -39.71 270.95 -33.75 266.36 C-32.11 265.08 -30.48 263.79 -28.85 262.5 C23.66 221.18 86.93 198.71 153.81 198.81 C154.58 198.81 155.34 198.81 156.13 198.81 C193.95 198.89 232.4 203.82 268.79 214.21 C269.24 214.33 269.24 214.33 271.49 214.96 C272.27 215.19 273.05 215.41 273.85 215.64 C276.24 216.04 277.7 215.65 280 215 C278.75 214.62 277.51 214.25 276.22 213.86 C270.4 212.1 264.57 210.33 258.75 208.56 C258.22 208.4 258.22 208.4 255.54 207.59 C243.59 203.96 231.67 200.29 219.81 196.38 C171.49 180.57 121.58 168.56 71 163 C70.05 162.9 69.11 162.79 68.13 162.68 C38.72 159.94 7.16 160.25 -22 165 Z "/>
+    </g>
+  </g>
+  <text class="tt" x="60" y="35">From design sources to verified task slices</text>
+  <text class="kicker" x="1232" y="32" text-anchor="end">REMIT BY LVLUP</text>
+  <g transform="translate(1242, 16) scale(0.34375)">
+    <path class="lvlup-body" d="M14.23 40.23L7.77 33.77Q6 32 7.77 30.23L15.73 22.27Q17.5 20.5 19.27 22.27L38.23 41.23Q40 43 40 45.5L40 55.5Q40 58 37.5 58L26.5 58Q24 58 24 55.5L24 36.5Q24 34 22.23 35.77L17.77 40.23Q16 42 14.23 40.23Z"/>
+    <path class="lvlup-wing" d="M23.77 14.23L30.23 7.77Q32 6 33.77 7.77L56.23 30.23Q58 32 56.23 33.77L49.77 40.23Q48 42 46.23 40.23L23.77 17.77Q22 16 23.77 14.23Z"/>
+    <g clip-path="url(#lvlup-body-clip)" class="lvlup-shade">
+      <path d="M-8 -8L72 -8L72 72L-8 72ZM3.77 30.77L10.23 37.23Q12 39 13.77 37.23L18.23 32.77Q20 31 20 33.5L20 52.5Q20 55 22.5 55L33.5 55Q36 55 36 52.5L36 42.5Q36 40 34.23 38.23L15.27 19.27Q13.5 17.5 11.73 19.27L3.77 27.23Q2 29 3.77 30.77Z" fill-rule="evenodd" clip-path="url(#lvlup-underside-zone)"/>
+      <path d="M12.5 38.5L18.73 32.27Q20.5 30.5 22.27 32.27L22.94 32.94Q24 34 24 35.5L24 46L4 46Z"/>
+    </g>
+    <path class="lvlup-wing-shade" d="M-8 -8L72 -8L72 72L-8 72ZM26.23 4.77L19.77 11.23Q18 13 19.77 14.77L42.23 37.23Q44 39 45.77 37.23L52.23 30.77Q54 29 52.23 27.23L29.77 4.77Q28 3 26.23 4.77Z" fill-rule="evenodd" clip-path="url(#lvlup-wing-clip)"/>
+  </g>
+  <line class="hair" x1="16" y1="54" x2="1264" y2="54"/>
 
-  <!-- Arrow label masks & labels -->
-  <rect class="mask" x="58" y="476" width="68" height="16" rx="2"/>
-  <text class="lb" x="92" y="488">SOURCES</text>
-  <rect class="mask" x="110" y="340" width="84" height="16" rx="2"/>
-  <text class="lb" x="152" y="352">PRECEDENT</text>
-  <rect class="mask" x="73" y="190" width="98" height="16" rx="2"/>
-  <text class="lb" x="122" y="202">FRAME CARDS</text>
-  <rect class="mask" x="277" y="476" width="138" height="16" rx="2"/>
-  <text class="lb" x="346" y="488">TIERED QUESTIONS</text>
-  <rect class="mask" x="430" y="190" width="68" height="16" rx="2"/>
-  <text class="lb" x="464" y="202">ANSWERS</text>
-  <rect class="mask" x="537" y="190" width="90" height="16" rx="2"/>
-  <text class="lb" x="582" y="202">TYPED PLAN</text>
-  <rect class="mask" x="670" y="260" width="48" height="16" rx="2"/>
-  <text class="lb" x="694" y="272">VALID</text>
-  <rect class="mask" x="772" y="190" width="68" height="16" rx="2"/>
-  <text class="lb" x="806" y="202">CAPSULE</text>
-  <rect class="mask" x="719" y="340" width="50" height="16" rx="2"/>
-  <text class="lb" x="744" y="352">UNITS</text>
-  <rect class="mask" x="896" y="190" width="44" height="16" rx="2"/>
-  <text class="lb" x="918" y="202">FORK</text>
-  <rect class="mask" x="988" y="190" width="84" height="16" rx="2"/>
-  <text class="lb" x="1030" y="202">PREFLIGHT</text>
-  <rect class="mask" x="1106" y="190" width="76" height="16" rx="2"/>
-  <text class="lb" x="1144" y="202">EVIDENCE</text>
-  <rect class="mask" x="1026" y="340" width="60" height="16" rx="2"/>
-  <text class="lb" x="1056" y="352">STATES</text>
-  <rect class="mask" x="1226" y="340" width="60" height="16" rx="2"/>
-  <text class="lb" x="1256" y="352">GUARDS</text>
-  <rect class="mask" x="899" y="476" width="90" height="16" rx="2"/>
-  <text class="lb" x="944" y="488">SLICE FORK</text>
-  <rect class="mask" x="790" y="476" width="68" height="16" rx="2"/>
-  <text class="lb" x="824" y="488">OVERLAY</text>
-  <rect class="mask" x="606" y="620" width="268" height="16" rx="2"/>
-  <text class="lb" x="740" y="632">NEW WORKFLOW &#183; SUPERSEDES A UNIT</text>
+  <!-- 4 Numbered Stage Headers (no dot notation) -->
+  <rect class="pill-bg" x="276" y="69" width="26" height="17" rx="8.5"/>
+  <text class="pill-num" x="289" y="81">01</text>
+  <text class="stg" x="309" y="81">ANALYZE &amp; APPROVE</text>
 
-  <!-- Harness nodes -->
-  <rect class="mask" x="260" y="92" width="172" height="68" rx="6"/>
-  <rect class="n-ext" x="260" y="92" width="172" height="68" rx="6"/>
-  <text class="skill" x="346" y="109">decompose</text>
-  <text class="nm" x="346" y="129">Ask the author</text>
-  <text class="sb" x="346" y="147">fork &amp; frame cards</text>
+  <rect class="pill-bg" x="644" y="69" width="26" height="17" rx="8.5"/>
+  <text class="pill-num" x="657" y="81">02</text>
+  <text class="stg" x="677" y="81">PREPARE</text>
 
-  <rect class="mask" x="496" y="92" width="172" height="68" rx="6"/>
-  <rect class="n-ext" x="496" y="92" width="172" height="68" rx="6"/>
-  <text class="skill" x="582" y="109">decompose</text>
-  <text class="nm" x="582" y="129">Write typed plan</text>
-  <text class="sb" x="582" y="147">reqs, checks &amp; domains</text>
+  <rect class="pill-bg" x="826" y="69" width="26" height="17" rx="8.5"/>
+  <text class="pill-num" x="839" y="81">03</text>
+  <text class="stg" x="859" y="81">BUILD &amp; PREFLIGHT</text>
 
-  <rect class="mask" x="720" y="92" width="172" height="68" rx="6"/>
-  <rect class="n-ext" x="720" y="92" width="172" height="68" rx="6"/>
-  <text class="skill" x="806" y="109">execute-capsule</text>
-  <text class="nm" x="806" y="129">Dispatch &amp; land</text>
-  <text class="sb" x="806" y="147">overrides &#183; slices</text>
+  <rect class="pill-bg" x="1102" y="69" width="26" height="17" rx="8.5"/>
+  <text class="pill-num" x="1115" y="81">04</text>
+  <text class="stg" x="1135" y="81">SETTLE</text>
 
-  <rect class="mask" x="944" y="92" width="172" height="68" rx="6"/>
-  <rect class="n-ext" x="944" y="92" width="172" height="68" rx="6"/>
-  <text class="skill" x="1030" y="109">test-campaign</text>
-  <text class="nm" x="1030" y="129">Run bound checks</text>
-  <text class="sb" x="1030" y="147">base &#183; multi-prop</text>
+  <!-- 3 Swimlanes with dedicated left label rail -->
+  <rect class="zone zone-o" x="16" y="96" width="1248" height="112" rx="10"/>
+  <text class="zl" x="30" y="150">AUTHOR</text>
+  <text class="zsub" x="30" y="167">human</text>
 
-  <!-- Remit row 2A nodes -->
-  <rect class="mask" x="32" y="248" width="180" height="68" rx="6"/>
-  <rect class="n-adv" x="32" y="248" width="180" height="68" rx="6"/>
-  <text class="adv" x="122" y="265">advisory &#183; opt. model</text>
-  <text class="nm" x="122" y="285">analyze-design</text>
-  <text class="sb" x="122" y="303">4 lenses &#183; EVOI &#183; top-K</text>
+  <rect class="zone zone-h" x="16" y="228" width="1248" height="112" rx="10"/>
+  <text class="zl" x="30" y="274">HARNESS</text>
+  <text class="zsub" x="30" y="291">execution</text>
+  <text class="zsub" x="30" y="306">untrusted</text>
 
-  <rect class="mask" x="496" y="248" width="172" height="68" rx="6"/>
-  <rect class="n" x="496" y="248" width="172" height="68" rx="6"/>
-  <text class="nm" x="582" y="278">validate-plan</text>
-  <text class="sb" x="582" y="297">read-only preflight</text>
+  <rect class="zone zone-e" x="16" y="360" width="1248" height="236" rx="10"/>
+  <g transform="translate(30, 444) scale(0.02285)">
+    <path class="mark-remit" transform="translate(738,57)" d="M0 0 C0.72 0.49 1.43 0.98 2.17 1.48 C12.26 8.38 21.85 15.73 31.24 23.54 C33.69 25.57 36.16 27.56 38.62 29.56 C46.49 36.01 54.17 42.67 61.84 49.34 C68.21 54.89 74.62 60.37 81.19 65.69 C84.52 68.43 87.79 71.24 91.06 74.06 C96.61 78.84 102.23 83.5 108 88 C108.94 88.73 109.87 89.46 110.84 90.22 C114.21 92.83 117.6 95.42 121 98 C121.7 98.53 122.4 99.06 123.11 99.6 C140.95 113.07 159.49 125.1 179 136 C179.69 136.39 180.38 136.78 181.09 137.19 C208.95 152.9 238.7 162.25 270 168 C270.95 168.18 271.9 168.37 272.88 168.56 C276.62 169.09 280.31 169.2 284.08 169.24 C284.47 169.24 284.47 169.24 286.42 169.26 C288.06 169.28 289.69 169.29 291.33 169.3 C292.96 169.31 294.6 169.33 296.24 169.36 C308.2 169.57 318.43 168.14 330 165 C330.33 155.1 330.66 145.2 331 135 C353.11 135 375.22 135 398 135 C398 182.19 398 229.38 398 278 C375.89 278 353.78 278 331 278 C330.67 272.39 330.34 266.78 330 261 C310.89 251.18 291.54 243.36 271 237 C270.19 236.75 269.37 236.49 268.53 236.23 C240.98 227.81 209.43 224.22 181 230 C180.23 230.15 179.46 230.3 178.67 230.46 C147.53 236.71 119.95 251.29 96 272 C95.63 272.32 95.63 272.32 93.74 273.93 C82.09 284.11 70.66 295.11 61.12 307.31 C58.55 310.56 55.84 313.68 53.12 316.81 C46.61 324.37 40.48 332.2 34.38 340.09 C3.77 379.74 3.77 379.74 -9.44 392.44 C-11.17 394.17 -12.73 396 -14.31 397.88 C-18.49 402.7 -23.18 406.83 -28 411 C-28.97 411.86 -29.94 412.71 -30.93 413.59 C-72.01 449.52 -123.97 469.56 -178.56 469.31 C-179.39 469.31 -180.22 469.31 -181.07 469.31 C-194.9 469.26 -208.36 468.42 -222 466 C-222.47 465.92 -222.47 465.92 -224.84 465.53 C-248.75 461.49 -272.22 453.61 -294 443 C-294.82 442.61 -295.63 442.23 -296.48 441.83 C-316.25 432.46 -334.89 421.25 -353 409 C-353.71 408.52 -354.42 408.04 -355.15 407.55 C-365.15 400.77 -374.96 393.75 -384.72 386.65 C-386.97 385.02 -389.22 383.4 -391.47 381.78 C-392.21 381.25 -392.94 380.72 -393.7 380.17 C-395.2 379.09 -396.71 378.01 -398.21 376.93 C-401.9 374.27 -405.57 371.58 -409.2 368.84 C-430.77 352.59 -453.47 337.28 -477 324 C-477.93 323.48 -478.85 322.95 -479.8 322.41 C-500.49 310.79 -521.67 301.02 -544 293 C-544.38 292.86 -544.38 292.86 -546.28 292.17 C-585.73 277.97 -627.33 273.89 -669 273 C-669 274.65 -669 276.3 -669 278 C-691.11 278 -713.22 278 -736 278 C-736.04 242.43 -736.04 242.43 -736.05 227.57 C-736.05 217.3 -736.06 207.02 -736.08 196.74 C-736.09 189.26 -736.09 181.78 -736.09 174.3 C-736.1 170.33 -736.1 166.37 -736.11 162.4 C-736.11 158.68 -736.11 154.95 -736.11 151.22 C-736.11 149.85 -736.12 148.48 -736.12 147.11 C-736.12 145.24 -736.12 143.38 -736.12 141.51 C-736.12 140.46 -736.12 139.42 -736.12 138.34 C-736 136 -736 136 -735 135 C-732.94 134.91 -730.89 134.88 -728.83 134.89 C-728.51 134.89 -728.51 134.89 -726.88 134.89 C-724.74 134.89 -722.6 134.89 -720.46 134.9 C-718.99 134.9 -717.51 134.91 -716.03 134.91 C-712.13 134.91 -708.23 134.92 -704.34 134.93 C-700.36 134.94 -696.39 134.95 -692.41 134.95 C-684.61 134.96 -676.8 134.98 -669 135 C-669 136.98 -669 138.96 -669 141 C-619.05 140.49 -572.43 138.16 -526 118 C-525.17 117.64 -524.34 117.28 -523.48 116.91 C-490.15 102.22 -461.01 80.3 -432.05 58.54 C-423.75 52.3 -415.38 46.14 -407 40 C-406.24 39.45 -405.49 38.89 -404.71 38.32 C-379.13 19.63 -352.9 2.06 -325 -13 C-324.13 -13.47 -323.26 -13.94 -322.36 -14.42 C-281.91 -36.02 -237.58 -49.97 -192 -55 C-190.87 -55.13 -189.73 -55.26 -188.56 -55.4 C-121.06 -61.9 -54.86 -37.93 0 0 Z M-363 92.11 C-373.74 98.03 -384.68 103.56 -395.61 109.14 C-397.2 109.95 -398.79 110.76 -400.38 111.58 C-401.15 111.97 -401.92 112.36 -402.71 112.77 C-407.47 115.21 -412.21 117.69 -416.93 120.23 C-497.15 163.36 -578.8 177.95 -669 180 C-669 182.31 -669 184.62 -669 187 C-668.05 187.01 -667.11 187.01 -666.13 187.02 C-653.63 187.1 -641.13 187.2 -628.62 187.31 C-628.11 187.32 -628.11 187.32 -625.51 187.34 C-592.91 187.64 -560.34 188.37 -527.76 189.46 C-440.72 192.36 -357.74 190.28 -211.58 154.08 C-179.58 145.81 -147.69 138 -115 133 C-114.26 132.89 -113.53 132.77 -112.77 132.66 C-91.27 129.38 -69.71 127.84 -48 127 C-47.1 126.96 -46.2 126.93 -45.28 126.89 C-40.17 126.71 -35.1 126.8 -30 127 C-28.8 127.05 -27.6 127.09 -26.37 127.14 C5.24 128.43 36.02 132.5 67 139 C68.17 139.24 69.34 139.48 70.55 139.73 C105.17 146.87 139.15 157.03 173.02 167.06 C190.24 172.15 207.56 176.75 225 181 C226.19 181.29 227.37 181.58 228.6 181.88 C242.08 185.15 255.61 187.72 269.31 189.81 C269.65 189.87 269.65 189.87 271.39 190.13 C280.59 191.53 289.71 192.48 299 193 C296.05 191.36 293.51 190.61 290.19 190.1 C232.99 180.59 180.22 154.71 131 125 C129.95 124.37 128.91 123.74 127.83 123.09 C117.69 116.99 107.61 110.81 97.71 104.33 C86.95 97.32 75.96 90.68 65 84 C64.24 83.54 63.49 83.08 62.71 82.6 C58.49 80.03 54.26 77.5 50 75 C49.25 74.56 48.49 74.12 47.71 73.66 C-45.08 19.49 -142.48 3.05 -363 92.11 Z M-22 165 C-23.27 165.2 -24.53 165.4 -25.84 165.6 C-77.07 173.73 -125.27 191.4 -173.67 209.52 C-269.34 245.29 -356.24 256.34 -480.25 237.46 C-540.41 228.03 -540.41 228.03 -567 226 C-567.71 225.94 -568.42 225.89 -569.15 225.83 C-602.36 223.21 -635.71 223.79 -669 224 C-669 226.31 -669 228.62 -669 231 C-668.72 231.01 -668.72 231.01 -667.32 231.06 C-563.35 234.53 -475.3 258.41 -383.01 307.35 C-373.52 312.38 -363.98 317.32 -354.43 322.23 C-352.21 323.38 -349.99 324.53 -347.77 325.69 C-290.49 355.54 -226.7 376.51 -162.59 357.28 C-142 350.76 -123.11 340.08 -106 327 C-105.69 326.77 -105.69 326.77 -104.15 325.6 C-92.12 316.47 -80.77 306.57 -69.65 296.37 C-66.09 293.19 -62.39 290.2 -58.67 287.21 C-56.1 285.08 -53.64 282.88 -51.19 280.62 C-45.61 275.55 -39.71 270.95 -33.75 266.36 C-32.11 265.08 -30.48 263.79 -28.85 262.5 C23.66 221.18 86.93 198.71 153.81 198.81 C154.58 198.81 155.34 198.81 156.13 198.81 C193.95 198.89 232.4 203.82 268.79 214.21 C269.24 214.33 269.24 214.33 271.49 214.96 C272.27 215.19 273.05 215.41 273.85 215.64 C276.24 216.04 277.7 215.65 280 215 C278.75 214.62 277.51 214.25 276.22 213.86 C270.4 212.1 264.57 210.33 258.75 208.56 C258.22 208.4 258.22 208.4 255.54 207.59 C243.59 203.96 231.67 200.29 219.81 196.38 C171.49 180.57 121.58 168.56 71 163 C70.05 162.9 69.11 162.79 68.13 162.68 C38.72 159.94 7.16 160.25 -22 165 Z "/>
+  </g>
+  <text class="zl" x="30" y="474">REMIT</text>
+  <text class="zsub" x="30" y="491">deterministic</text>
+  <text class="zsub" x="30" y="506">no execution</text>
 
-  <rect class="mask" x="720" y="248" width="172" height="68" rx="6"/>
-  <rect class="n" x="720" y="248" width="172" height="68" rx="6"/>
-  <text class="nm" x="806" y="278">prepare</text>
-  <text class="sb" x="806" y="297">Merkle &#183; overlays</text>
+  <!-- Secondary arrows -->
+  <path class="ar-sec" d="M420,250 V194" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M276,320 V384" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M316,384 V320" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M256,516 V454" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M896,320 V384" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M936,384 V320" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M916,250 V194" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M808,162 H668 Q660,162 660,170 V384" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M1148,516 V454" marker-end="url(#du-arrow-sec)"/>
+  <path class="ar-sec" d="M1148,130 V118 Q1148,110 1140,110 H372 Q364,110 364,118 V130" marker-end="url(#du-arrow-sec)"/>
 
-  <rect class="mask" x="944" y="248" width="172" height="68" rx="6"/>
-  <rect class="n" x="944" y="248" width="172" height="68" rx="6"/>
-  <text class="nm" x="1030" y="278">verify-claim</text>
-  <text class="sb" x="1030" y="297">fail-closed &#183; 0 writes</text>
+  <!-- Primary flow arrows -->
+  <path class="ar-main" d="M308,194 V250" marker-end="url(#du-arrow-main)"/>
+  <path class="ar-main" d="M432,320 V384" marker-end="url(#du-arrow-main)"/>
+  <path class="ar-main" d="M572,419 H600" marker-end="url(#du-arrow-main)"/>
+  <path class="ar-main" d="M724,384 V293 Q724,285 732,285 H808" marker-end="url(#du-arrow-main)"/>
+  <path class="ar-main" d="M1024,285 H1140 Q1148,285 1148,293 V384" marker-end="url(#du-arrow-main)"/>
+  <path class="ar-main" d="M696,454 V516" marker-end="url(#du-arrow-main)"/>
+  <path class="ar-main" d="M1088,454 V478 Q1088,486 1080,486 H980 Q972,486 972,494 V516" marker-end="url(#du-arrow-main)"/>
 
-  <rect class="mask" x="1164" y="248" width="184" height="68" rx="6"/>
-  <rect class="n" x="1164" y="248" width="184" height="68" rx="6"/>
-  <text class="nm" x="1256" y="278">settle</text>
-  <text class="sb" x="1256" y="297">counterfactual &#183; slices</text>
+  <!-- Label masks & labels -->
+  <rect class="mask" x="274" y="210" width="68" height="16" rx="2"/>
+  <text class="lb-main" x="308" y="222">ANSWERS</text>
+  <rect class="mask" x="374" y="210" width="92" height="16" rx="2"/>
+  <text class="lb" x="420" y="222">FORK CARDS</text>
+  <rect class="mask" x="262" y="340" width="68" height="16" rx="2"/>
+  <text class="lb" x="296" y="352">ANALYZE</text>
+  <rect class="mask" x="388" y="340" width="88" height="16" rx="2"/>
+  <text class="lb-main" x="432" y="352">TYPED PLAN</text>
+  <text class="lb-main" x="586" y="410">OK</text>
+  <rect class="mask" x="626" y="210" width="68" height="16" rx="2"/>
+  <text class="lb" x="660" y="222">OVERLAY</text>
+  <rect class="mask" x="690" y="340" width="68" height="16" rx="2"/>
+  <text class="lb-main" x="724" y="352">CAPSULE</text>
+  <rect class="mask" x="871" y="210" width="90" height="16" rx="2"/>
+  <text class="lb" x="916" y="222">SLICE FORK</text>
+  <rect class="mask" x="874" y="340" width="84" height="16" rx="2"/>
+  <text class="lb" x="916" y="352">PREFLIGHT</text>
+  <rect class="mask" x="1110" y="340" width="76" height="16" rx="2"/>
+  <text class="lb-main" x="1148" y="352">EVIDENCE</text>
+  <rect class="mask" x="214" y="475" width="84" height="16" rx="2"/>
+  <text class="lb" x="256" y="487">PRECEDENT</text>
+  <rect class="mask" x="670" y="475" width="52" height="16" rx="2"/>
+  <text class="lb-main" x="696" y="487">UNITS</text>
+  <rect class="mask" x="996" y="475" width="60" height="16" rx="2"/>
+  <text class="lb-main" x="1026" y="487">STATES</text>
+  <rect class="mask" x="1118" y="475" width="60" height="16" rx="2"/>
+  <text class="lb" x="1148" y="487">GUARDS</text>
+  <rect class="mask" x="634" y="102" width="244" height="16" rx="2"/>
+  <text class="lb" x="756" y="114">SUPERSEDES UNIT IN NEW WORKFLOW</text>
 
-  <!-- Remit row 2B stores & escalation -->
-  <rect class="mask" x="496" y="380" width="300" height="68" rx="6"/>
-  <rect class="n-store" x="496" y="380" width="300" height="68" rx="6"/>
-  <text class="nm" x="646" y="410">Design record</text>
-  <text class="sb" x="646" y="429">semantic + BM25 + import graph</text>
+  <!-- Author cards -->
+  <rect class="mask" x="244" y="130" width="240" height="64" rx="8"/>
+  <rect class="n-input" x="244" y="130" width="240" height="64" rx="8"/>
+  <text class="nm" x="364" y="157">Sources &amp; tier approval</text>
+  <text class="sb" x="364" y="176">explicit forks (max 12)</text>
 
-  <rect class="mask" x="852" y="380" width="184" height="68" rx="6"/>
-  <rect class="n" x="852" y="380" width="184" height="68" rx="6"/>
-  <text class="nm" x="944" y="410">propose-decision</text>
-  <text class="sb" x="944" y="429">mid-build fork &#183; 1 slice</text>
+  <rect class="mask" x="808" y="130" width="216" height="64" rx="8"/>
+  <rect class="n-opt" x="808" y="130" width="216" height="64" rx="8"/>
+  <text class="nm" x="916" y="157">Resolve slice fork</text>
+  <text class="sb" x="916" y="176">via propose-decision</text>
 
-  <rect class="mask" x="1164" y="380" width="184" height="68" rx="6"/>
-  <rect class="n-store" x="1164" y="380" width="184" height="68" rx="6"/>
-  <text class="nm" x="1256" y="410">Lifecycle table</text>
-  <text class="sb" x="1256" y="429">Bifrost Contracts</text>
+  <rect class="mask" x="1048" y="130" width="200" height="64" rx="8"/>
+  <rect class="n-opt" x="1048" y="130" width="200" height="64" rx="8"/>
+  <text class="nm" x="1148" y="157">Correct after settle</text>
+  <text class="sb" x="1148" y="176">starts new workflow</text>
 
-  <!-- Author nodes -->
-  <rect class="mask" x="32" y="534" width="180" height="68" rx="6"/>
-  <rect class="n-input" x="32" y="534" width="180" height="68" rx="6"/>
-  <text class="nm" x="122" y="564">Design sources</text>
-  <text class="sb" x="122" y="583">before approval</text>
+  <!-- Harness cards -->
+  <rect class="mask" x="244" y="250" width="240" height="70" rx="8"/>
+  <rect class="n-ext" x="244" y="250" width="240" height="70" rx="8"/>
+  <text class="skill" x="364" y="268">decompose</text>
+  <text class="nm" x="364" y="288">Ask &amp; write typed plan</text>
+  <text class="sb" x="364" y="306">reqs, checks, domains</text>
 
-  <rect class="mask" x="260" y="534" width="172" height="68" rx="6"/>
-  <rect class="n-input" x="260" y="534" width="172" height="68" rx="6"/>
-  <text class="nm" x="346" y="564">Approve tiers</text>
-  <text class="sb" x="346" y="583">explicit forks &#183; &#8804;12</text>
+  <rect class="mask" x="808" y="250" width="216" height="70" rx="8"/>
+  <rect class="n-ext" x="808" y="250" width="216" height="70" rx="8"/>
+  <text class="skill" x="916" y="268">execute-capsule</text>
+  <text class="nm" x="916" y="288">Build &amp; run checks</text>
+  <text class="sb" x="916" y="306">overrides, test-campaign</text>
 
-  <rect class="mask" x="852" y="534" width="184" height="68" rx="6"/>
-  <rect class="n-input" x="852" y="534" width="184" height="68" rx="6"/>
-  <text class="nm" x="944" y="564">Resolve slice fork</text>
-  <text class="sb" x="944" y="583">one task slice</text>
+  <!-- Remit verbs -->
+  <rect class="mask" x="156" y="384" width="200" height="70" rx="8"/>
+  <rect class="n-adv" x="156" y="384" width="200" height="70" rx="8"/>
+  <text class="adv" x="256" y="402">advisory (opt. model)</text>
+  <text class="nm" x="256" y="422">analyze-design</text>
+  <text class="sb" x="256" y="440">4 lenses, EVOI, top-K</text>
 
-  <rect class="mask" x="1164" y="534" width="184" height="68" rx="6"/>
-  <rect class="n-input" x="1164" y="534" width="184" height="68" rx="6"/>
-  <text class="nm" x="1256" y="564">Correct</text>
-  <text class="sb" x="1256" y="583">after settle</text>
+  <rect class="mask" x="380" y="384" width="192" height="70" rx="8"/>
+  <rect class="n" x="380" y="384" width="192" height="70" rx="8"/>
+  <text class="nm" x="476" y="415">validate-plan</text>
+  <text class="sb" x="476" y="434">read-only preflight</text>
 
-  <!-- Key & caption -->
-  <line class="hair" x1="16" y1="652" x2="1364" y2="652"/>
-  <text class="lg" x="16" y="680" letter-spacing="0.12em">KEY</text>
-  <rect class="n-store" x="76" y="668" width="16" height="16" rx="2"/>
-  <text class="lg" x="100" y="680">store / projection</text>
-  <rect class="n-adv" x="276" y="668" width="16" height="16" rx="2"/>
-  <text class="lg" x="300" y="680">advisory &#183; opt. model</text>
-  <path class="ar ar-d" d="M496,676 H528"/>
-  <text class="lg" x="536" y="680">slice overlay / post-settle supersession</text>
-  <rect class="zone zone-e" x="872" y="668" width="16" height="16" rx="2"/>
-  <text class="lg" x="896" y="680">trust boundary: deterministic gates &amp; ledger, no execution</text>
-  <text class="lg" x="16" y="710">decompose runs analyze-design and validate-plan before approval. Workers preflight claims with verify-claim; settle verifies counterfactual probes and task slices.</text>
+  <rect class="mask" x="600" y="384" width="192" height="70" rx="8"/>
+  <rect class="n" x="600" y="384" width="192" height="70" rx="8"/>
+  <text class="nm" x="696" y="415">prepare</text>
+  <text class="sb" x="696" y="434">overrides, Merkle</text>
+
+  <rect class="mask" x="820" y="384" width="192" height="70" rx="8"/>
+  <rect class="n" x="820" y="384" width="192" height="70" rx="8"/>
+  <text class="nm" x="916" y="415">verify-claim</text>
+  <text class="sb" x="916" y="434">fail-closed, 0 writes</text>
+
+  <rect class="mask" x="1048" y="384" width="200" height="70" rx="8"/>
+  <rect class="n" x="1048" y="384" width="200" height="70" rx="8"/>
+  <text class="nm" x="1148" y="415">settle</text>
+  <text class="sb" x="1148" y="434">counterfactual, slices</text>
+
+  <!-- Remit stores -->
+  <rect class="mask" x="156" y="516" width="856" height="60" rx="8"/>
+  <rect class="n-store" x="156" y="516" width="856" height="60" rx="8"/>
+  <text class="nm" x="584" y="542">Design record</text>
+  <text class="sb" x="584" y="561">units, history, semantic + BM25 + import graph</text>
+
+  <rect class="mask" x="1048" y="516" width="200" height="60" rx="8"/>
+  <rect class="n-bifrost" x="1048" y="516" width="200" height="60" rx="8"/>
+  <g transform="translate(1062, 532) scale(0.78)">
+    <rect width="36" height="36" rx="8" fill="#212E5E"/>
+    <path fill="#ED8236" d="M4.2 13.2 Q18 8.5 31.8 13.2 L30.8 16.5 Q18 12.2 5.2 16.5Z"/>
+    <path fill="#FCF9F4" fill-rule="evenodd" d="M4.2 18.4 Q18 14 31.8 18.4 V28.5 H26.4 C25 20.6 11 20.6 9.6 28.5 H4.2Z M7 19.8 Q9.8 18.8 12.6 18.2 V21.5 C10.3 22.4 8.4 24 7 26Z M29 19.8 Q26.2 18.8 23.4 18.2 V21.5 C25.7 22.4 27.6 24 29 26Z"/>
+  </g>
+  <text class="nm-left" x="1100" y="542">Lifecycle table</text>
+  <text class="sb-left" x="1100" y="561">Bifrost Contracts</text>
+
+  <!-- Key & caption (zero dot notation) -->
+  <line class="hair" x1="16" y1="612" x2="1264" y2="612"/>
+  <text class="lg" x="16" y="640" letter-spacing="0.12em">KEY</text>
+  <path class="ar-main" d="M64,636 H92"/>
+  <text class="lg" x="100" y="640">main flow</text>
+  <path class="ar-sec" d="M196,636 H224"/>
+  <text class="lg" x="232" y="640">advisory / preflight / optional</text>
+  <rect class="n-adv" x="492" y="628" width="16" height="16" rx="3"/>
+  <text class="lg" x="516" y="640">optional model</text>
+  <rect class="n-store" x="656" y="628" width="16" height="16" rx="3"/>
+  <text class="lg" x="680" y="640">store / projection</text>
+  <rect class="zone zone-e" x="852" y="628" width="16" height="16" rx="3"/>
+  <text class="lg" x="876" y="640">deterministic, no execution</text>
+  <text class="lg" x="16" y="668">Read left to right: analyze and approve, prepare capsule, build and preflight, then settle. Execution stays in the harness; settle and ledger folds stay deterministic.</text>
 </svg>
