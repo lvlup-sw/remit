@@ -1,33 +1,33 @@
 ---
 title: Verify a change
-description: Prepare an approved design and settle the delivered change at a Git revision.
+description: Run the agent-driven Remit workflow from design analysis to counterfactual settlement.
 ---
 
-## Prepare the design
+With the Remit plugin installed in Codex or Claude Code, your agent drives the skills and CLI for you. Your role is making the design calls.
 
-Give your agent an existing issue, mockup, or specification. Ask it to prepare the design with the Remit plugin. Its `decompose` skill turns the artifact into a typed plan with source-linked requirements, tasks, and observable checks.
+## 1. Analyze and approve
 
-Review the plan and approve the checks. `remit prepare` pins the approved plan, checks, policy, and Git scope in a capsule. If a requirement changes, approve the revised plan before you use it for verification.
+Give your agent an issue, mockup, or specification and ask it to prepare the design with Remit.
 
-## Execute and settle
+- `analyze-design` inspects nearby source files, existing tests, and prior settled decisions (in-scope files, 1-hop import neighbors, and semantic precedent).
+- `decompose` surfaces only the open behavioral forks as concrete Option A / Option B trade-offs, writes the typed plan, and validates it with `validate-plan`.
 
-Your coding agent implements the tasks and runs the project's checks. If generated cases improve the evidence, the agent can use the opt-in Testgen helper. The normal workflow uses one `prepare` call and one `settle` call.
+Approve defaults, override specific choices, or delegate low-risk decisions to the builder. Your agent then calls `remit prepare` to compile an authoritative **capsule** split into independent Merkle task slices.
 
-`remit settle` verifies the agent's claims and evidence against the approved capsule at the delivered Git revision. Read the receipt to see the verdict, findings, and any work that still needs attention.
+## 2. Build, preflight, and settle
 
-## Integrate with the CLI
+Your agent moves directly into `execute-capsule`:
 
-Inspect the schemas for the version you installed.
+- Fresh builders read only their pinned task slice.
+- Workers run `test-campaign` and preflight claims fail-closed with `verify-claim` before handoff.
+- If a builder hits an unaddressed fork mid-build, it escalates just that slice via `propose-decision` while sibling task digests and verdicts stay intact.
+- `remit settle` verifies each slice at the delivered Git revision — requiring checks to fail on base, pass on head, and fail again under counterfactual perturbation. A check that passes either way is flagged as `cannot-fail`, not `verified`.
+
+## Query decisions and schemas from the CLI
 
 ```sh
+remit design --files src/payments/webhooks.ts --json
+remit design --history '<featureId>#<decisionId>' --json
 remit describe prepare --json
 remit describe settle --json
-remit skills get decompose references/typed-record.md
-```
-
-Pass the approved request to each command with `--input`.
-
-```sh
-remit prepare --input prepare-request.json --json
-remit settle --input settle-request.json --json
 ```

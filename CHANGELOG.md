@@ -4,6 +4,15 @@ All notable changes to Remit are documented in this file. Organized by semver re
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-06
+
+### Design-intent verification (SOTA pipeline)
+
+- **`analyze-design` + contrastive fork triage:** Inspects source files, existing tests, mockups, and prior settled decisions before build, surfacing only high-leverage behavioral forks as Option A / Option B trade-offs.
+- **Hybrid precedent retrieval:** `remit design` combines in-scope files, 1-hop static import neighborhoods, and deterministic BM25 + semantic vector RRF so prior verified decisions carry forward automatically.
+- **Merkle task slices & mid-build escalation:** `remit prepare` compiles independent Merkle task slices. Mid-build forks escalate a single slice via `propose-decision` and an author overlay without invalidating sibling task digests or verdicts.
+- **Fail-closed preflight & counterfactual settlement:** Workers preflight claims locally via `verify-claim` (zero ledger writes). `remit settle` requires approved checks to fail on base, pass on head, and fail again under counterfactual perturbation — flagging tests that pass either way as `cannot-fail`.
+
 ### Described output
 
 - `remit describe` now shows a success output schema for `doctor` and `onboard`. Before, their `data` schema accepted any value. The release contract digest changes for this reason.

@@ -7,13 +7,14 @@ import { readmeExcerpt } from '../lib/readme';
 const intro = await readmeExcerpt('intro');
 const published = process.env.REMIT_SITE_RELEASE === 'verified';
 ---
-<ProductPage title="Remit — Make design decisions explicit before agents build" description={intro.replace(/<[^>]+>/g, '')} canonical={Astro.site}>
+<ProductPage title="Remit — Verify design intent before and after agents build" description={intro.replace(/<[^>]+>/g, '')} canonical={Astro.site}>
   <nav slot="navigation" aria-label="Primary navigation">
     <a href="/docs/">Docs</a>
+    <a href="#benchmarks">Benchmarks</a>
     <a href="#install">{published ? 'Install' : 'Installers'}</a>
   </nav>
   <div class="hero">
-    <h1>Make design decisions explicit before agents build.</h1>
+    <h1>Verify design intent before and after agents build.</h1>
     <div class="lead" set:html={intro} />
     <div class="hero-actions">
       <GitHubStarLink placement="home_hero" />
@@ -22,10 +23,26 @@ const published = process.env.REMIT_SITE_RELEASE === 'verified';
   </div>
   <section class="workflow" aria-label="Verification workflow">
     <dl>
-      <div><dt>Prepare</dt><dd>Resolve open choices. Pin requirements, decisions, and checks in a capsule.</dd></div>
-      <div><dt>Execute</dt><dd>A fresh agent can recover the approved tasks and return evidence.</dd></div>
-      <div><dt>Settle</dt><dd>Check the delivered revision and record the evidence with the decisions.</dd></div>
+      <div><dt>Prepare</dt><dd>Inspect code and precedent, resolve open behavioral forks, and pin checks into Merkle task slices.</dd></div>
+      <div><dt>Execute</dt><dd>Dispatch scoped builders per slice with fail-closed <code>verify-claim</code> preflight and mid-build escalation.</dd></div>
+      <div><dt>Settle</dt><dd>Run counterfactual probes at the delivered Git revision and record Git-pinned verification receipts.</dd></div>
     </dl>
+  </section>
+  <section class="figure-section" aria-labelledby="how-it-works">
+    <h2 id="how-it-works">From design sources to verified task slices</h2>
+    <p class="figure-caption">Prior decisions for in-scope files, 1-hop import neighbors, and semantic precedent carry forward automatically.</p>
+    <figure class="themed-figure">
+      <img class="fig-light" src="/brand/remit/design-units-workflow.svg" width="1280" height="688" alt="Four-stage Remit workflow across Author, Harness, and Remit lanes: analyze-design and decompose with validate-plan, prepare compiling Merkle task slices, execute-capsule and test-campaign with fail-closed verify-claim and propose-decision escalation, and settle running counterfactual probes." />
+      <img class="fig-dark" src="/brand/remit/design-units-workflow-dark.svg" width="1280" height="688" alt="Four-stage Remit workflow across Author, Harness, and Remit lanes: analyze-design and decompose with validate-plan, prepare compiling Merkle task slices, execute-capsule and test-campaign with fail-closed verify-claim and propose-decision escalation, and settle running counterfactual probes." />
+    </figure>
+  </section>
+  <section class="figure-section" aria-labelledby="benchmarks">
+    <h2 id="benchmarks">Why green CI is not enough</h2>
+    <p class="figure-caption">Across 32 held-out builds, every tree passed public CI while blanket approval violated 45.8% of design obligations. Explicit pre-build answers cut violations by 41%. <a href="https://github.com/lvlup-sw/remit/issues/2395">Read the experiment (#2395)</a>.</p>
+    <figure class="themed-figure">
+      <img class="fig-light" src="/brand/remit/benchmarks-summary.svg" width="1280" height="688" alt="Design-fidelity benchmarks from issue #2395: 32 of 32 held-out trees passed public CI while blanket approval violated 45.8% of obligations; explicit pre-build answers with Remit cut violations by 41% to 27.1%; prior-aware asks reused settled decisions 6 of 6 times; recorded decisions and checks cut Haiku violations from 24.9% to 0.6%." />
+      <img class="fig-dark" src="/brand/remit/benchmarks-summary-dark.svg" width="1280" height="688" alt="Design-fidelity benchmarks from issue #2395: 32 of 32 held-out trees passed public CI while blanket approval violated 45.8% of obligations; explicit pre-build answers with Remit cut violations by 41% to 27.1%; prior-aware asks reused settled decisions 6 of 6 times; recorded decisions and checks cut Haiku violations from 24.9% to 0.6%." />
+    </figure>
   </section>
   <section class="installation" aria-labelledby="install">
     <h2 id="install">{published ? 'Install Remit' : 'Upcoming release'}</h2>
@@ -47,8 +64,14 @@ const published = process.env.REMIT_SITE_RELEASE === 'verified';
   .workflow dl > div:last-child { padding-inline-end: 0; }
   .workflow dt { margin-bottom: .4rem; color: var(--accent); font-weight: 700; }
   .workflow dd { margin: 0; color: var(--muted); line-height: 1.5; }
+  .figure-section { margin-top: clamp(3.5rem, 7vw, 5.5rem); }
+  .figure-section h2 { font: 500 1.65rem/1.2 Georgia, serif; margin: 0 0 .65rem; }
+  .figure-caption { max-width: 66ch; margin: 0 0 1.25rem; color: var(--muted); line-height: 1.6; }
+  .themed-figure { margin: 0; }
+  .themed-figure img { display: block; width: 100%; height: auto; border-radius: .5rem; }
+  :global(html[data-theme="light"]) .fig-dark, :global(html:not([data-theme="light"])) .fig-light { display: none; }
   .installation { margin-top: clamp(3.5rem, 7vw, 6rem); max-width: 65ch; }
-  .installation h2 { font-size: 1.65rem; margin: 0 0 1.25rem; }
+  .installation h2 { font: 500 1.65rem/1.2 Georgia, serif; margin: 0 0 1.25rem; }
   .installation :global(p) { line-height: 1.7; }
   .installation :global(pre + p) { margin-top: 2rem; }
   @media (max-width: 40rem) {

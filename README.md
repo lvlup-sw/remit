@@ -51,12 +51,7 @@ irm https://remit.lvlup.software/get-remit.ps1 | iex
 
 <!-- /homepage:install -->
 
-Pass `--cli-only` / `-CliOnly` for the CLI alone, or `remit plugin install --targets codex|claude-code` to add a host later. Verify with `remit --version` and `remit doctor`; see [upgrade instructions](CHANGELOG.md#remit-candidate-upgrade) and [RC3 migration notes](CHANGELOG.md#300-rc3) for existing stores.
-
-```sh
-# Install 3.0.0-rc.3 explicitly for Codex (macOS/Linux)
-curl -fsSL https://remit.lvlup.software/get-remit.sh | bash -s -- --version v3.0.0-rc.3 --targets codex
-```
+Pass `--cli-only` / `-CliOnly` for the CLI alone, or `remit plugin install --targets codex|claude-code` to add a host later. Verify with `remit --version` and `remit doctor`; see [upgrade instructions](CHANGELOG.md#upgrade-to-v3) for existing stores.
 
 ## Agent-driven workflow
 
