@@ -146,6 +146,15 @@
         }
       },
       {
+        "file": "tests/unit/verbs/prepare/sota-packet-synthesis.test.ts",
+        "default": "prepare-scope-git",
+        "twin": {
+          "file": "tests/acceptance/prepare-scope.test.ts",
+          "test": "Prepare_FromAServerInAForeignRepository_PinsTheScopeOfRepoRoot",
+          "keeps": "repoRoot: repository.checkout"
+        }
+      },
+      {
         "file": "tests/unit/verbs/prepare/handler.test.ts",
         "default": "prepare-scope-git",
         "twin": {

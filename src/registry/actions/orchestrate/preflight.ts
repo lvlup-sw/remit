@@ -63,7 +63,7 @@ export const preflightActions: readonly BuiltinToolAction[] = [
         topLevel: 'validate-plan',
         flags: { featureId: { alias: 'f' } },
         examples: [
-          'remit validate-plan --repo-root /path/to/repo --design-ref docs/specs/my-feature.md --json',
+          'remit validate-plan --repo-root /path/to/repo --design-ref design.md --json',
           'remit validate-plan --text @draft.md --require-boundary-coverage --json',
         ],
       },
@@ -114,7 +114,7 @@ export const preflightActions: readonly BuiltinToolAction[] = [
       cli: {
         topLevel: 'analyze-design',
         examples: [
-          'remit analyze-design --artifact-path docs/specs/my-feature.md --repo-root /path/to/repo --json',
+          'remit analyze-design --artifact-path design.md --repo-root /path/to/repo --json',
         ],
       },
       economy: { budgetTokens: 8000 },

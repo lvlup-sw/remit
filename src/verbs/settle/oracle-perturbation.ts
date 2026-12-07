@@ -148,9 +148,8 @@ function mutateInDomain(domain: CheckDomain, value: CheckJsonValue): CheckJsonVa
       if (value.length + 1 <= domain.maxLength) {
         return [...value, representativeValue(domain.element)];
       }
-      const codePoints = Array.from(value);
-      if (codePoints.length - 1 >= domain.minLength && codePoints.length > 0) {
-        return codePoints.slice(0, -1).join('');
+      if (value.length - 1 >= domain.minLength && value.length > 0) {
+        return value.slice(0, -1);
       }
       if (value.length > 0) {
         const parsedFirst = CheckJsonValueSchema.safeParse(value[0]);

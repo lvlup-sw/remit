@@ -338,7 +338,7 @@ it('Plan_RuleOverInputs_GetsAProposedCheckWithATable', () => {
   const markdown = authoredMarkdown().replace('"decisions": [\n', `"decisions": [\n    ${example.replace(/\n\s*/g, ' ')},\n`);
   const snapshot = typedSnapshot(markdown);
   expect(validateDesignRecord(snapshot)).toEqual({ passed: true, findings: [] });
-  expect(snapshot.decisions?.[0]?.check).toMatchObject({ kind: 'testgen', cases: [{ input: '0' }, { input: '99' }, { input: '100' }, { input: '1000' }] });
+  expect(snapshot.decisions?.[0]?.check).toMatchObject({ kind: 'testgen', cases: [{ input: '0' }, { input: '1' }, { input: '99' }, { input: '100' }, { input: '999' }, { input: '1000' }] });
   const edited = markdown.replace('{ "input": "100", "expected": "99+" }', '{ "input": "100", "expected": "100" }');
   expect(edited).not.toBe(markdown);
   expect(typedSnapshot(edited).digest).not.toBe(snapshot.digest);

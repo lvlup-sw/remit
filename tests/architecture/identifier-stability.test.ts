@@ -755,7 +755,7 @@ const RECORDED_SHAPE_DECISIONS: readonly Pick<StoredShapeDecision, 'date' | 'sch
       "ClaimTraceSchema": "sha256:6a9d3c0453fa0a2a8b75927d4b662e02949c4e7c589e73ce414b40e182ea78b0",
       "ExecutionSettledData": "sha256:f7b6464879818f2edc2f53df39da1f8d8780193dfc4ab4fff4cb31208fdab893",
       "PreparedBundleV1Schema": "sha256:19dd2d979d793e754ccd313141a506668e572eb2204d290d71d7415cddf8feb2",
-      "SettlementBundleV1Schema": "sha256:2325988664a6fca009bd34767165eabaa0dc80e3a4a73ae3887ad53de8b6705a",
+      "SettlementBundleV1Schema": "sha256:ad7f9ac99dfa204dc70573d6670540bc7df47f52766ae33b2c33f15d7c5ddc1c",
       "WorkflowStartedData": "sha256:d7a1381cce077f634e859976320f4e42213ebe9d179fd345b34486bb4cb8f520",
       "WorkflowStartedV11Data": "sha256:a3c18090179cd8d7c5d192414dd3c6fb52c727f356c615bf7d108357f578285f",
       "WorkflowPreparedData": "sha256:72b4700a83e5fb24ba9f325a05ea1e97adacb8941d76f3193f2b318bb8f7ed63",
