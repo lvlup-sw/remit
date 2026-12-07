@@ -362,6 +362,15 @@ function blockerNotOnBase(
 }
 
 /**
+ * Puts the root and the repository of a located checkout in POSIX form, with no file read.
+ * The capsule contract accepts only a path that starts with a slash or with a drive letter and a slash.
+ * A seam that gives a win32 path with backslashes thus gets the same form as the default git seam.
+ */
+function posixCheckout(located: LocatedCheckout): LocatedCheckout {
+  return { kind: 'repository', toplevel: normalizedPath(located.toplevel), repository: normalizedPath(located.repository) };
+}
+
+/**
  * Observes the scope of a call before any effect, in three steps.
  * First git finds the repository of `repoRoot`, or the scope takes the observation of the locate step.
  * A directory outside a git work tree refuses `SCOPE_UNRESOLVED`.
@@ -385,7 +394,7 @@ export async function observeScope(input: ScopeInput): Promise<ScopeOutcome> {
         'batch, and nothing was compiled or recorded. Check that git runs in that directory, then prepare again.',
     );
   }
-  const { toplevel: checkout, repository } = located;
+  const { toplevel: checkout, repository } = posixCheckout(located);
 
   const tag = await git.commitOf(checkout, `${TAG_REF_PREFIX}${baseRef}`);
   if (tag.kind === 'commit') {
@@ -454,7 +463,7 @@ export async function locateCheckout(repoRoot: string, git: ScopeGit): Promise<C
       'Check that git runs in that directory, then prepare again.',
     );
   }
-  return { ok: true, located };
+  return { ok: true, located: posixCheckout(located) };
 }
 
 /** The input of {@link otherRepositoryRefusal}. */

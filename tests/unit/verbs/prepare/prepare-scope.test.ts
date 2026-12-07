@@ -16,7 +16,7 @@ import { WorkflowDefinitionV1Schema } from '@lvlup-sw/bifrost-contracts/workflow
 import { z } from 'zod';
 
 import { resolveConfig } from '../../../../src/config/resolve.js';
-import { RemitCapsuleV1Schema } from '../../../../src/contract/capsule/remit-capsule.js';
+import { CapsuleScopeSchema, RemitCapsuleV1Schema } from '../../../../src/contract/capsule/remit-capsule.js';
 import {
   baseValidCapsule,
   baseValidDefinition,
@@ -33,7 +33,13 @@ import type { RunBundleStore } from '../../../../src/events/bundle/run-bundle-st
 import { EventStore } from '../../../../src/events/store.js';
 import type { ToolResult } from '../../../../src/format.js';
 import { handlePrepare, type PrepareDeps } from '../../../../src/verbs/prepare/handler.js';
-import { configDigestAt, GIT_SCOPE, type ScopeGit } from '../../../../src/verbs/prepare/prepare-scope.js';
+import {
+  configDigestAt,
+  GIT_SCOPE,
+  locateCheckout,
+  observeScope,
+  type ScopeGit,
+} from '../../../../src/verbs/prepare/prepare-scope.js';
 import { decodePreparedBundle, encodePreparedBundle } from '../../../../src/verbs/prepare/prepared-record.js';
 import { canonicalPath } from '../../../../src/utils/git-tree.js';
 import { createInMemoryResolver } from '../../../../src/workflow/capabilities/resolver.js';
@@ -321,5 +327,81 @@ describe('prepared custody for earlier compilers', () => {
     for (const capsule of [scopedValidCapsule(), baseValidCapsule()]) {
       expect(() => decodePreparedBundle(encodePreparedBundle({ capsule, definition }))).toThrow(/compiler/i);
     }
+  });
+});
+
+/** A seam that answers each git read with the win32 paths of `C:\\work\\repo`, as a Windows tool prints them. */
+function win32Seam(): ScopeGit {
+  return {
+    observe: async () => ({ kind: 'repository', toplevel: 'C:\\work\\repo', repository: 'C:\\work\\repo\\.git' }),
+    commitOf: async (_checkout, ref) =>
+      ref.startsWith('refs/tags/') ? { kind: 'absent' } : { kind: 'commit', commit: BASE_COMMIT },
+    isAncestor: async () => ({ kind: 'ancestor' }),
+  };
+}
+
+describe('prepare writes each path of the scope in POSIX form', () => {
+  /** The capsule contract refuses a win32 path with backslashes. This case shows the fault that the scope reads prevent. */
+  it('CapsuleScope_AWin32PathWithBackslashes_IsRefused', () => {
+    const parsed = CapsuleScopeSchema.safeParse({
+      repository: 'C:\\work\\repo\\.git', checkout: 'C:\\work\\repo', configDigest: 'a'.repeat(64),
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  /** The scope read changes each backslash to a slash, and the capsule contract accepts the result. */
+  it('ObserveScope_AWin32Seam_GivesPosixPathsThatTheCapsuleContractAccepts', async () => {
+    const git = win32Seam();
+    const outcome = await observeScope({
+      streamId: STREAM, repoRoot: 'C:\\work\\repo', baseRef: INTEGRATION_BRANCH, completedBlockers: {}, rows: [], git,
+    });
+    expect(outcome).toEqual({
+      ok: true,
+      observed: { checkout: 'C:/work/repo', repository: 'C:/work/repo/.git', baseCommit: BASE_COMMIT },
+    });
+    if (!outcome.ok) throw new Error('the scope read refused');
+    const { checkout, repository } = outcome.observed;
+    expect(CapsuleScopeSchema.safeParse({ repository, checkout, configDigest: 'a'.repeat(64) }).success).toBe(true);
+  });
+
+  /** The locate step gives the POSIX form too, so the scope read that takes its observation gives the same paths. */
+  it('LocateCheckout_AWin32Seam_GivesPosixPaths', async () => {
+    const git = win32Seam();
+    const located = await locateCheckout('C:\\work\\repo', git);
+    expect(located).toEqual({ ok: true, located: { kind: 'repository', toplevel: 'C:/work/repo', repository: 'C:/work/repo/.git' } });
+    if (!located.ok) throw new Error('the locate step refused');
+    const outcome = await observeScope({
+      streamId: STREAM, repoRoot: 'C:\\work\\repo', baseRef: INTEGRATION_BRANCH, completedBlockers: {}, rows: [], git,
+      located: located.located,
+    });
+    expect(outcome.ok && outcome.observed.checkout).toBe('C:/work/repo');
+  });
+
+  /** A mixed path and a path with a dot segment get one normalized form. */
+  it('ObserveScope_AMixedWin32Path_GivesOneNormalizedForm', async () => {
+    const git: ScopeGit = {
+      ...win32Seam(),
+      observe: async () => ({ kind: 'repository', toplevel: 'C:/work\\repo\\.', repository: 'c:\\work/repo\\sub\\..\\.git' }),
+    };
+    const outcome = await observeScope({
+      streamId: STREAM, repoRoot: 'C:\\work\\repo', baseRef: INTEGRATION_BRANCH, completedBlockers: {}, rows: [], git,
+    });
+    expect(outcome.ok && outcome.observed).toMatchObject({ checkout: 'C:/work/repo', repository: 'c:/work/repo/.git' });
+  });
+
+  /**
+   * On a Windows host, a seam prints the real checkout with backslashes, as the removed Windows nightly showed.
+   * The handler compiles a capsule, and its scope names the checkout in POSIX form.
+   */
+  it.skipIf(process.platform !== 'win32')('Prepare_AWin32SeamOnWindows_CompilesAPosixScope', async () => {
+    await seed();
+    const checkout = await tempDir('prepare-scope-win32-');
+    const backslashed = checkout.replace(/\//g, '\\');
+    const scopeGit: ScopeGit = {
+      ...seamAt(checkout),
+      observe: async () => ({ kind: 'repository', toplevel: backslashed, repository: `${backslashed}\\.git` }),
+    };
+    const receipt = receiptOf(await prepareFrom(checkout, { catalogInvariants: () => [], scopeGit }));
+    expect(receipt.capsule.settlementContract.scope).toMatchObject({ checkout, repository: `${checkout}/.git` });
   });
 });
