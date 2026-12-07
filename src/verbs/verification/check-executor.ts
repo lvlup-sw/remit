@@ -182,6 +182,7 @@ export interface LegRequest {
   readonly leg: number;
   readonly substitute?: Readonly<Record<string, string>>;
   readonly append?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** The workspace of one attempt. A replay gives the stored legs in order and starts no process. */
@@ -553,7 +554,8 @@ function liveSession(plan: CheckPlan, root: string, checkout: string, timeoutMs:
       const resolved = await resolution;
       let observation: LegObservation;
       if (resolved.kind === 'resolved') {
-        observation = await spawnLeg(resolved.path, argv, root, timeoutMs, env);
+        const legEnv = request.env === undefined ? env : { ...env, ...request.env };
+        observation = await spawnLeg(resolved.path, argv, root, timeoutMs, legEnv);
       } else {
         observation = { argv: [...argv], end: resolved.kind, exitCode: null, stdout: '', stderr: '', detail: resolved.detail };
       }

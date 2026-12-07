@@ -234,7 +234,7 @@ function parseLiteralValue(source: string, start: number): { value: unknown; end
 }
 
 /** Find the matching closing delimiter for `openChar` at `openPos`. */
-function findMatchingDelimiter(source: string, openPos: number, openChar: '{' | '(', closeChar: '}' | ')'): number | undefined {
+function findMatchingDelimiter(source: string, openPos: number, openChar: '{' | '(' | '<', closeChar: '}' | ')' | '>'): number | undefined {
   if (source[openPos] !== openChar) return undefined;
   let depth = 0;
   let index = openPos;
@@ -270,13 +270,71 @@ function canonicalizeCases(rawCases: readonly unknown[]): string[] {
   return rawCases.map((entry) => canonicalCheckJson(CheckJsonValueSchema.parse(entry)));
 }
 
+/** Skip comments and string literals to find top-level `defineApprovedCheck` call argument starts. */
+function findApprovedCheckCallOpenParens(source: string): number[] {
+  const parens: number[] = [];
+  let index = 0;
+  const len = source.length;
+  const isIdentChar = (ch: string | undefined): boolean =>
+    ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
+
+  while (index < len) {
+    const ch = source[index];
+    if (ch === '/' && source[index + 1] === '/') {
+      const end = source.indexOf('\n', index + 2);
+      index = end === -1 ? len : end + 1;
+      continue;
+    }
+    if (ch === '/' && source[index + 1] === '*') {
+      const end = source.indexOf('*/', index + 2);
+      index = end === -1 ? len : end + 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      index += 1;
+      while (index < len) {
+        if (source[index] === '\\') {
+          index += 2;
+          continue;
+        }
+        if (source[index] === quote) {
+          index += 1;
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    if (
+      source.startsWith('defineApprovedCheck', index) &&
+      !isIdentChar(source[index - 1]) &&
+      !isIdentChar(source[index + 'defineApprovedCheck'.length])
+    ) {
+      let cursor = skipTrivia(source, index + 'defineApprovedCheck'.length);
+      if (source[cursor] === '<') {
+        const closeAngle = findMatchingDelimiter(source, cursor, '<', '>');
+        if (closeAngle !== undefined) {
+          cursor = skipTrivia(source, closeAngle + 1);
+        }
+      }
+      if (source[cursor] === '(') {
+        parens.push(cursor);
+        index = cursor + 1;
+        continue;
+      }
+    }
+    index += 1;
+  }
+  return parens;
+}
+
 /** Extract structured check occurrences from defineApprovedCheck calls and JSON descriptors. */
 function structuredDescriptorOccurrences(source: string, propertyRef: string): string[][] {
   const occurrences: string[][] = [];
   const callRanges: { start: number; end: number }[] = [];
 
-  for (const match of source.matchAll(/\bdefineApprovedCheck\s*\(/g)) {
-    const openParen = match.index + match[0].length - 1;
+  for (const openParen of findApprovedCheckCallOpenParens(source)) {
     const argStart = skipTrivia(source, openParen + 1);
     if (source[argStart] !== '{') continue;
     const parsed = parseLiteralValue(source, argStart);
@@ -342,7 +400,16 @@ function findCallSpans(source: string, pattern: RegExp): Span[] {
 function findNamedBraceSpans(source: string, pattern: RegExp): Span[] {
   const spans: Span[] = [];
   for (const match of source.matchAll(pattern)) {
-    const openBrace = source.indexOf('{', match.index);
+    let searchFrom = match.index;
+    const parenIdx = source.indexOf('(', match.index);
+    const braceBeforeParen = source.indexOf('{', match.index);
+    if (parenIdx !== -1 && (braceBeforeParen === -1 || parenIdx < braceBeforeParen)) {
+      const closeParen = findMatchingDelimiter(source, parenIdx, '(', ')');
+      if (closeParen !== undefined) {
+        searchFrom = closeParen + 1;
+      }
+    }
+    const openBrace = source.indexOf('{', searchFrom);
     if (openBrace === -1) continue;
     const closeBrace = findMatchingDelimiter(source, openBrace, '{', '}');
     if (closeBrace === undefined) continue;

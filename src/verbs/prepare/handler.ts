@@ -633,7 +633,7 @@ async function approvedDesignAt(
     return { ok: false, refusal: { code: 'DESIGN_APPROVAL_MISMATCH', message: 'The design file differs from the approved bytes.' } };
   }
   try {
-    const validation = validateDesignRecord(read.snapshot, { unitReference });
+    const validation = validateDesignRecord(read.snapshot, { unitReference, requireBoundaryCoverage: true });
     if (!validation.passed) {
       return {
         ok: false,
@@ -1109,6 +1109,7 @@ async function prepareFromSnapshot(
     if (resolutionRefusal !== undefined) return refused(resolutionRefusal);
   }
   let overlayContext: ResolvedOverlayContext | undefined;
+  let overlayBaseCapsule: PreparedCapsuleReceipt['capsule'] | undefined;
   if (overlayInput !== undefined) {
     if (authority === undefined) {
       return refused({ code: 'PREPARED_AUTHORITY_INVALID', message: 'Cannot compile an overlay without a prior prepared capsule.' });
@@ -1139,6 +1140,7 @@ async function prepareFromSnapshot(
           message: `Overlay baseRootDigest ${overlayInput.baseRootDigest} does not match capsule v${baseVersion} root ${baseMerkle.rootDigest}.`,
         });
       }
+      overlayBaseCapsule = baseCapsule;
       overlayContext = { baseVersion, baseMerkle, declaredChangedTasks: overlayInput.changedTasks };
     } catch (error) {
       return preparedAuthorityRefusal(error);
@@ -1157,6 +1159,22 @@ async function prepareFromSnapshot(
     );
     if (!knowledge.ok) return refused(knowledge.refusal);
     batch = knowledge.batch;
+    if (overlayBaseCapsule !== undefined) {
+      const baseTaskMap = new Map(overlayBaseCapsule.graph.tasks.map((t) => [t.taskId, t]));
+      const reachedByOverlay = new Set<string>();
+      for (const res of overlayResolutions) {
+        if (res.taskId !== undefined) reachedByOverlay.add(res.taskId);
+        for (const id of res.appliesTo ?? []) reachedByOverlay.add(id);
+      }
+      batch = {
+        ...batch,
+        tasks: batch.tasks.map((task) => {
+          if (reachedByOverlay.has(task.taskId)) return task;
+          const priorContext = baseTaskMap.get(task.taskId)?.taskContext;
+          return priorContext === undefined ? task : { ...task, taskContext: priorContext };
+        }),
+      };
+    }
     decisionBinding = knowledge.decisions;
   }
   const enableMerkle = decisionBinding !== undefined

@@ -111,10 +111,10 @@ A decision or requirement that states a rule over inputs can carry a `check`. Fo
 { "id": "D-4", "question": "Badge: which text for a count over 99?", "default": "0 gives 0, 99 gives 99, 100 gives 99+, 1000 gives 99+.", "status": "approved", "tier": "recommended", "appliesTo": ["DR-1"], "round": 1,
   "check": { "kind": "testgen",
     "domain": { "input": { "kind": "integer", "min": "0", "max": "1000" }, "expected": { "kind": "string", "alphabet": "0123456789+", "minLength": 1, "maxLength": 4, "boundaryLengths": [1, 3] } },
-    "cases": [ { "input": "0", "expected": "0" }, { "input": "99", "expected": "99" }, { "input": "100", "expected": "99+" }, { "input": "1000", "expected": "99+" } ] } }
+    "cases": [ { "input": "0", "expected": "0" }, { "input": "1", "expected": "1" }, { "input": "99", "expected": "99" }, { "input": "100", "expected": "99+" }, { "input": "999", "expected": "99+" }, { "input": "1000", "expected": "99+" } ] } }
 ```
 
-A `testgen` check requires `cases` (2 to 256 rows when present) or `metamorphic` properties. Prepare and `validate-plan` refuse when a domain breaks a rule of testgen, a value is outside its domain, two rows have the same input, or boundary coverage is missing without `waiveBoundaryCoverage: true`. A decision that fixes one value has no domain. It gets no check, or a `test` check. The `propertyRef` of the testgen request is the reference of the decision or requirement. The request holds the table and metamorphic properties only, with no `generation`, because a generated row has no approved expected value.
+A `testgen` check requires `cases` (2 to 256 rows) and optional `metamorphic` properties. Prepare and `validate-plan` refuse when a domain breaks a rule of testgen, a value is outside its domain, two rows have the same input, or boundary coverage is missing without `waiveBoundaryCoverage: true`. A decision that fixes one value has no domain. It gets no check, or a `test` check. The `propertyRef` of the testgen request is the reference of the decision or requirement. The request holds the table and metamorphic properties only, with no `generation`, because a generated row has no approved expected value.
 
 ## The workflow block
 

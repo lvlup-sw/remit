@@ -4,7 +4,7 @@
  * runs the four specification lenses, prunes entailed questions, and ranks cards via submodular EVOI.
  */
 
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
 import type { EventStore } from '../../events/store.js';
@@ -45,11 +45,19 @@ function invalidInput(message: string): ToolResult {
   return { success: false, error: { code: 'INVALID_INPUT', message } };
 }
 
-function resolveContainedPath(repoRoot: string, targetPath: string): string | undefined {
+async function resolveContainedPath(repoRoot: string, targetPath: string): Promise<string | undefined> {
   const resolved = path.resolve(repoRoot, targetPath);
   const rel = path.relative(repoRoot, resolved);
   if (rel.startsWith('..') || path.isAbsolute(rel)) return undefined;
-  return resolved;
+  try {
+    const [realRoot, realTarget] = await Promise.all([realpath(repoRoot), realpath(resolved)]);
+    const realRel = path.relative(realRoot, realTarget);
+    if (realRel.startsWith('..') || path.isAbsolute(realRel)) return undefined;
+    return realTarget;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return resolved;
+    return undefined;
+  }
 }
 
 async function readRegularFile(filePath: string): Promise<string | undefined> {
@@ -118,17 +126,48 @@ async function loadPrecedentsFromStore(
     }
 
     const seenRefs = new Set<string>();
+    const normalizedSet = new Set(normalized);
     for (const streamId of streamIds) {
       const store = readDesignUnitStore(eventStore, streamId);
-      for (const unit of store.units) {
+      const currentVersion = store.units.reduce((max, u) => Math.max(max, u.designVersion), 0);
+      const currentUnits = store.units.filter((u) => u.designVersion === currentVersion);
+      const scopedTaskReqs = new Set<string>();
+      for (const u of currentUnits) {
+        if (u.kind !== 'task') continue;
+        const touches = Array.isArray((u as Record<string, unknown>)['touches'])
+          ? ((u as Record<string, unknown>)['touches'] as unknown[])
+              .filter((v): v is string => typeof v === 'string')
+              .map((v) => normalPath(v))
+          : [];
+        const taskMatches =
+          normalized.length === 0 ||
+          touches.some((t) =>
+            [...normalizedSet].some((s) => s === t || t.startsWith(`${s}/`) || s.startsWith(`${t}/`)),
+          );
+        if (!taskMatches) continue;
+        const impls = (u as Record<string, unknown>)['implements'];
+        if (Array.isArray(impls)) {
+          for (const reqId of impls) {
+            if (typeof reqId === 'string') scopedTaskReqs.add(reqId);
+          }
+        }
+      }
+      for (const unit of currentUnits) {
         if (seenRefs.has(unit.reference)) continue;
         const rows = eventStore.readDesignUnitStatesOf(unit.reference);
         const latest = rows.at(-1);
         if (!latest || !isLiveState(latest.state)) continue;
         seenRefs.add(unit.reference);
-        const intent = Object.fromEntries(
+        const rawIntent = Object.fromEntries(
           Object.entries(unit).filter(([key]) => !HEAD_FIELDS.has(key)),
         );
+        const appliesTo = Array.isArray(rawIntent['appliesTo'])
+          ? rawIntent['appliesTo'].filter((v): v is string => typeof v === 'string')
+          : [];
+        const linkedViaTask =
+          (unit.kind === 'requirement' && scopedTaskReqs.has(unit.id)) ||
+          appliesTo.some((target) => scopedTaskReqs.has(target));
+        const intent = linkedViaTask ? { ...rawIntent, __scopedMatch: true } : rawIntent;
         const latestResult = store.results
           .filter((entry) => entry.result.reference === unit.reference)
           .at(-1)?.result ?? null;
@@ -213,7 +252,7 @@ export async function handleAnalyzeDesign(
 
   let markdown = args.artifactContent ?? '';
   if (args.artifactContent === undefined && args.artifactPath !== undefined) {
-    const resolvedArtifact = resolveContainedPath(repoRoot, args.artifactPath);
+    const resolvedArtifact = await resolveContainedPath(repoRoot, args.artifactPath);
     if (!resolvedArtifact) {
       return invalidInput(`artifactPath '${args.artifactPath}' escapes repoRoot.`);
     }
@@ -233,7 +272,7 @@ export async function handleAnalyzeDesign(
     mockups.push({ path: 'inline-mockup.html', content: args.mockupContent });
   }
   for (const mockupPath of args.mockupPaths ?? []) {
-    const resolved = resolveContainedPath(repoRoot, mockupPath);
+    const resolved = await resolveContainedPath(repoRoot, mockupPath);
     if (!resolved) {
       warnings.push(`Skipped mockupPath outside repoRoot: ${mockupPath}`);
       continue;
@@ -260,7 +299,7 @@ export async function handleAnalyzeDesign(
 
   const sourceFiles: SourceFileArtifact[] = [];
   for (const relPath of scopeSet) {
-    const resolved = resolveContainedPath(repoRoot, relPath);
+    const resolved = await resolveContainedPath(repoRoot, relPath);
     if (!resolved) {
       warnings.push(`Skipped scope path outside repoRoot: ${relPath}`);
       continue;
@@ -275,7 +314,7 @@ export async function handleAnalyzeDesign(
 
   const testFiles: SourceFileArtifact[] = [];
   for (const relPath of testPathSet) {
-    const resolved = resolveContainedPath(repoRoot, relPath);
+    const resolved = await resolveContainedPath(repoRoot, relPath);
     if (!resolved) {
       warnings.push(`Skipped testFile path outside repoRoot: ${relPath}`);
       continue;

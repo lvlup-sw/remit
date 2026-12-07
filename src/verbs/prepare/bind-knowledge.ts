@@ -110,7 +110,16 @@ function effectiveTaskDecisions(
     if (res.taskId === source.id) return true;
     return res.appliesTo !== undefined && decisionReachesTask({ appliesTo: res.appliesTo }, source);
   });
-  const byId = new Map<string, OverlayDecisionResolution>(reachingResolutions.map((res) => [res.decisionId, res]));
+  const byId = new Map<string, OverlayDecisionResolution>();
+  for (const res of reachingResolutions) {
+    const existing = byId.get(res.decisionId);
+    if (existing !== undefined) {
+      throw new Error(
+        `Duplicate overlay resolution for decision '${res.decisionId}' on task '${source.id}'.`,
+      );
+    }
+    byId.set(res.decisionId, res);
+  }
   const merged: BoundDecisionEntry[] = [];
   const seen = new Set<string>();
   for (const decision of planDecisions) {

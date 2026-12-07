@@ -25,7 +25,11 @@ const decimalText = fc.oneof(
 const arrayLengthValue = fc.oneof(fc.integer({ min: 0, max: 8 }), fc.constantFrom(-1, 64, 65, 1.5));
 
 /** A length for string domains within the shared parity boundary or invalid in both schemas. */
-const stringLengthValue = fc.oneof(fc.integer({ min: 0, max: 8 }), fc.constantFrom(-1, 64, 4097, 1.5));
+const stringLengthValue = fc.oneof(
+  fc.integer({ min: 0, max: 8 }),
+  fc.integer({ min: 65, max: 4096 }),
+  fc.constantFrom(-1, 64, 4097, 1.5),
+);
 
 /** A text, with lone surrogates and repeated characters among the cases. */
 const text = fc.oneof(fc.string({ maxLength: 4 }), fc.constantFrom('aa', 'ab', '\uD800', 'a\uDC00', ''));

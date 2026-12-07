@@ -4,9 +4,13 @@
  * Verifies allowed file scope and emitted or structured test tables for bound decision and requirement checks.
  * Also verifies `baseRuns` coordinates, blobs, and argv, and runs positive and counterfactual perturbation checks locally.
  */
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 import { probeArgv } from '../../config/verification-profile.js';
 import { type RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
@@ -22,6 +26,8 @@ import {
 } from '../../workflow/design-record/decision-check.js';
 import { findPreparedCapsule, latestPreparedRecordOf } from '../prepare/prepared-record.js';
 import { compareCheckTables } from '../settle/check-tables.js';
+import { observeConstrainedClaimedTree } from '../settle/claimed-tree.js';
+import { classifyBaseFailure } from '../settle/oracle-perturbation.js';
 import { baseBreach, worktreeBreach } from '../settle/settle-scope.js';
 import {
   VerifyClaimInputSchema,
@@ -291,19 +297,35 @@ function checkClaimContracts(
     }
   }
   const delegatedIds = new Set(
-    capsule.graph.tasks
-      .find((t) => t.taskId === taskId)
-      ?.taskContext?.boundKnowledge?.delegatedChoices.map((c) => c.id)
-      .filter((id): id is string => id !== undefined) ?? [],
+    capsule.authority.delegatedDecisions
+      .map((d) => d.id)
+      .filter((id): id is string => id !== undefined),
   );
+  const taskBound = capsule.graph.tasks.find((t) => t.taskId === taskId)?.taskContext?.boundKnowledge;
+  const coveredDecisionIds = new Set([
+    ...(taskBound?.decisions.map((d) => {
+      const afterHash = d.reference.split('#')[1] ?? d.reference;
+      return afterHash.split('@')[0] ?? afterHash;
+    }) ?? []),
+    ...(taskBound?.checks?.map((c) => c.decisionId) ?? []),
+    ...(taskBound?.fileChecks?.map((f) => f.decisionId) ?? []),
+  ]);
   for (const entry of claim.rationale ?? []) {
     if (!delegatedIds.has(entry.delegatedDecision)) {
       issues.push({
         code: 'RATIONALE_NOT_DELEGATED',
         severity: 'error',
         unitId: entry.delegatedDecision,
-        message: `Rationale references '${entry.delegatedDecision}', which is not a delegated choice on '${taskId}'.`,
-        fix: `Reference an existing delegated decision ID from boundKnowledge.delegatedChoices.`,
+        message: `Rationale references '${entry.delegatedDecision}', which is not a delegated decision in the capsule.`,
+        fix: `Reference an existing delegated decision ID from capsule.authority.delegatedDecisions.`,
+      });
+    } else if (entry.decision !== undefined && !coveredDecisionIds.has(entry.decision)) {
+      issues.push({
+        code: 'RATIONALE_DECISION_NOT_COVERED',
+        severity: 'error',
+        unitId: entry.decision,
+        message: `Rationale references plan decision '${entry.decision}', which is not covered by task '${taskId}'.`,
+        fix: `Reference a plan decision ID covered by '${taskId}' or omit 'decision'.`,
       });
     }
   }
@@ -364,6 +386,12 @@ async function loadCandidateFiles(
   const files = new Map<string, string>(Object.entries(fileContents ?? {}));
   if (worktreePath === undefined) return files;
   const root = path.resolve(worktreePath);
+  let realRoot: string;
+  try {
+    realRoot = await realpath(root);
+  } catch {
+    return files;
+  }
   for (const rel of paths) {
     if (files.has(rel)) continue;
     const abs = path.resolve(root, rel);
@@ -372,7 +400,17 @@ async function loadCandidateFiles(
       continue;
     }
     try {
-      const content = await readFile(abs, 'utf8');
+      const realAbs = await realpath(abs);
+      const realRelative = path.relative(realRoot, realAbs);
+      if (
+        realRelative === '' ||
+        realRelative === '..' ||
+        realRelative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(realRelative)
+      ) {
+        continue;
+      }
+      const content = await readFile(realAbs, 'utf8');
       files.set(rel, content);
     } catch {
       continue;
@@ -418,10 +456,26 @@ export async function verifyClaimAgainstCapsule(
   }
 
   let scopeOk = true;
-  const worktreePath = input.worktreePath ?? (typeof input.claim.fields.worktreePath === 'string' ? input.claim.fields.worktreePath : undefined);
+  const claimWorktreePath = typeof input.claim.fields.worktreePath === 'string' ? input.claim.fields.worktreePath : undefined;
+  if (
+    input.worktreePath !== undefined &&
+    claimWorktreePath !== undefined &&
+    normalizedPath(input.worktreePath) !== normalizedPath(claimWorktreePath)
+  ) {
+    scopeOk = false;
+    issues.push({
+      code: 'WORKTREE_PATH_CONFLICT',
+      severity: 'error',
+      path: normalizedPath(input.worktreePath),
+      message: `worktreePath '${input.worktreePath}' conflicts with claim.fields.worktreePath '${claimWorktreePath}'.`,
+      fix: 'Supply the same isolated worktree path in both worktreePath and claim.fields.worktreePath.',
+    });
+  }
+  const worktreePath = input.worktreePath ?? claimWorktreePath;
   const branch = typeof input.claim.fields.branch === 'string' ? input.claim.fields.branch : undefined;
   const scope = capsule.settlementContract.scope;
   const verification = capsule.settlementContract.taskVerification?.[input.taskId];
+  let observedTreePaths: readonly string[] | undefined;
 
   if (worktreePath !== undefined && scope !== undefined) {
     const canonicalWt = normalizedPath(worktreePath);
@@ -447,6 +501,31 @@ export async function verifyClaimAgainstCapsule(
           fix: 'Ensure worktreePath points to an isolated git worktree root.',
         });
       } else {
+        if (input.changedFiles === undefined && observed.head !== undefined && verification?.baseCommit !== undefined) {
+          try {
+            const { stdout } = await execFileAsync('git', [
+              '-C',
+              worktreePath,
+              'diff',
+              '--name-only',
+              verification.baseCommit,
+              observed.head,
+            ]);
+            observedTreePaths = stdout
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter((line) => line.length > 0);
+          } catch {
+            scopeOk = false;
+            issues.push({
+              code: 'SCOPE_UNVERIFIED',
+              severity: 'error',
+              path: canonicalWt,
+              message: `Could not compute git diff from ${verification.baseCommit} to ${observed.head} in '${canonicalWt}'.`,
+              fix: 'Ensure the worktree holds both baseCommit and HEAD, or pass changedFiles explicitly.',
+            });
+          }
+        }
         const wtBreach = worktreeBreach(canonicalWt, branch, observed, {
           scope,
           ...(verification?.baseRef === undefined ? {} : { baseRef: verification.baseRef }),
@@ -486,11 +565,21 @@ export async function verifyClaimAgainstCapsule(
           });
         }
       }
+    } else if (input.changedFiles === undefined) {
+      scopeOk = false;
+      issues.push({
+        code: 'SCOPE_UNVERIFIED',
+        severity: 'error',
+        path: canonicalWt,
+        message: `Cannot verify changed files in '${canonicalWt}' because no worktree observer or changedFiles list was provided.`,
+        fix: 'Supply changedFiles or run verify-claim with a configured git worktree observer.',
+      });
     }
   }
 
+  const effectiveChangedFiles = input.changedFiles ?? observedTreePaths ?? [];
   const allowedFiles = new Set([...taskContext.files, ...taskContext.testFiles].map(normalizeRepoRelativePath));
-  for (const file of input.changedFiles ?? []) {
+  for (const file of effectiveChangedFiles) {
     const norm = normalizeRepoRelativePath(file);
     if (!allowedFiles.has(norm)) {
       scopeOk = false;
@@ -645,14 +734,14 @@ export async function verifyClaimAgainstCapsule(
         fix: 'Fix the test runner invocation so failure exit codes match verificationProfile.tests.probe.failureExitCodes.',
       });
     }
-    if (run.exitCode !== 0 && (run.baseFailureKind === 'missing-target' || run.baseFailureKind === 'runner-error')) {
+    if (run.exitCode !== 0 && run.baseFailureKind === 'runner-error') {
       baseRunsOk = false;
       issues.push({
         code: 'BASE_RUN_NOT_ASSERTION_KILL',
         severity: 'error',
         unitId: check.unitId,
-        message: `baseRuns['${check.unitId}'] failed with '${run.baseFailureKind}' instead of 'assertion-failed'.`,
-        fix: 'Ensure the test compiles and runs against the base commit and fails on the specification assertion itself.',
+        message: `baseRuns['${check.unitId}'] failed with '${run.baseFailureKind}' instead of 'assertion-failed' or 'missing-target'.`,
+        fix: 'Fix the test runner error so the test fails on an assertion or missing target against the base commit.',
       });
     }
   }
@@ -708,7 +797,16 @@ export async function verifyClaimAgainstCapsule(
           });
         }
         const counterfactual = perturbCheckValue(expectedDomain, pair.expected);
-        if (counterfactual === undefined || canonicalCheckJson(actual) !== canonicalCheckJson(counterfactual)) {
+        if (counterfactual === undefined) {
+          positiveOk = false;
+          issues.push({
+            code: 'COUNTERFACTUAL_UNAVAILABLE',
+            severity: 'error',
+            unitId: check.unitId,
+            message: `No distinct counterfactual value exists in expected domain for '${check.unitId}' on input ${canonicalCheckJson(pair.input)}.`,
+            fix: `Widen the expected CheckDomain for '${check.unitId}' so counterfactual perturbation can produce a distinct value.`,
+          });
+        } else if (canonicalCheckJson(actual) !== canonicalCheckJson(counterfactual)) {
           killedCases += 1;
         }
       }
@@ -731,29 +829,59 @@ export async function verifyClaimAgainstCapsule(
           fix: `Fix the implementation or test '${testPath}' until the positive probe passes (exit 0).`,
         });
       }
-      const perturbedCases = pairs.map((pair) => ({
-        input: pair.input,
-        expected: perturbCheckValue(expectedDomain, pair.expected) ?? pair.expected,
-      }));
-      const cf = await deps.runProbe({ unitId: check.unitId, testPath, mode: 'counterfactual', cases: perturbedCases });
-      const killedCases = cf.exitCode !== 0 ? pairs.length : 0;
-      const passed = pos.exitCode === 0 && killedCases === pairs.length;
-      if (cf.exitCode === 0) {
-        perturbationOk = false;
-        issues.push({
-          code: 'COUNTERFACTUAL_NOT_KILLED',
-          severity: 'error',
+      let killedCases = 0;
+      let counterfactualAvailable = true;
+      for (const pair of pairs) {
+        const counterfactual = perturbCheckValue(expectedDomain, pair.expected);
+        if (counterfactual === undefined) {
+          counterfactualAvailable = false;
+          perturbationOk = false;
+          issues.push({
+            code: 'COUNTERFACTUAL_UNAVAILABLE',
+            severity: 'error',
+            unitId: check.unitId,
+            path: testPath,
+            message: `No distinct counterfactual value exists in expected domain for '${check.unitId}' (${testPath}).`,
+            fix: `Widen the expected CheckDomain for '${check.unitId}' so counterfactual perturbation can produce a distinct value.`,
+          });
+          continue;
+        }
+        const cf = await deps.runProbe({
           unitId: check.unitId,
-          path: testPath,
-          message: `Counterfactual perturbation for '${check.unitId}' (${testPath}) still passed (exit 0); assertions are vacuous.`,
-          fix: `Strengthen assertions in '${testPath}' so perturbed expected values fail the test.`,
+          testPath,
+          mode: 'counterfactual',
+          cases: [{ input: pair.input, expected: counterfactual }],
         });
+        const failureKind =
+          cf.exitCode !== 0 && cf.output.trim().length > 0
+            ? classifyBaseFailure(cf.output, cf.exitCode)
+            : undefined;
+        if (cf.exitCode !== 0 && failureKind !== 'runner-error') {
+          killedCases += 1;
+        } else {
+          perturbationOk = false;
+          issues.push({
+            code: failureKind === 'runner-error' ? 'COUNTERFACTUAL_RUNNER_ERROR' : 'COUNTERFACTUAL_NOT_KILLED',
+            severity: 'error',
+            unitId: check.unitId,
+            path: testPath,
+            message:
+              failureKind === 'runner-error'
+                ? `Counterfactual perturbation for '${check.unitId}' (${testPath}) failed with a runner error instead of an assertion failure.`
+                : `Counterfactual perturbation for '${check.unitId}' (${testPath}) still passed (exit 0); assertions are vacuous.`,
+            fix:
+              failureKind === 'runner-error'
+                ? `Fix the test runner invocation for '${testPath}' so perturbed cases fail on specification assertions.`
+                : `Strengthen assertions in '${testPath}' so perturbed expected values fail the test.`,
+          });
+        }
       }
+      const passed = pos.exitCode === 0 && counterfactualAvailable && killedCases === pairs.length;
       perturbationSummaries.push({ unitKind: check.unitKind, unitId: check.unitId, totalCases: pairs.length, killedCases, passed });
       continue;
     }
 
-    const baseRun = check.unitKind === 'decision' ? baseRunById.get(check.unitId) : undefined;
+    const baseRun = baseRunById.get(check.unitId);
     if (baseRun?.perturbation !== undefined) {
       const summary = baseRun.perturbation;
       const passed = summary.passed && summary.killedCases >= summary.totalCases && summary.totalCases >= pairs.length;
@@ -844,6 +972,21 @@ export async function handleVerifyClaim(
     capsule = found.capsule;
   }
 
-  const output = await verifyClaimAgainstCapsule(capsule, input, deps);
+  const scope = capsule.settlementContract.scope;
+  const baseCommit = capsule.settlementContract.taskVerification?.[input.taskId]?.baseCommit;
+  const effectiveDeps: VerifyClaimDeps =
+    deps.observeWorktree === undefined && ctx !== undefined && scope !== undefined && baseCommit !== undefined
+      ? {
+          ...deps,
+          observeWorktree: (dir: string) =>
+            (ctx.treeObserver ?? ((d: string, b: string, r?: string) => observeConstrainedClaimedTree(d, b, r, 'immutable')))(
+              dir,
+              baseCommit,
+              scope.repository,
+            ),
+        }
+      : deps;
+
+  const output = await verifyClaimAgainstCapsule(capsule, input, effectiveDeps);
   return { success: true, data: output };
 }

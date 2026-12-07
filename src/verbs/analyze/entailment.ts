@@ -106,28 +106,57 @@ function candidateTopicTokens(candidate: CandidateQuestion): Set<string> {
   return tokenizeConcepts(`${candidate.question} ${inputText}`);
 }
 
-function hasExplicitResolutionMatch(candidateTokens: ReadonlySet<string>, ruleText: string, ruleTokens: ReadonlySet<string>): boolean {
+function hasExplicitResolutionMatch(
+  candidate: CandidateQuestion,
+  candidateTokens: ReadonlySet<string>,
+  ruleText: string,
+  ruleTokens: ReadonlySet<string>,
+): boolean {
   const overlap = tokenOverlapCount(candidateTokens, ruleTokens);
   if (overlap < 3) return false;
   const coverage = overlap / Math.max(1, Math.min(candidateTokens.size, 8));
   if (coverage < 0.42) return false;
-  return /\b(?:must|shall|always|never|reject|refuse|return|preserve|unchanged|default|clamp|throw|required|optional|idempotent|deterministic|inclusive|exclusive|expect|assert|tobe|toequal|tothrow)\b|<=|>=|!==|===/i.test(ruleText);
+  const hasNormative = /\b(?:must|shall|always|never|reject|refuse|return|preserve|unchanged|default|clamp|throw|required|optional|idempotent|deterministic|inclusive|exclusive|expect|assert|tobe|toequal|tothrow)\b|<=|>=|!==|===/i.test(ruleText);
+  if (!hasNormative) return false;
+
+  const inputTokens = tokenizeConcepts(JSON.stringify(candidate.contrast.input));
+  const outcomeTokensA = tokenizeConcepts(candidate.contrast.optionA);
+  const outcomeTokensB = tokenizeConcepts(candidate.contrast.optionB);
+  const addressesInput = inputTokens.size === 0 || tokenOverlapCount(inputTokens, ruleTokens) >= 1;
+  const distinguishesOutcome =
+    tokenOverlapCount(outcomeTokensA, ruleTokens) >= 2 ||
+    tokenOverlapCount(outcomeTokensB, ruleTokens) >= 2;
+  return addressesInput && distinguishesOutcome;
 }
 
 function readPrecedentBody(unit: DesignUnitView): string {
   const intent = unit.intent ?? {};
+  const result = unit.result ?? {};
+  const isDelegated = unit.kind === 'decision' && (intent['status'] === 'delegated' || intent['delegated'] === true);
+  const recordedChoices = Array.isArray(result['choices'])
+    ? result['choices'].filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+    : [];
+
+  if (isDelegated && recordedChoices.length === 0) {
+    return '';
+  }
+
   const parts: string[] = [unit.title];
-  const intentKeys: readonly string[] = ['text', 'question', 'answer', 'default', 'instructions', 'summary'];
+  const intentKeys: readonly string[] = isDelegated
+    ? ['text', 'question', 'instructions', 'summary']
+    : ['text', 'question', 'answer', 'default', 'instructions', 'summary'];
   for (const key of intentKeys) {
     const val = intent[key];
     if (typeof val === 'string' && val.trim().length > 0) parts.push(val);
+  }
+  for (const choice of recordedChoices) {
+    parts.push(choice);
   }
   if (Array.isArray(intent['acceptance'])) {
     for (const item of intent['acceptance']) {
       if (typeof item === 'string') parts.push(item);
     }
   }
-  const result = unit.result ?? {};
   const resultKeys: readonly string[] = ['summary', 'decision', 'rationale'];
   for (const key of resultKeys) {
     const val = result[key];
@@ -140,13 +169,18 @@ function unitTouchesScope(unit: DesignUnitView, scopeFiles: readonly string[], m
   if (scopeFiles.length === 0) return true;
   const normalizedScope = scopeFiles.map((s) => normalPath(s));
   const intent = unit.intent ?? {};
+  if (intent['__scopedMatch'] === true) return true;
   const touchesRaw = Array.isArray(intent['touches'])
     ? intent['touches'].filter((v): v is string => typeof v === 'string').map((v) => normalPath(v))
     : [];
 
   if (touchesRaw.length > 0) {
     for (const touched of touchesRaw) {
-      if (normalizedScope.some((s) => s === touched || touched.startsWith(s) || s.startsWith(touched))) {
+      if (
+        normalizedScope.some(
+          (s) => s === touched || touched.startsWith(`${s}/`) || s.startsWith(`${touched}/`),
+        )
+      ) {
         return true;
       }
     }
@@ -172,7 +206,11 @@ function statementsConflict(textA: string, textB: string): boolean {
   if (overlap < 2) return false;
 
   for (const [strictRe, permissiveRe] of POLARITY_PAIRS) {
-    if ((strictRe.test(textA) && permissiveRe.test(textB)) || (permissiveRe.test(textA) && strictRe.test(textB))) {
+    const aStrict = strictRe.test(textA);
+    const aPermissive = permissiveRe.test(textA);
+    const bStrict = strictRe.test(textB);
+    const bPermissive = permissiveRe.test(textB);
+    if ((aStrict && !aPermissive && bPermissive && !bStrict) || (aPermissive && !aStrict && bStrict && !bPermissive)) {
       return true;
     }
   }
@@ -197,13 +235,16 @@ function parseTestAssertions(testFiles: readonly { readonly path: string; readon
       if (!match) return;
       const title = match[2] ?? '';
       const windowLines = lines.slice(idx, Math.min(lines.length, idx + 25)).join('\n');
-      if (!/\b(?:expect|assert)\b/.test(windowLines)) return;
+      const assertionLines = windowLines
+        .split(/\r?\n/)
+        .filter((line) => /\b(?:expect|assert)\b/.test(line) && !/expect\(\s*(?:true|false|\d+|['"`][^'"`]*['"`]|\{[^}]*\})\s*\)\.to(?:Be|Equal|StrictEqual)\(\s*(?:true|false|\d+|['"`][^'"`]*['"`]|\{[^}]*\})\s*\)/.test(line));
+      if (assertionLines.length === 0) return;
       assertions.push({
         filePath: file.path,
         line: idx + 1,
         title,
-        body: windowLines,
-        tokens: tokenizeConcepts(`${title} ${windowLines}`),
+        body: assertionLines.join('\n'),
+        tokens: tokenizeConcepts(`${title} ${assertionLines.join(' ')}`),
       });
     });
   }
@@ -289,7 +330,7 @@ export function pruneEntailedCandidates(
     const topicTokens = candidateTopicTokens(candidate);
 
     const matchingPrecedent = precedentEntries.find(
-      (p) => !proposedSupersedesMap.has(p.unit.reference) && hasExplicitResolutionMatch(coreTokens, p.body, p.tokens),
+      (p) => !proposedSupersedesMap.has(p.unit.reference) && hasExplicitResolutionMatch(candidate, coreTokens, p.body, p.tokens),
     );
     if (matchingPrecedent) {
       matchingPrecedent.answeredQuestions.add(candidate.question);
@@ -304,7 +345,7 @@ export function pruneEntailedCandidates(
     }
 
     const matchingArtifactRule = artifactRules.find((rule) =>
-      hasExplicitResolutionMatch(coreTokens, rule.text, rule.tokens),
+      hasExplicitResolutionMatch(candidate, coreTokens, rule.text, rule.tokens),
     );
     if (matchingArtifactRule) {
       pruned.push({
@@ -320,7 +361,10 @@ export function pruneEntailedCandidates(
     const matchingTest = testAssertions.find((test) => {
       const overlap = tokenOverlapCount(topicTokens, test.tokens);
       const coverage = overlap / Math.max(1, Math.min(topicTokens.size, 6));
-      return overlap >= 3 && coverage >= 0.45;
+      if (overlap < 3 || coverage < 0.45) return false;
+      const bodyTokens = tokenizeConcepts(test.body);
+      const inputTokens = tokenizeConcepts(JSON.stringify(candidate.contrast.input));
+      return inputTokens.size === 0 || tokenOverlapCount(inputTokens, bodyTokens) >= 1 || tokenOverlapCount(topicTokens, bodyTokens) >= 2;
     });
     if (matchingTest) {
       pruned.push({

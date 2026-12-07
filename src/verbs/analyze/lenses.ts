@@ -267,6 +267,28 @@ function extractNormativeLines(body: string): string[] {
   return lines.filter((line) => NORMATIVE_LINE_RE.test(line) && !HEDGE_RE.test(line));
 }
 
+/** Extract prose text from non-code mdast nodes in `[startOffset, endOffset)` so fenced code examples never become artifact rules. */
+function extractProseText(
+  tree: ReturnType<typeof fromMarkdown>,
+  markdown: string,
+  rangeStart: number,
+  rangeEnd: number,
+): string {
+  const parts: string[] = [];
+  for (const node of tree.children) {
+    if (node.type === 'code') continue;
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) continue;
+    if (end <= rangeStart || start >= rangeEnd) continue;
+    const sliceStart = Math.max(start, rangeStart);
+    const sliceEnd = Math.min(end, rangeEnd);
+    const chunk = markdown.slice(sliceStart, sliceEnd).trim();
+    if (chunk.length > 0) parts.push(chunk);
+  }
+  return parts.join('\n');
+}
+
 /** Parses Markdown headings, normative rules, file paths, UI states, and `remit-plan` blocks. */
 export function parseMarkdownArtifact(markdown: string): ParsedMarkdownArtifact {
   const tree = fromMarkdown(markdown);
@@ -291,21 +313,34 @@ export function parseMarkdownArtifact(markdown: string): ParsedMarkdownArtifact 
 
   const sections: ParsedMarkdownSection[] = [];
   if (headings.length === 0) {
+    const prose = extractProseText(tree, markdown, 0, markdown.length);
     sections.push({
       heading: 'Document',
       slug: 'document',
       body: markdown.trim(),
-      normativeLines: extractNormativeLines(markdown),
+      normativeLines: extractNormativeLines(prose),
     });
   } else {
+    const firstStart = headings[0]!.start;
+    const introBody = markdown.slice(0, firstStart).trim();
+    if (introBody.length > 0) {
+      const introProse = extractProseText(tree, markdown, 0, firstStart);
+      sections.push({
+        heading: 'Overview',
+        slug: 'overview',
+        body: introBody,
+        normativeLines: extractNormativeLines(introProse),
+      });
+    }
     headings.forEach((heading, idx) => {
       const nextStart = headings[idx + 1]?.start ?? markdown.length;
       const body = markdown.slice(heading.end, nextStart).trim();
+      const prose = extractProseText(tree, markdown, heading.end, nextStart);
       sections.push({
         heading: heading.title,
         slug: slugify(heading.title),
         body,
-        normativeLines: extractNormativeLines(body),
+        normativeLines: extractNormativeLines(prose),
       });
     });
   }
@@ -564,27 +599,42 @@ function extractBoundaryCandidates(
     });
   }
 
-  const limitMatch = /\b(limit|max|cap|budget|threshold|pageSize|quota|count|length|size)\b[^\n.]{0,40}?(\d+)/i.exec(fullText);
-  if (limitMatch || /\b(?:min|max|limit|budget|threshold|cap|pageSize)\b/i.test(fullText)) {
-    const fieldName = limitMatch?.[1] ?? 'limit';
-    const boundVal = limitMatch?.[2] ? Number(limitMatch[2]) : 100;
+  const limitFieldMatch = /\b(limit|max|cap|budget|threshold|pageSize|quota|count|length|size)\b/i.exec(fullText);
+  const explicitMaxMatch =
+    /\b(?:maximum|max|cap|at most|up to|no more than)\s+(?:of\s+)?(\d+)\b/i.exec(fullText) ??
+    /\b(?:maximum|max|cap)\s*[:=]\s*(\d+)\b/i.exec(fullText);
+  if (limitFieldMatch || explicitMaxMatch) {
+    const fieldName = limitFieldMatch?.[1] ?? 'limit';
+    const boundVal = explicitMaxMatch?.[1] ? Number(explicitMaxMatch[1]) : undefined;
     const targets = resolveTargets([fieldName, 'limit', 'page', 'budget'], context, 'numeric-bound');
     out.push({
       id: makeCandidateId('boundary', `negative-or-zero-${fieldName}`),
       lens: 'boundary',
-      question: `For ${fieldName} <= 0 (such as 0 or -1), must the boundary reject with INVALID_INPUT or clamp to a fallback default?`,
+      question:
+        boundVal === undefined
+          ? `For ${fieldName} <= 0 (such as 0 or -1) and its unspecified upper bound, must invalid values reject with INVALID_INPUT or clamp?`
+          : `For ${fieldName} <= 0 (such as 0 or -1) up to maximum ${boundVal}, must the boundary reject with INVALID_INPUT or clamp to a fallback default?`,
       default: `Reject ${fieldName} <= 0 with INVALID_INPUT instead of clamping silently.`,
       contrast: {
         input: { [fieldName]: -1 },
         optionA: `Reject ${fieldName} <= 0 with INVALID_INPUT.`,
         optionB: `Clamp ${fieldName} <= 0 to default 1 or treat as unbounded.`,
-        frame: `Positive values within [1, ${boundVal}] behave identically.`,
+        frame:
+          boundVal === undefined
+            ? `Positive values within the valid range of ${fieldName} behave identically.`
+            : `Positive values within [1, ${boundVal}] behave identically.`,
       },
       appliesTo: targets,
       suggestedCheck: {
         kind: 'testgen',
-        summary: `Test ${fieldName} at -1, 0, 1, ${boundVal}, and ${boundVal + 1}.`,
-        boundaryInputs: [{ [fieldName]: -1 }, { [fieldName]: 0 }, { [fieldName]: 1 }, { [fieldName]: boundVal + 1 }],
+        summary:
+          boundVal === undefined
+            ? `Test ${fieldName} at -1, 0, 1, and its upper bound.`
+            : `Test ${fieldName} at -1, 0, 1, ${boundVal}, and ${boundVal + 1}.`,
+        boundaryInputs:
+          boundVal === undefined
+            ? [{ [fieldName]: -1 }, { [fieldName]: 0 }, { [fieldName]: 1 }]
+            : [{ [fieldName]: -1 }, { [fieldName]: 0 }, { [fieldName]: 1 }, { [fieldName]: boundVal + 1 }],
       },
       ambiguityProb: 0.78,
       strictPrior: 0.85,
@@ -593,21 +643,42 @@ function extractBoundaryCandidates(
     });
 
     out.push({
-      id: makeCandidateId('boundary', `exact-upper-bound-${fieldName}-${boundVal}`),
+      id: makeCandidateId('boundary', `exact-upper-bound-${fieldName}-${boundVal ?? 'unspecified'}`),
       lens: 'boundary',
-      question: `At the exact upper bound ${fieldName} = ${boundVal} vs ${boundVal + 1}, is ${boundVal} inclusive and how is ${boundVal + 1} handled?`,
-      default: `Treat ${boundVal} as inclusive (<= ${boundVal}) and reject ${boundVal + 1} with INVALID_INPUT.`,
+      question:
+        boundVal === undefined
+          ? `What is the explicit upper bound for ${fieldName}, and how are values above it handled?`
+          : `At the exact upper bound ${fieldName} = ${boundVal} vs ${boundVal + 1}, is ${boundVal} inclusive and how is ${boundVal + 1} handled?`,
+      default:
+        boundVal === undefined
+          ? `Enforce an explicit upper bound for ${fieldName} and reject overflow with INVALID_INPUT.`
+          : `Treat ${boundVal} as inclusive (<= ${boundVal}) and reject ${boundVal + 1} with INVALID_INPUT.`,
       contrast: {
-        input: { [fieldName]: boundVal + 1 },
-        optionA: `Include ${boundVal} and reject ${boundVal + 1} with an explicit boundary error.`,
-        optionB: `Truncate or clamp ${boundVal + 1} silently down to ${boundVal}.`,
-        frame: `Values strictly below ${boundVal} are unaffected.`,
+        input: boundVal === undefined ? { [fieldName]: 'above-max' } : { [fieldName]: boundVal + 1 },
+        optionA:
+          boundVal === undefined
+            ? `Enforce an explicit documented maximum for ${fieldName} and reject overflow with INVALID_INPUT.`
+            : `Include ${boundVal} and reject ${boundVal + 1} with an explicit boundary error.`,
+        optionB:
+          boundVal === undefined
+            ? `Leave ${fieldName} unbounded or clamp silently.`
+            : `Truncate or clamp ${boundVal + 1} silently down to ${boundVal}.`,
+        frame:
+          boundVal === undefined
+            ? `Values within the normal operating range of ${fieldName} behave identically.`
+            : `Values strictly below ${boundVal} are unaffected.`,
       },
       appliesTo: targets,
       suggestedCheck: {
         kind: 'testgen',
-        summary: `Check off-by-one inclusivity at ${boundVal} and overflow at ${boundVal + 1}.`,
-        boundaryInputs: [{ [fieldName]: boundVal }, { [fieldName]: boundVal + 1 }],
+        summary:
+          boundVal === undefined
+            ? `Check explicit upper-bound enforcement for ${fieldName}.`
+            : `Check off-by-one inclusivity at ${boundVal} and overflow at ${boundVal + 1}.`,
+        boundaryInputs:
+          boundVal === undefined
+            ? [{ [fieldName]: 1 }]
+            : [{ [fieldName]: boundVal }, { [fieldName]: boundVal + 1 }],
       },
       ambiguityProb: 0.74,
       strictPrior: 0.78,
@@ -890,7 +961,10 @@ function extractCrossArtifactCandidates(
 
   for (const sym of sources.symbols) {
     if (sym.kind === 'type' && sym.unionVariants.length >= 2) {
-      const missingVariants = sym.unionVariants.filter((variant) => !lowerMd.includes(variant.toLowerCase()));
+      const missingVariants = sym.unionVariants.filter((variant) => {
+        const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return !new RegExp(`\\b${escaped}\\b`, 'i').test(context.markdown);
+      });
       if (missingVariants.length > 0 && missingVariants.length < sym.unionVariants.length) {
         const targets = resolveTargets([sym.name, ...missingVariants], context, sym.filePath);
         out.push({
@@ -930,7 +1004,7 @@ function extractCrossArtifactCandidates(
             question: `Field "${field.name}" is required in HTML mockup (${control.sourcePath}) but optional in TS interface ${sym.name} (${sym.filePath}). Which is authoritative?`,
             default: `Align ${sym.name}.${field.name} and mockup validation so both enforce the same requiredness.`,
             contrast: {
-              input: { [field.name]: null },
+              input: {},
               optionA: `Make ${field.name} strictly required in both ${sym.name} and API validation.`,
               optionB: `Keep ${field.name} optional in ${sym.name} and remove required attribute from mockup.`,
               frame: `Requests providing a valid ${field.name} behave identically.`,
@@ -1094,7 +1168,14 @@ function normalizeModelCandidate(
   const lens = raw.lens ?? fallbackLens;
   if (typeof raw.question !== 'string' || raw.question.trim().length === 0) return undefined;
   if (typeof raw.default !== 'string' || raw.default.trim().length === 0) return undefined;
-  if (typeof raw.contrast?.optionA !== 'string' || typeof raw.contrast?.optionB !== 'string' || typeof raw.contrast?.frame !== 'string') {
+  if (
+    typeof raw.contrast?.optionA !== 'string' ||
+    raw.contrast.optionA.trim().length === 0 ||
+    typeof raw.contrast?.optionB !== 'string' ||
+    raw.contrast.optionB.trim().length === 0 ||
+    typeof raw.contrast?.frame !== 'string' ||
+    raw.contrast.frame.trim().length === 0
+  ) {
     return undefined;
   }
   const appliesTo = raw.appliesTo.filter((t) => t.trim().length > 0);
@@ -1105,7 +1186,7 @@ function normalizeModelCandidate(
     question: raw.question.trim(),
     default: raw.default.trim(),
     contrast: {
-      input: raw.contrast.input ?? {},
+      input: raw.contrast.input === undefined ? {} : raw.contrast.input,
       optionA: raw.contrast.optionA.trim(),
       optionB: raw.contrast.optionB.trim(),
       frame: raw.contrast.frame.trim(),
@@ -1146,7 +1227,7 @@ export async function extractLensCandidates(
   let modelUsed = false;
   const sampled: CandidateQuestion[] = [];
 
-  if (options.modelProvider !== undefined && options.useModelSampling !== false) {
+  if (options.modelProvider !== undefined && options.useModelSampling === true) {
     modelUsed = true;
     for (const lens of LENS_CATEGORIES) {
       try {
@@ -1159,6 +1240,7 @@ export async function extractLensCandidates(
         for (const item of rawList) {
           const normalized = normalizeModelCandidate(item, lens, context);
           if (normalized) sampled.push(normalized);
+          else warnings.push(`Skipped invalid model sample for ${lens} lens (${options.modelProvider.name}).`);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

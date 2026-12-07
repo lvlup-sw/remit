@@ -31,7 +31,7 @@ export type DecisionRun = BaseDecisionRun;
 export const CheckedDecisionSchema = z.strictObject({
   decisionId: z.string().min(1), taskId: z.string().min(1), baseCommit: gitObject,
   testPath: z.string().min(1).max(512), testBlob: gitObject, repository: z.string().min(1),
-  baseOutcome: z.enum(['passed', 'failed']), finalCommit: gitObject, finalObservation: z.string().regex(/^[0-9a-f]{64}$/),
+  baseOutcome: z.enum(['passed', 'failed']).optional(), finalCommit: gitObject, finalObservation: z.string().regex(/^[0-9a-f]{64}$/),
   baseFailureKind: BaseFailureKindSchema.optional(),
   perturbation: PerturbationSummarySchema.optional(),
 });

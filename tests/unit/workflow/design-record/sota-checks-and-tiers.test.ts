@@ -224,23 +224,33 @@ describe('expanded CheckDomain, metamorphic properties, and boundary coverage (P
     ]);
   });
 
-  it('supports metamorphic specs without human expected labels and binds them into testgen requests', () => {
+  it('supports metamorphic specs with concrete cases, binds them into testgen requests, and rejects zero-case metamorphic checks', () => {
     const metaCheck: TestgenDecisionCheck = {
       kind: 'testgen',
       domain: {
         input: { kind: 'string', alphabet: 'abc', minLength: 0, maxLength: 200, boundaryLengths: [0, 1, 139, 140, 141] },
         expected: { kind: 'string', alphabet: 'abc', minLength: 0, maxLength: 200 },
       },
-      cases: [],
+      cases: [
+        { input: 'a', expected: 'a' },
+        { input: 'ab', expected: 'ab' },
+      ],
+      waiveBoundaryCoverage: true,
       metamorphic: ['idempotent', 'preserves-unmentioned-keys'],
     };
     expect(unitCheckProblems(metaCheck)).toEqual([]);
+    expect(unitCheckProblems({ ...metaCheck, cases: [] })).toEqual([
+      'A testgen check needs at least two cases. A decision that fixes one value takes a test check or no check.',
+    ]);
     expect(checkTestgenRequest('feat#D-1@1', metaCheck)).toEqual({
       contractVersion: 2,
       propertyRef: 'feat#D-1@1',
       assumptions: [],
       domain: { kind: 'record', fields: { input: metaCheck.domain.input, expected: metaCheck.domain.expected } },
-      cases: [],
+      cases: [
+        { input: 'a', expected: 'a' },
+        { input: 'ab', expected: 'ab' },
+      ],
       metamorphic: ['idempotent', 'preserves-unmentioned-keys'],
     });
 
@@ -255,6 +265,8 @@ describe('expanded CheckDomain, metamorphic properties, and boundary coverage (P
         check: {
           kind: 'testgen',
           domain: metaCheck.domain,
+          cases: metaCheck.cases,
+          waiveBoundaryCoverage: true,
           metamorphic: ['idempotent', 'order-invariant', 'monotonic'],
         },
       }],

@@ -420,6 +420,8 @@ describe('SOTA multi-dimensional benchmarks for Priorities 6 and 7', () => {
     writes.clear();
     const shares: number[] = [];
     const times: number[] = [];
+    const precedentShares: number[] = [];
+    const precedentTimes: number[] = [];
 
     for (const record of records) {
       const hybridTask = await timedDesignRead({
@@ -438,8 +440,8 @@ describe('SOTA multi-dimensional benchmarks for Priorities 6 and 7', () => {
         match: 'semantic',
         verified: true,
       });
-      shares.push(hybridTask.bytes / record.bytes);
-      times.push(hybridTask.ms);
+      precedentShares.push(hybridTask.bytes / record.bytes);
+      precedentTimes.push(hybridTask.ms);
 
       const hybridFiles = await timedDesignRead({
         files: [record.webhookFile],
@@ -449,8 +451,8 @@ describe('SOTA multi-dimensional benchmarks for Priorities 6 and 7', () => {
       const filePrecedents = hybridFiles.data.precedents as { reference: string; match: string; verified?: boolean }[];
       expect(filePrecedents.some((p) => p.reference === 'ledger-v1#D-ledger@1' && p.verified === true)).toBe(true);
       expect(filePrecedents.some((p) => p.reference === 'payments-v1#D-replay@1' && p.verified === true)).toBe(true);
-      shares.push(hybridFiles.bytes / record.bytes);
-      times.push(hybridFiles.ms);
+      precedentShares.push(hybridFiles.bytes / record.bytes);
+      precedentTimes.push(hybridFiles.ms);
 
       for (const taskId of [`T-${Math.ceil(record.taskCount / 2)}`, `T-${record.taskCount}`]) {
         const read = await timedDesignRead({ featureId: record.stream, taskId });
@@ -465,11 +467,13 @@ describe('SOTA multi-dimensional benchmarks for Priorities 6 and 7', () => {
 
     const semanticOnly = await timedDesignRead({ intentQuery: 'duplicate webhook retry' });
     expect((semanticOnly.data.heads as { reference: string }[]).map((h) => h.reference)).toContain('payments-v1#D-replay@1');
-    times.push(semanticOnly.ms);
+    precedentTimes.push(semanticOnly.ms);
 
     expect(writeCount()).toBe(0);
     expect(median(shares)).toBeLessThanOrEqual(MAX_MEDIAN_SHARE);
     expect(median(times)).toBeLessThanOrEqual(MAX_MEDIAN_MS);
+    expect(median(precedentShares)).toBeLessThanOrEqual(MAX_MEDIAN_SHARE);
+    expect(median(precedentTimes)).toBeLessThanOrEqual(MAX_MEDIAN_MS);
   }, CASE_TIMEOUT_MS);
 
   /** Measure Merkle slice digest computation and single-slice diff isolation across large capsules. */

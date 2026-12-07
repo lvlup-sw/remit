@@ -498,8 +498,23 @@ async function expandSelectionWithPrecedents(
   }));
 
   if (options.includeNeighbors && seedFiles.length > 0) {
-    const candidateFiles = readDesignUnitTouchedPaths(eventStore);
+    const candidateFiles =
+      options.scopeFeature !== undefined
+        ? [...new Set(cache.of(options.scopeFeature).units.flatMap(u => (u.kind === 'task' ? u.touches : [])))]
+        : readDesignUnitTouchedPaths(eventStore);
     const neighborhood = await expandImportNeighborhood({ cwd: options.cwd, files: seedFiles, candidateFiles });
+    if (base.read === 'current') {
+      for (let i = units.length - 1; i >= 0; i -= 1) {
+        const latest = eventStore.readDesignUnitStatesOf(units[i]!.reference).at(-1);
+        if (latest !== undefined && !isLiveState(latest.state)) {
+          const removedRef = units[i]!.reference;
+          units.splice(i, 1);
+          seen.delete(removedRef);
+          const pIdx = precedents.findIndex(p => p.reference === removedRef);
+          if (pIdx !== -1) precedents.splice(pIdx, 1);
+        }
+      }
+    }
     const neighborFiles = neighborhood.neighbors.map(entry => entry.file);
     for (const { unit, matchedFile } of liveUnitsForNeighborFiles(neighborFiles, options.scopeFeature, seen, eventStore, cache)) {
       if (seen.has(unit.reference)) continue;
@@ -552,17 +567,7 @@ async function selectFindHybrid(
   const limit = args.limit ?? DEFAULT_FIND_LIMIT;
   const useHybridExplicit = args.intentQuery !== undefined || args.includeNeighbors === true;
   if (!useHybridExplicit) {
-    const exact = selectFind(query, feature, limit, eventStore, cache);
-    if (exact.units.length > 0 || query.trim().length === 0) return exact;
-    const fallback = runHybridPrecedentSearch(query, { feature, limit, liveOnly: false }, eventStore, cache);
-    if (fallback.length === 0) return exact;
-    return {
-      read: 'find',
-      as: 'heads',
-      units: fallback.map(entry => entry.unit),
-      precedents: fallback.map(entry => entry.precedent),
-      emptyMessage: exact.emptyMessage,
-    };
+    return selectFind(query, feature, limit, eventStore, cache);
   }
   const combined = [query, args.intentQuery].filter((part): part is string => part !== undefined && part.trim().length > 0).join(' ');
   const hits = runHybridPrecedentSearch(combined, { feature, limit, liveOnly: false }, eventStore, cache);
@@ -570,13 +575,17 @@ async function selectFindHybrid(
   const precedents: DesignPrecedentHit[] = hits.map(entry => entry.precedent);
   const seen = new Set(units.map(unit => unit.reference));
 
-  if (args.includeNeighbors === true) {
+  if (args.includeNeighbors === true && units.length < limit) {
     const seedFiles = [...new Set(units.flatMap(unit => (unit.kind === 'task' ? unit.touches : [])))];
     if (seedFiles.length > 0) {
-      const candidateFiles = readDesignUnitTouchedPaths(eventStore);
+      const candidateFiles =
+        feature !== undefined
+          ? [...new Set(cache.of(feature).units.flatMap(u => (u.kind === 'task' ? u.touches : [])))]
+          : readDesignUnitTouchedPaths(eventStore);
       const neighborhood = await expandImportNeighborhood({ cwd, files: seedFiles, candidateFiles });
       const neighborFiles = neighborhood.neighbors.map(entry => entry.file);
       for (const { unit, matchedFile } of liveUnitsForNeighborFiles(neighborFiles, feature, seen, eventStore, cache)) {
+        if (units.length >= limit) break;
         if (seen.has(unit.reference)) continue;
         seen.add(unit.reference);
         units.push(unit);

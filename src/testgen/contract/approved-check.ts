@@ -136,7 +136,7 @@ export function emitApprovedChecksVitest(options: {
 import { ${imports.join(', ')} } from ${JSON.stringify(options.bindingModule)};
 
 function defineApprovedCheck<TCase>(
-  spec: { readonly propertyRef: string; readonly cases: readonly TCase[] },
+  spec: { readonly propertyRef: string; readonly cases: readonly TCase[]; readonly metamorphic?: readonly string[] },
   fn: (testCase: TCase) => Promise<void> | void,
   opts: { readonly it: typeof it },
 ): void {

@@ -122,8 +122,9 @@ function mutateInDomain(domain: CheckDomain, value: CheckJsonValue): CheckJsonVa
           if (appended !== value) return appended;
         }
       }
-      if (value.length - 1 >= domain.minLength && value.length > 0) {
-        return value.slice(0, -1);
+      const codePoints = Array.from(value);
+      if (codePoints.length - 1 >= domain.minLength && codePoints.length > 0) {
+        return codePoints.slice(0, -1).join('');
       }
       if (value.length > 0 && chars.length > 1) {
         const list = Array.from(value);
@@ -147,8 +148,9 @@ function mutateInDomain(domain: CheckDomain, value: CheckJsonValue): CheckJsonVa
       if (value.length + 1 <= domain.maxLength) {
         return [...value, representativeValue(domain.element)];
       }
-      if (value.length - 1 >= domain.minLength && value.length > 0) {
-        return value.slice(0, -1);
+      const codePoints = Array.from(value);
+      if (codePoints.length - 1 >= domain.minLength && codePoints.length > 0) {
+        return codePoints.slice(0, -1).join('');
       }
       if (value.length > 0) {
         const parsedFirst = CheckJsonValueSchema.safeParse(value[0]);
@@ -176,14 +178,25 @@ function mutateInDomain(domain: CheckDomain, value: CheckJsonValue): CheckJsonVa
   }
 }
 
-/** Deterministic out-of-domain fallback mutation guaranteed to differ from original. */
+/** Deterministic out-of-domain fallback mutation guaranteed to differ canonically from original. */
 function fallbackMutate(original: CheckJsonValue): CheckJsonValue {
-  if (typeof original === 'boolean') return !original;
-  if (typeof original === 'number') return Number.isFinite(original) ? original + 1 : 0;
-  if (typeof original === 'string') return `${original}_perturbed`;
-  if (original === null) return '__perturbed__';
-  if (Array.isArray(original)) return [...original, '__perturbed__'];
-  return { ...original, __remit_perturbed__: true };
+  const originalCanon = canonicalCheckJson(original);
+  let candidate: CheckJsonValue;
+  if (typeof original === 'boolean') candidate = !original;
+  else if (typeof original === 'number') {
+    if (!Number.isFinite(original)) candidate = 0;
+    else candidate = original + 1 !== original ? original + 1 : original === 0 ? 1 : 0;
+  } else if (typeof original === 'string') candidate = `${original}_perturbed`;
+  else if (original === null) candidate = '__perturbed__';
+  else if (Array.isArray(original)) candidate = [...original, '__perturbed__'];
+  else {
+    const prev = (original as Readonly<Record<string, CheckJsonValue>>)['__remit_perturbed__'];
+    candidate = { ...original, __remit_perturbed__: prev === true ? false : true };
+  }
+  if (canonicalCheckJson(candidate) !== originalCanon) return candidate;
+  return originalCanon === '"__remit_perturbed_fallback__"'
+    ? '__remit_perturbed_fallback_alt__'
+    : '__remit_perturbed_fallback__';
 }
 
 /**

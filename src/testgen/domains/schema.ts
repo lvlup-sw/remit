@@ -5,22 +5,37 @@ export type Domain =
   | { kind: 'boolean' }
   | { kind: 'integer'; min: string; max: string }
   | { kind: 'number'; min: number; max: number }
-  | { kind: 'string'; alphabet: string; minLength: number; maxLength: number }
+  | { kind: 'string'; alphabet: string; minLength: number; maxLength: number; boundaryLengths?: number[] | undefined }
   | { kind: 'enum'; values: string[] }
   | { kind: 'nullable'; value: Domain }
-  | { kind: 'array'; element: Domain; minLength: number; maxLength: number }
+  | { kind: 'array'; element: Domain; minLength: number; maxLength: number; boundaryLengths?: number[] | undefined }
   | { kind: 'record'; fields: Record<string, Domain> };
 
 export const decimalInteger = z.string().max(128).regex(/^(?:0|-?[1-9][0-9]*)(?![\s\S])/);
-const length = z.number().int().min(0).max(64);
+const stringLength = z.number().int().min(0).max(4096);
+const arrayLength = z.number().int().min(0).max(64);
+const stringBoundaryLengths = z.array(stringLength).min(1).max(32).optional();
+const arrayBoundaryLengths = z.array(arrayLength).min(1).max(32).optional();
 export const domainSchema: z.ZodType<Domain> = z.lazy(() => z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('boolean') }),
   z.strictObject({ kind: z.literal('integer'), min: decimalInteger, max: decimalInteger }),
   z.strictObject({ kind: z.literal('number'), min: z.number(), max: z.number() }),
-  z.strictObject({ kind: z.literal('string'), alphabet: z.string().min(1).max(256), minLength: length, maxLength: length }),
+  z.strictObject({
+    kind: z.literal('string'),
+    alphabet: z.string().min(1).max(256),
+    minLength: stringLength,
+    maxLength: stringLength,
+    boundaryLengths: stringBoundaryLengths,
+  }),
   z.strictObject({ kind: z.literal('enum'), values: z.array(z.string().max(256)).min(1).max(64) }),
   z.strictObject({ kind: z.literal('nullable'), value: domainSchema }),
-  z.strictObject({ kind: z.literal('array'), element: domainSchema, minLength: length, maxLength: length }),
+  z.strictObject({
+    kind: z.literal('array'),
+    element: domainSchema,
+    minLength: arrayLength,
+    maxLength: arrayLength,
+    boundaryLengths: arrayBoundaryLengths,
+  }),
   z.strictObject({ kind: z.literal('record'), fields: z.record(z.string().min(1).max(100), domainSchema) }),
 ]));
 export const jsonValueSchema: z.ZodType<JsonValue> = z.json();

@@ -55,19 +55,22 @@ function stripComments(source: string): string {
     const next = source[i + 1];
     if (ch === "'" || ch === '"' || ch === '`') {
       const quote = ch;
-      out += ch;
-      i += 1;
-      while (i < len) {
-        const cur = source[i];
-        out += cur;
-        if (cur === '\\' && i + 1 < len) {
-          out += source[i + 1];
-          i += 2;
+      const before = out.trimEnd();
+      const isImportString =
+        quote !== '`' &&
+        (/(?:\bimport|\bfrom)\s*$/u.test(before) || /\b(?:import|require)\s*\(\s*$/u.test(before));
+      let j = i + 1;
+      while (j < len) {
+        const cur = source[j];
+        if (cur === '\\' && j + 1 < len) {
+          j += 2;
           continue;
         }
-        i += 1;
+        j += 1;
         if (cur === quote) break;
       }
+      out += isImportString ? source.slice(i, j) : `${quote}${quote}`;
+      i = j;
       continue;
     }
     if (ch === '/' && next === '/') {
@@ -141,6 +144,14 @@ function targetCandidates(resolved: string): string[] {
   return out;
 }
 
+function resolveCandidatePaths(fromFile: string, specifier: string): string[] {
+  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return [];
+  const baseDir = path.posix.dirname(normalPath(fromFile));
+  const joined = path.posix.normalize(baseDir === '.' ? specifier : `${baseDir}/${specifier}`);
+  if (joined === '..' || joined.startsWith('../') || path.posix.isAbsolute(joined)) return [];
+  return targetCandidates(joined);
+}
+
 /**
  * Resolves a relative specifier from `fromFile` to a repo-relative POSIX path,
  * returning `undefined` for bare package imports or paths escaping the repository root.
@@ -150,11 +161,8 @@ export function resolveImportTarget(
   specifier: string,
   existingFiles?: ReadonlySet<string>,
 ): string | undefined {
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return undefined;
-  const baseDir = path.posix.dirname(normalPath(fromFile));
-  const joined = path.posix.normalize(baseDir === '.' ? specifier : `${baseDir}/${specifier}`);
-  if (joined === '..' || joined.startsWith('../') || path.posix.isAbsolute(joined)) return undefined;
-  const candidates = targetCandidates(joined);
+  const candidates = resolveCandidatePaths(fromFile, specifier);
+  if (candidates.length === 0) return undefined;
   if (existingFiles !== undefined) {
     for (const candidate of candidates) {
       if (existingFiles.has(candidate)) return candidate;
@@ -297,6 +305,11 @@ export async function expandImportNeighborhood(options: ExpandImportNeighborhood
       if (siblingSource === undefined) continue;
       candidateSources.set(sibling, siblingSource);
       for (const spec of extractStaticImports(siblingSource)) {
+        for (const candidate of resolveCandidatePaths(sibling, spec)) {
+          if (!existingFiles.has(candidate) && (await readSourceIfPresent(options.cwd, candidate)) !== undefined) {
+            existingFiles.add(candidate);
+          }
+        }
         const target = resolveImportTarget(sibling, spec, existingFiles);
         if (target !== undefined) addNeighbor(target, sibling, 'sibling-import');
       }
@@ -309,10 +322,13 @@ export async function expandImportNeighborhood(options: ExpandImportNeighborhood
     const dir = path.posix.dirname(file);
     for (const sibling of await listDirModules(options.cwd, dir, maxFiles)) existingFiles.add(sibling);
     for (const spec of extractStaticImports(source)) {
+      for (const candidate of resolveCandidatePaths(file, spec)) {
+        if (!existingFiles.has(candidate) && (await readSourceIfPresent(options.cwd, candidate)) !== undefined) {
+          existingFiles.add(candidate);
+        }
+      }
       const target = resolveImportTarget(file, spec, existingFiles);
       if (target !== undefined) {
-        const onDisk = await readSourceIfPresent(options.cwd, target);
-        if (onDisk !== undefined) existingFiles.add(target);
         addNeighbor(target, file, 'forward-import');
       }
     }

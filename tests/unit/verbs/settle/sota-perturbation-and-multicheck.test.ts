@@ -179,7 +179,8 @@ describe('P1b: deterministic dual-polarity oracle perturbation and base failure 
       const parsed = JSON.parse(r.result) as Record<string, unknown>;
       return [parsed.reference as string, parsed];
     }));
-    expect(results.get('f#D-1@1')).toMatchObject({ kind: 'decision', level: 'verified', baseCommit: BASE_COMMIT, finalCommit: TIP_COMMIT });
+    expect(results.get('f#D-1@1')).toMatchObject({ kind: 'decision', level: 'settled-under' });
+    expect(results.get('f#D-1@1')?.checkNote).toBeUndefined();
     expect(results.get('f#D-vac@1')).toMatchObject({ kind: 'decision', level: 'settled-under', checkNote: 'cannot-fail' });
     expect(results.get('f#DR-1@1')).toMatchObject({ kind: 'requirement', evidence: [{ kind: 'test', ref: 'tests/dr1.test.ts' }] });
 
@@ -402,8 +403,8 @@ describe('end-to-end settle with multi-check files, perturbation kills, and vacu
       .map((r) => JSON.parse(r.result) as Record<string, unknown>)
       .filter((r) => r.kind === 'decision');
     expect(alphaHistory).toEqual(expect.arrayContaining([
-      expect.objectContaining({ reference: `${STREAM}#D-alpha@1`, level: 'verified' }),
-      expect.objectContaining({ reference: `${STREAM}#D-beta@1`, level: 'verified' }),
+      expect.objectContaining({ reference: `${STREAM}#D-alpha@1`, level: 'settled-under' }),
+      expect.objectContaining({ reference: `${STREAM}#D-beta@1`, level: 'settled-under' }),
     ]));
 
     const vacuousFileBinding = [

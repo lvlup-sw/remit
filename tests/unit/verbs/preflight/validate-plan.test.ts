@@ -75,7 +75,7 @@ describe('stateless pre-approval validator (validate-plan, P4a)', () => {
     tempDirs.push(repoRoot);
     await writeFile(path.join(repoRoot, 'package.json'), JSON.stringify({
       name: 'validate-plan-fixture',
-      scripts: { test: 'vitest run' },
+      scripts: { test: 'vitest run', 'test:files': 'vitest run' },
       devDependencies: { vitest: '^3.2.7' },
     }));
     const design = buildDesign({

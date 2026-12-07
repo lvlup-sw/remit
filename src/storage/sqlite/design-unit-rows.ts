@@ -271,8 +271,8 @@ export function syncDesignUnitEmbeddings(db: Database): void {
            (SELECT count(*) FROM design_unit_embeddings WHERE model = ?) AS embeddings
   `).get(LOCAL_EMBEDDING_MODEL));
   if (integer(counts, 'units') === integer(counts, 'embeddings')) return;
-  const rows = rowsOf(db.prepare('SELECT streamId, reference, kind, unit_id, design_version, title, digest, unit FROM design_units ORDER BY streamId, position').all());
   db.transaction(() => {
+    const rows = rowsOf(db.prepare('SELECT streamId, reference, kind, unit_id, design_version, title, digest, unit FROM design_units ORDER BY streamId, position').all());
     db.prepare('DELETE FROM design_unit_embeddings WHERE model = ?').run(LOCAL_EMBEDDING_MODEL);
     const insert = db.prepare(`
       INSERT INTO design_unit_embeddings (streamId, reference, kind, digest, model, dims, quantization, vector)

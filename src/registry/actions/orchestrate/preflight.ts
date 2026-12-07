@@ -147,6 +147,7 @@ export const preflightActions: readonly BuiltinToolAction[] = [
       annotations: LOCAL_MUTATION,
     },
     {
+      ensures: declared({ source: 'event-append', when: 'success', event: 'deviation.proposed' }),
       needs: declared('fs:read'),
       resources: declared({ kind: 'stream', selector: 'featureId' }),
       replay: { kind: 'claim-required', scope: 'stream-subject-request' },

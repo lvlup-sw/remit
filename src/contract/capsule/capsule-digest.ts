@@ -51,9 +51,18 @@ export function computeTaskSliceDigest(capsule: RemitCapsuleV1, taskId: string):
   const joins = capsule.graph.joins
     .filter((join) => join.forTaskId === taskId || join.waitsFor.includes(taskId))
     .sort((a, b) => compareCodeUnits(a.joinId, b.joinId));
+  const taskForDigest =
+    task === undefined
+      ? null
+      : task.taskContext === undefined
+        ? task
+        : {
+            ...task,
+            taskContext: (({ source: _source, ...rest }) => rest)(task.taskContext),
+          };
   return contentDigest({
     taskId,
-    task: task ?? null,
+    task: taskForDigest,
     taskInput: capsule.contracts.taskInputs[taskId] ?? null,
     taskResult: capsule.contracts.taskResults[taskId] ?? null,
     taskVerification: capsule.settlementContract.taskVerification?.[taskId] ?? null,

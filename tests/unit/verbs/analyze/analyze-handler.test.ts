@@ -207,8 +207,10 @@ describe('handleAnalyzeDesign (Multi-Lens Extraction + Entailment Pruning + Subm
         "import { describe, it, expect } from 'vitest';",
         "describe('orders', () => {",
         "  it('rejects duplicate idempotency retry by replaying recorded outcome', () => {",
-        "    const replay = { idempotencyKey: 'op-123', replayed: true };",
+        "    const first = submitOrderRetry({ idempotencyKey: 'op-123', retry: true });",
+        "    const replay = submitOrderRetry({ idempotencyKey: 'op-123', retry: true });",
         '    expect(replay.replayed).toBe(true);',
+        '    expect(replay.outcome).toEqual(first.outcome);',
         '  });',
         '});',
       ].join('\n'),
@@ -285,11 +287,14 @@ describe('handleAnalyzeDesign (Multi-Lens Extraction + Entailment Pruning + Subm
     const repo = makeRepo();
     const { ctx } = await makeContext(repo);
 
+    const capturedRequests: { temperature?: number; maxTokens?: number }[] = [];
     const provider: ModelSamplingProvider = {
       name: 'mock-sampler',
       async sampleCandidates(req) {
-        expect(req.temperature).toBe(0);
-        expect(req.maxTokens).toBeLessThanOrEqual(1500);
+        capturedRequests.push({
+          ...(req.temperature === undefined ? {} : { temperature: req.temperature }),
+          ...(req.maxTokens === undefined ? {} : { maxTokens: req.maxTokens }),
+        });
         if (req.lens === 'boundary') {
           return [
             {
@@ -325,6 +330,11 @@ describe('handleAnalyzeDesign (Multi-Lens Extraction + Entailment Pruning + Subm
       ctx,
       { modelProvider: provider },
     );
+    expect(capturedRequests.length).toBeGreaterThan(0);
+    for (const req of capturedRequests) {
+      expect(req.temperature).toBe(0);
+      expect(req.maxTokens).toBeLessThanOrEqual(1500);
+    }
 
     expect(res.success).toBe(true);
     const data = AnalyzeDesignDataSchema.parse(res.data);

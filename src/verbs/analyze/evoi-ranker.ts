@@ -217,7 +217,13 @@ export function rankCandidatesWithSubmodularEvoi(
   const selected: ContrastiveFrameCard[] = [];
   const limit = Math.min(budgetK, scored.length);
 
+  const availableLenses = new Set(scored.map((s) => s.candidate.lens));
+
   while (selected.length < limit && remaining.size > 0) {
+    const uncoveredAvailable = [...availableLenses].filter((l) => !state.coveredLenses.has(l));
+    const slotsLeft = limit - selected.length;
+    const mustCoverUncoveredLens = uncoveredAvailable.length > 0 && slotsLeft <= uncoveredAvailable.length;
+
     let bestIdx = -1;
     let bestGain = -1;
     let bestItem: ScoredCandidate | undefined;
@@ -225,6 +231,7 @@ export function rankCandidatesWithSubmodularEvoi(
     for (const idx of remaining) {
       const item = scored[idx];
       if (!item) continue;
+      if (mustCoverUncoveredLens && state.coveredLenses.has(item.candidate.lens)) continue;
       const gain = marginalGain(item, scored, state);
       const isBetter =
         gain > bestGain ||

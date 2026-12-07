@@ -5,7 +5,7 @@
  * Also validates `CheckDomain` limits, `tier: 'fork'` explicit-answer rules, boundary limit coverage, and `testFiles` against `.remit.yml`.
  */
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
@@ -92,6 +92,11 @@ function fixForFinding(finding: PlanFinding, snapshot: DesignRecordSnapshot): st
   }
 }
 
+/** Convert a UTF-16 string index into a UTF-8 byte offset in `rawText`. */
+function utf8ByteOffset(rawText: string, charIndex: number): number {
+  return Buffer.byteLength(rawText.slice(0, charIndex), 'utf8');
+}
+
 /** Collect byte spans and check for `remit-plan-v1` fence bleeding or oversized DR rationales. */
 function inspectMarkdownSpans(
   rawText: string,
@@ -102,8 +107,8 @@ function inspectMarkdownSpans(
     {
       kind: 'plan',
       id: 'remit-plan-v1',
-      start: snapshot.planSpan.start,
-      end: snapshot.planSpan.end,
+      start: utf8ByteOffset(rawText, snapshot.planSpan.start),
+      end: utf8ByteOffset(rawText, snapshot.planSpan.end),
       startLine: snapshot.planSpan.startLine,
       endLine: snapshot.planSpan.endLine,
       bytes: Buffer.byteLength(rawText.slice(snapshot.planSpan.start, snapshot.planSpan.end), 'utf8'),
@@ -120,8 +125,8 @@ function inspectMarkdownSpans(
     byteSpans.push({
       kind: 'requirement',
       id: def.id,
-      start: def.bodySpan.start,
-      end: def.bodySpan.end,
+      start: utf8ByteOffset(rawText, def.bodySpan.start),
+      end: utf8ByteOffset(rawText, def.bodySpan.end),
       startLine: def.bodySpan.startLine,
       endLine: def.bodySpan.endLine,
       bytes,
@@ -152,8 +157,8 @@ function inspectMarkdownSpans(
     byteSpans.push({
       kind: 'task',
       id: task.id,
-      start: task.span.start,
-      end: task.span.end,
+      start: utf8ByteOffset(rawText, task.span.start),
+      end: utf8ByteOffset(rawText, task.span.end),
       startLine: task.span.startLine,
       endLine: task.span.endLine,
       bytes: Buffer.byteLength(rawText.slice(task.span.start, task.span.end), 'utf8'),
@@ -163,8 +168,8 @@ function inspectMarkdownSpans(
     byteSpans.push({
       kind: 'decision',
       id: decision.id,
-      start: decision.span.start,
-      end: decision.span.end,
+      start: utf8ByteOffset(rawText, decision.span.start),
+      end: utf8ByteOffset(rawText, decision.span.end),
       startLine: decision.span.startLine,
       endLine: decision.span.endLine,
       bytes: Buffer.byteLength(rawText.slice(decision.span.start, decision.span.end), 'utf8'),
@@ -232,6 +237,26 @@ function inspectTestFiles(
     if (reqCheck.check.kind === 'test') {
       const span = snapshot.definitions.find((d) => d.id === reqCheck.id)?.span ?? snapshot.planSpan;
       checkPath(reqCheck.check.path, reqCheck.id, 'requirement', span);
+    }
+  }
+  const hasNamedChecks =
+    (snapshot.decisions ?? []).some((d) => d.check?.kind === 'test' || d.check?.kind === 'testgen') ||
+    (snapshot.requirementChecks ?? []).some((r) => r.check.kind === 'test' || r.check.kind === 'testgen');
+  if (hasNamedChecks) {
+    if (profile.tests.probe.command.state === 'unresolved') {
+      issues.push({
+        code: 'TEST_PROBE_UNRESOLVED',
+        severity: 'error',
+        message: `Draft binds named checks, but verification.tests.probe.command is unresolved: ${profile.tests.probe.command.reason}`,
+        fix: 'Configure a working verification.tests.probe command in .remit.yml.',
+      });
+    } else if (profile.tests.probe.files === 'none') {
+      issues.push({
+        code: 'TEST_PROBE_NO_FILE_OPERAND',
+        severity: 'error',
+        message: 'Draft binds named checks, but verification.tests.probe.files is "none" and cannot select individual test files.',
+        fix: 'Configure verification.tests.probe.files as "as-arguments" or "after-separator" in .remit.yml.',
+      });
     }
   }
   return issues;
@@ -388,7 +413,20 @@ export async function handleValidatePlan(
       };
     }
     try {
-      bytes = await readFile(target);
+      const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(target)]);
+      const realRelative = path.relative(realRoot, realTarget);
+      if (
+        realRelative === '' ||
+        realRelative === '..' ||
+        realRelative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(realRelative)
+      ) {
+        return {
+          success: false,
+          error: { code: 'INVALID_INPUT', message: `Design reference '${reference}' escapes repoRoot.` },
+        };
+      }
+      bytes = await readFile(realTarget);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       return {

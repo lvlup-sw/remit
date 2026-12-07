@@ -30,29 +30,6 @@ interface ScheduledCheck {
   readonly request?: BoundTestgenRequest;
 }
 
-/** Temporarily bind perturbation environment variables around a single check execution. */
-async function withPerturbationEnv<T>(
-  env: { readonly caseIndex: number; readonly overrideExpectedJson: string; readonly propertyRef: string },
-  fn: () => Promise<T>,
-): Promise<T> {
-  const prevIndex = process.env.REMIT_PERTURB_CASE_INDEX;
-  const prevOverride = process.env.REMIT_OVERRIDE_EXPECTED_JSON;
-  const prevRef = process.env.REMIT_PERTURB_PROPERTY_REF;
-  process.env.REMIT_PERTURB_CASE_INDEX = String(env.caseIndex);
-  process.env.REMIT_OVERRIDE_EXPECTED_JSON = env.overrideExpectedJson;
-  process.env.REMIT_PERTURB_PROPERTY_REF = env.propertyRef;
-  try {
-    return await fn();
-  } finally {
-    if (prevIndex === undefined) delete process.env.REMIT_PERTURB_CASE_INDEX;
-    else process.env.REMIT_PERTURB_CASE_INDEX = prevIndex;
-    if (prevOverride === undefined) delete process.env.REMIT_OVERRIDE_EXPECTED_JSON;
-    else process.env.REMIT_OVERRIDE_EXPECTED_JSON = prevOverride;
-    if (prevRef === undefined) delete process.env.REMIT_PERTURB_PROPERTY_REF;
-    else process.env.REMIT_PERTURB_PROPERTY_REF = prevRef;
-  }
-}
-
 /** Run counterfactual perturbations on a testgen check and return its summary or failure reason. */
 async function verifyPerturbations(params: {
   readonly eventStore: EventStore;
@@ -84,19 +61,26 @@ async function verifyPerturbations(params: {
       item.caseIndex,
       canonicalCheckJson(item.perturbedExpected),
     ]);
-    const run = await withPerturbationEnv(
-      { caseIndex: item.caseIndex, overrideExpectedJson, propertyRef: params.request.propertyRef },
-      () => runApprovedCheck({
-        eventStore: params.eventStore,
-        streamId: params.streamId,
-        operation: 'integration-suite',
-        checkout: params.checkout,
-        workspace: 'disposable-copy',
-        integration: { ref: params.integrationRef, tip: params.tip, attempt },
-        selection: [params.path],
-        profileDigest: params.profileDigest,
-        plan: { operation: 'integration-suite', legs: [{ name: 'decision', kind: 'probe', argv: [...params.probeArgv] }] },
-      }, (session) => session.run({ leg: 0, append: [...params.append] })),
+    const run = await runApprovedCheck({
+      eventStore: params.eventStore,
+      streamId: params.streamId,
+      operation: 'integration-suite',
+      checkout: params.checkout,
+      workspace: 'disposable-copy',
+      integration: { ref: params.integrationRef, tip: params.tip, attempt },
+      selection: [params.path],
+      profileDigest: params.profileDigest,
+      plan: { operation: 'integration-suite', legs: [{ name: 'decision', kind: 'probe', argv: [...params.probeArgv] }] },
+    }, (session) =>
+      session.run({
+        leg: 0,
+        append: [...params.append],
+        env: {
+          REMIT_PERTURB_CASE_INDEX: String(item.caseIndex),
+          REMIT_OVERRIDE_EXPECTED_JSON: overrideExpectedJson,
+          REMIT_PERTURB_PROPERTY_REF: params.request.propertyRef,
+        },
+      }),
     );
     if (run.kind === 'refused') {
       return `${params.label} ${params.decisionId} perturbation check could not run at ${params.tip}: ${run.reason}`;
@@ -105,6 +89,14 @@ async function verifyPerturbations(params: {
       return `${params.label} ${params.decisionId} perturbation check did not exit cleanly at ${params.tip} (${run.value.end}).`;
     }
     if (run.value.exitCode !== 0) {
+      const combinedOutput = `${run.value.stdout}\n${run.value.stderr}`;
+      const failureKind =
+        combinedOutput.trim().length > 0
+          ? classifyBaseFailure(combinedOutput, run.value.exitCode ?? undefined)
+          : undefined;
+      if (failureKind === 'runner-error') {
+        return `${params.label} ${params.decisionId} perturbation check hit a runner error at ${params.tip} (exit ${run.value.exitCode}).`;
+      }
       killedCases += 1;
     } else {
       survivedIndices.push(item.caseIndex);
@@ -198,15 +190,26 @@ export async function decisionFileFailure(
     }
   }
 
+  const checkCountByDecision = new Map<string, number>();
+  for (const check of checks) {
+    const key = `${check.taskId}:${check.decisionId}`;
+    checkCountByDecision.set(key, (checkCountByDecision.get(key) ?? 0) + 1);
+  }
+
   const profileDigest = contentDigest(verificationProfile);
   for (const { unitKind, decisionId, path, taskId, priorBlob, request } of checks) {
     const label = unitKind === 'requirement' ? 'Requirement' : 'Decision';
     if (!files.value.has(path)) return `The approved test ${path} for ${label.toLowerCase()} ${decisionId} is missing at ${tip}.`;
     const tipBlob = files.value.get(path);
     if (priorBlob && priorBlob !== tipBlob) return `The banked test of live ${label.toLowerCase()} ${decisionId} changed at ${tip}.`;
-    const base = priorBlob ? undefined : claims.find(claim => claim.taskId === taskId)?.baseRuns?.find(run => run.decisionId === decisionId);
     const append = probe.files === 'after-separator' ? ['--', path] : [path];
     const argv = [...probe.command.argv, ...append];
+    const claimedBase = priorBlob ? undefined : claims.find(claim => claim.taskId === taskId)?.baseRuns?.find(run => run.decisionId === decisionId);
+    const multiMatch = (checkCountByDecision.get(`${taskId}:${decisionId}`) ?? 0) > 1;
+    const base =
+      claimedBase !== undefined && (!multiMatch || JSON.stringify(argv) === JSON.stringify(claimedBase.argv))
+        ? claimedBase
+        : undefined;
     if (base && (base.baseCommit !== capsule.settlementContract.taskVerification?.[taskId]?.baseCommit
       || base.testBlob !== tipBlob || JSON.stringify(argv) !== JSON.stringify(base.argv)
       || (base.exitCode !== 0 && !probe.failureExitCodes.codes.includes(base.exitCode)))) {
@@ -261,7 +264,6 @@ export async function decisionFileFailure(
           testBlob: tipBlob,
           repository: scope.repository,
           baseCommit: taskBaseCommit,
-          baseOutcome: 'passed',
           finalCommit: tip,
           finalObservation: run.observation,
           perturbation,

@@ -328,7 +328,9 @@ describe('SOTA Priorities 2, 3, 4a, 4b, and 5 integration', () => {
     ].join('\n');
     await writeCheckoutFile(repo, 'docs/profile-v2.md', draftDesign);
 
-    const eventsBeforeAnalyze = store.listStreams().length;
+    const streamSnapshotBeforeAnalyze = await Promise.all(
+      store.listStreams().map(async (id) => [id, await store.query(id)] as const),
+    );
     const { exitCode, envelope } = await runCliJson(ctx, [
       'analyze-design',
       '--artifact-path', 'docs/profile-v2.md',
@@ -369,7 +371,10 @@ describe('SOTA Priorities 2, 3, 4a, 4b, and 5 integration', () => {
     const coveredTargets = new Set(analysis.candidates.flatMap((c) => c.appliesTo));
     expect(coveredTargets.has('T-query')).toBe(true);
     expect(coveredTargets.has('T-audit')).toBe(true);
-    expect(store.listStreams().length).toBe(eventsBeforeAnalyze);
+    const streamSnapshotAfterAnalyze = await Promise.all(
+      store.listStreams().map(async (id) => [id, await store.query(id)] as const),
+    );
+    expect(streamSnapshotAfterAnalyze).toEqual(streamSnapshotBeforeAnalyze);
   });
 
   it('P3: refuses blanket approval on tier fork in both validate-plan and prepare while allowing recommended approval and answered fork', async () => {
@@ -519,7 +524,9 @@ describe('SOTA Priorities 2, 3, 4a, 4b, and 5 integration', () => {
 
   it('P4a: validate-plan catches Markdown fence bleed (> 4096 bytes), invalid CheckDomain limits, and missing testFiles with 0 ledger events', async () => {
     const { store, repo, ctx } = await createHarness();
-    const streamsBefore = store.listStreams();
+    const streamsBefore = await Promise.all(
+      store.listStreams().map(async (id) => [id, await store.query(id)] as const),
+    );
 
     const oversizedPlanPayload = JSON.stringify(
       {
@@ -669,7 +676,10 @@ describe('SOTA Priorities 2, 3, 4a, 4b, and 5 integration', () => {
         (i) => i.code === 'INVALID_DESIGN_RECORD' && i.message.includes('High-risk tasks require test files'),
       ),
     ).toBe(true);
-    expect(store.listStreams()).toEqual(streamsBefore);
+    const streamsAfter = await Promise.all(
+      store.listStreams().map(async (id) => [id, await store.query(id)] as const),
+    );
+    expect(streamsAfter).toEqual(streamsBefore);
   });
 
   it('P4b & P5: prepared task packets inline [AUTHORITATIVE DECISION OVERRIDE] on target requirements, and verify-claim catches tampered cases + vacuous checks locally with 0 ledger writes before passing once fixed', async () => {

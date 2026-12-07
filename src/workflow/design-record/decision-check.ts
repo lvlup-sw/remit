@@ -264,8 +264,7 @@ export function unitCheckProblems(check: UnitCheck, options: CheckValidationOpti
     problems.push('Metamorphic properties must be unique.');
   }
   const cases = check.cases ?? [];
-  const hasMetamorphic = check.metamorphic !== undefined && check.metamorphic.length > 0;
-  if (!hasMetamorphic && cases.length < 2) {
+  if (cases.length < 2) {
     problems.push('A testgen check needs at least two cases. A decision that fixes one value takes a test check or no check.');
   }
   const inputs = new Map<string, number>();

@@ -24,13 +24,13 @@ export function replayRequest(input: ReplayInput) {
   if (request.propertyRef !== fixture.propertyRef) return { problem: 'The replay property reference differs from the request.' };
   const { generation: _generation, ...base } = request;
   if ('histories' in request && fixture.method === 'stateful') {
-    if (canonicalJson(request.operations) !== canonicalJson(fixture.operations)) return { problem: 'The replay operation domains differ from the request.' };
+    if (canonicalJson(request.operations as unknown as Parameters<typeof canonicalJson>[0]) !== canonicalJson(fixture.operations as unknown as Parameters<typeof canonicalJson>[0])) return { problem: 'The replay operation domains differ from the request.' };
     const signatures = ['stateful/initial-state', ...request.operations.map(({ name }) => `stateful/${name}/state-mismatch`)];
     if (!signatures.includes(fixture.signature)) return { problem: 'The replay failure signature is unsupported.' };
     return { operation: 'generate_stateful_tests', request: { ...base, histories: fixture.histories, reduction: { maxAttempts: 0 } } };
   }
   if ('domain' in request && fixture.method !== 'stateful') {
-    if (canonicalJson(request.domain) !== canonicalJson(fixture.domain)) return { problem: 'The replay domain differs from the request.' };
+    if (canonicalJson(request.domain as unknown as Parameters<typeof canonicalJson>[0]) !== canonicalJson(fixture.domain as unknown as Parameters<typeof canonicalJson>[0])) return { problem: 'The replay domain differs from the request.' };
     if (fixture.signature !== `${fixture.method}/oracle-false`) return { problem: 'The replay failure signature is unsupported.' };
     return { operation: `generate_${fixture.method}_tests`, request: { ...base, cases: fixture.cases, reduction: { maxAttempts: 0 } } };
   }

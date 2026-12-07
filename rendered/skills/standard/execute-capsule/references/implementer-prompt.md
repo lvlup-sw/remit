@@ -21,19 +21,19 @@ Build each bound decision as it is written: any `[AUTHORITATIVE DECISION OVERRID
 ## Decision Checks
 [Each entry of `taskContext.boundKnowledge.checks` and `taskContext.boundKnowledge.requirementChecks`, verbatim. Omit the section when the task context has no checks.]
 
-For each generated check, copy `entry.request` from its wrapper. Add `framework`, `frameworkVersion` and `target` to the request, write it to a file, and run `remit testgen generate_property_tests --input <file>`. You may host multiple decision or requirement checks in one Vitest file using `defineApprovedCheck` (supporting `REMIT_PERTURB_PROPERTY_REF`, `REMIT_PERTURB_CASE_INDEX`, and `REMIT_OVERRIDE_EXPECTED_JSON` counterfactual perturbation). Do not change a case, an expected value or the `propertyRef`: settle compares the cases of the emitted test with the approved table and verifies counterfactual kills, and a vacuous or altered check leaves the task unresolved. The coordinator includes the approved-check procedure from test-campaign in this packet.
+For each generated check, copy `entry.request` from its wrapper. Add `framework`, `frameworkVersion` and `target` to the request, write it to a file, and run `remit testgen generate_property_tests --input <file>`. Apply the emitted `patch` (for example with `git apply`) so the generated test file is installed at its declared `target.path`, and implement the binding function imported from `target.bindingModule`. You may host multiple decision or requirement checks in one Vitest file using `defineApprovedCheck` (supporting `REMIT_PERTURB_PROPERTY_REF`, `REMIT_PERTURB_CASE_INDEX`, and `REMIT_OVERRIDE_EXPECTED_JSON` counterfactual perturbation). Do not change a case, an expected value or the `propertyRef`: settle compares the cases of the emitted test with the approved table and verifies counterfactual kills, and a vacuous or altered check leaves the task unresolved. The coordinator includes the approved-check procedure from test-campaign in this packet.
 
 ## Build and return evidence
 
 Implement the pinned instructions. Run the scoped tests and the verification steps supplied for the task. For a bound check, preserve its declared test file and production binding. Exercise the same bytes against the pinned base and the implementation. Return the `baseRuns` evidence specified in the approved-check procedure, including the command, exit code, output and test blob. Report a missing probe or infrastructure failure explicitly.
 
-Before returning your completion report to the coordinator, run the stateless local claim preflight (~200ms, zero ledger writes):
+Commit all intended work on the assigned branch first so the checkout is clean and committed bytes match what `verify-claim` checks. Then build the claim payload placing result fields (`worktreePath`, `branch`, `implements`, `tests`, `files`, and `forkCommit` when required) inside `claim.fields`, with `evidence`, `baseRuns`, and `rationale` alongside `fields`, and run the stateless local claim preflight (~200ms, zero ledger writes):
 
 ```bash
-remit verify-claim -f <featureId> -t <taskId> --claim <claim-json-or-@file> --worktree-path <worktreePath> --json
+remit verify-claim -f <featureId> -t <taskId> --claim '{"fields":{"worktreePath":"<worktreePath>","branch":"<branch>","implements":["DR-1"],"tests":[],"files":["src/file.ts"]},"evidence":[],"baseRuns":[],"rationale":[]}' --worktree-path <worktreePath> --json
 ```
 
-Fix any reported scope, contract, check-table, `baseRuns`, or perturbation issues before handoff. Commit the work on the assigned branch. Return the committed head, the result fields declared by the packet, and the evidence references to the coordinator. The coordinator lands the head and submits the settlement batch.
+Fix any reported scope, contract, check-table, `baseRuns`, or perturbation issues before handoff. If any repair creates or amends a commit, re-run `remit verify-claim` on the clean checkout before handoff. Return the committed head, the result fields declared by the packet, and the evidence references to the coordinator. The coordinator lands the head and submits the settlement batch.
 
 ### Required Fields
 
