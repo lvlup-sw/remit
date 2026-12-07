@@ -3,7 +3,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileAsync, isolatedSync } from '../../../tools/test-helpers/spawn.js';
-import { expandTilde, isClaudeCodePlugin, resolveStateDir, resolveTeamsDir, resolveTasksDir, resolveCacheDir, deriveRepoKey, resetRepoKeyMemo, resolveStorePath, computeStorePathDivergence, STORE_DB_FILENAME } from '../../../src/utils/paths.js';
+import { expandTilde, isClaudeCodePlugin, resolveStateDir, resolveTeamsDir, resolveTasksDir, resolveCacheDir, deriveRepoKey, resetRepoKeyMemo, resolveStorePath, computeStorePathDivergence, STORE_DB_FILENAME, lexicalRepoPath, normalizeRepoPath, PosixPathSchema } from '../../../src/utils/paths.js';
 import { rmrf } from '../../../tools/test-helpers/temp-dir.js';
 
 describe('expandTilde', () => {
@@ -423,3 +423,26 @@ describe('computeStorePathDivergence (DR-11 B-5 detection core)', () => {
   });
 });
 
+
+describe('the POSIX path type', () => {
+  /** Each win32 form gives one POSIX form, and the brand schema accepts it. */
+  it('LexicalRepoPath_Win32Inputs_GiveOnePosixForm', () => {
+    for (const input of ['C:\\work\\repo', 'C:/work\\repo\\.', 'C:\\work\\sub\\..\\repo']) {
+      const posix = lexicalRepoPath(input);
+      expect(posix).toBe('C:/work/repo');
+      expect(PosixPathSchema.safeParse(posix).success).toBe(true);
+    }
+  });
+
+  /** A realpath that prints backslashes, as a native Windows realpath does, still gives the POSIX form. */
+  it('NormalizeRepoPath_ABackslashRealpath_GivesThePosixForm', () => {
+    expect(normalizeRepoPath('C:\\work\\repo', () => 'C:\\Users\\runneradmin\\repo')).toBe('C:/Users/runneradmin/repo');
+  });
+
+  /** The brand schema refuses a relative path and each path that holds a backslash. */
+  it('PosixPathSchema_ARawPath_IsRefused', () => {
+    for (const raw of ['C:\\work\\repo', 'C:/work\\repo', 'work/repo', '']) {
+      expect(PosixPathSchema.safeParse(raw).success).toBe(false);
+    }
+  });
+});

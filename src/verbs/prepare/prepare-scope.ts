@@ -39,6 +39,7 @@ import {
   type CommitRead,
   type RepositoryObservation,
 } from '../../utils/git-tree.js';
+import type { PosixPath } from '../../utils/paths.js';
 import type { CatalogInvariant } from './bind-authority.js';
 import { capsuleOfRecord, latestPreparedRecordOf } from './prepared-record.js';
 import type { PrepareRefusal } from './types.js';
@@ -59,11 +60,19 @@ const TAG_REF_PREFIX = 'refs/tags/';
 const ABSENT_FILE_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
 
 /**
+ * What a git seam reports for a directory. The two paths of a repository can be in any platform form.
+ * The locate step and the scope read put them in POSIX form, so no seam can put a raw path into a capsule.
+ */
+export type SeamObservation =
+  | { readonly kind: 'repository'; readonly toplevel: string; readonly repository: string }
+  | Exclude<RepositoryObservation, { readonly kind: 'repository' }>;
+
+/**
  * The three git reads of prepare: the repository of a directory, the commit of a ref, and the ancestry of two commits.
  * Production uses {@link GIT_SCOPE}. A test passes its own reads, as it passes its own catalog.
  */
 export interface ScopeGit {
-  readonly observe: (dir: string) => Promise<RepositoryObservation>;
+  readonly observe: (dir: string) => Promise<SeamObservation>;
   readonly commitOf: (checkout: string, ref: string) => Promise<CommitRead>;
   readonly isAncestor: (checkout: string, ancestor: string, descendant: string) => Promise<AncestryRead>;
 }
@@ -294,10 +303,13 @@ function landedCommitOf(rows: StreamRows, taskId: string): string | undefined {
   return undefined;
 }
 
-/** What git observed for a call: the checkout and the repository of `repoRoot`, and the commit of the base in that checkout. */
+/**
+ * What git observed for a call: the checkout and the repository of `repoRoot`, and the commit of the base in that checkout.
+ * The two paths are in POSIX form, so the capsule scope that prepare builds from them satisfies the capsule contract.
+ */
 export interface ObservedScope {
-  readonly checkout: string;
-  readonly repository: string;
+  readonly checkout: PosixPath;
+  readonly repository: PosixPath;
   readonly baseCommit: string;
 }
 
@@ -362,6 +374,14 @@ function blockerNotOnBase(
 }
 
 /**
+ * Prepare makes each {@link LocatedCheckout} here. It puts the root and the repository that a seam reports in POSIX form, with no file read.
+ * The capsule contract refuses a backslash, and the scope of each capsule comes from a located checkout.
+ */
+function posixCheckout(located: Extract<SeamObservation, { readonly kind: 'repository' }>): LocatedCheckout {
+  return { kind: 'repository', toplevel: normalizedPath(located.toplevel), repository: normalizedPath(located.repository) };
+}
+
+/**
  * Observes the scope of a call before any effect, in three steps.
  * First git finds the repository of `repoRoot`, or the scope takes the observation of the locate step.
  * A directory outside a git work tree refuses `SCOPE_UNRESOLVED`.
@@ -385,7 +405,7 @@ export async function observeScope(input: ScopeInput): Promise<ScopeOutcome> {
         'batch, and nothing was compiled or recorded. Check that git runs in that directory, then prepare again.',
     );
   }
-  const { toplevel: checkout, repository } = located;
+  const { toplevel: checkout, repository } = posixCheckout(located);
 
   const tag = await git.commitOf(checkout, `${TAG_REF_PREFIX}${baseRef}`);
   if (tag.kind === 'commit') {
@@ -454,7 +474,7 @@ export async function locateCheckout(repoRoot: string, git: ScopeGit): Promise<C
       'Check that git runs in that directory, then prepare again.',
     );
   }
-  return { ok: true, located };
+  return { ok: true, located: posixCheckout(located) };
 }
 
 /** The input of {@link otherRepositoryRefusal}. */

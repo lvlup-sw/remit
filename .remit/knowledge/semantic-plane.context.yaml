@@ -17,7 +17,7 @@
 packet:
   id: remit-semantic-plane
   version: 2
-  as_of: 2026-12-06
+  as_of: 2026-12-07
   main_at: 605bfac8
   owner_issue: 1875            # the decision record and build-order log
   roadmap_issue: 1599
@@ -330,6 +330,9 @@ machines:
 # ─── decisions (append only) ─────────────────────────────────────────────────
 
 decisions:
+  - date: "2026-12-07"
+    source: "Reed, Windows paths in prepare"
+    decision: "A capsule path is in POSIX form by construction. Prepare normalizes each path that its git seam reports, and its observed scope holds only the branded PosixPath type. The capsule path schema refuses a backslash anywhere. SCHEMA_VERSION stays 9, because every earlier build wrote these paths through the same normalizer."
   - date: "2026-12-06"
     source: "Reed, post-#2392 SOTA core algorithm invariant review"
     decision: "Preserve the execution boundary strictly in the harness while relaxing four internal constraints for SOTA multi-dimensional performance: (1) relax model-free CLI on the pre-approval specification analysis (`analyze-design`) and hybrid semantic/import-graph retrieval (`design`) planes while keeping `settle` pass/hold gates and ledger folds 100% deterministic; (2) relax zero worker Remit calls to permit stateless local preflight (`verify-claim`, `testgen`) and scoped precedent reads (`design --current`) with zero direct governance state writes; (3) complement the `prepare`/`settle` lifecycle anchors with stateless preflights (`validate-plan`, `verify-claim`), incremental slice settlement (`settle --tasks`), and mid-build contrastive escalation (`propose-decision`); and (4) retain cryptographic capsule immutability while upgrading monolithic capsules to a Merkle DAG of unit digests with append-only slice overlays."

@@ -18,7 +18,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { lexicalRepoPath, normalizeRepoPath } from './paths.js';
+import { lexicalRepoPath, normalizeRepoPath, type PosixPath } from './paths.js';
 
 /**
  * The wall-clock budget of one git call. A call that runs longer gives an unobservable tree.
@@ -63,7 +63,7 @@ export type TreeObservation =
  * A `no-work-tree` and an `unobservable` directory have the meaning that they have in {@link TreeObservation}.
  */
 export type RepositoryObservation =
-  | { readonly kind: 'repository'; readonly toplevel: string; readonly repository: string }
+  | { readonly kind: 'repository'; readonly toplevel: PosixPath; readonly repository: PosixPath }
   | { readonly kind: 'no-work-tree'; readonly path: string }
   | { readonly kind: 'unobservable'; readonly cause: string };
 
@@ -114,7 +114,7 @@ type OptionalRead =
  * The lexical form of a path: absolute, normalized and in POSIX form, with no file read.
  * A POSIX-absolute input gets no drive on win32. Use it for a path that does not exist, and for a path that an earlier build recorded.
  */
-export function normalizedPath(p: string): string {
+export function normalizedPath(p: string): PosixPath {
   return lexicalRepoPath(p);
 }
 
@@ -122,7 +122,7 @@ export function normalizedPath(p: string): string {
  * The canonical form of a path: the real path of its lexical form, in POSIX form.
  * The real path expands a symbolic link and a Windows 8.3 short name. When the real path fails, the canonical form is the lexical form.
  */
-export function canonicalPath(p: string): string {
+export function canonicalPath(p: string): PosixPath {
   return normalizeRepoPath(p);
 }
 

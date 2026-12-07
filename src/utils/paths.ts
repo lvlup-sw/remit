@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { z } from 'zod';
+
 /**
  * Convert path separators to POSIX forward slashes.
  *
@@ -12,6 +14,21 @@ import path from 'node:path';
 export function toPosix(p: string): string {
   return p.replace(/\\/g, '/');
 }
+
+/**
+ * The rule of an absolute path in POSIX form: a slash, or a drive letter and a slash, and no backslash after that.
+ * The capsule contract applies the same rule, so a path of this form is always a valid capsule path.
+ */
+export const POSIX_ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\/)[^\\]*$/;
+
+/**
+ * An absolute path in POSIX form. Only {@link lexicalRepoPath} and {@link normalizeRepoPath} make one.
+ * A git seam returns this type, so a raw platform path cannot reach a capsule without a type error.
+ */
+export const PosixPathSchema = z.string().regex(POSIX_ABSOLUTE_PATH).brand<'PosixPath'>();
+
+/** The type of {@link PosixPathSchema}. */
+export type PosixPath = z.infer<typeof PosixPathSchema>;
 
 /**
  * Injectable seams for {@link deriveRepoKey}. The defaults are the process-free
@@ -122,11 +139,11 @@ function defaultNativeRealpath(p: string): string {
  * normalizes a win32 `C:\…` input with `path.win32`, so the Windows contract is testable on a
  * POSIX host. Only a relative input resolves against the working directory.
  */
-export function lexicalRepoPath(p: string): string {
+export function lexicalRepoPath(p: string): PosixPath {
   const posix = toPosix(p);
-  if (path.posix.isAbsolute(posix)) return path.posix.normalize(posix);
-  if (path.win32.isAbsolute(p)) return toPosix(path.win32.normalize(p));
-  return toPosix(path.resolve(p));
+  if (path.posix.isAbsolute(posix)) return PosixPathSchema.parse(path.posix.normalize(posix));
+  if (path.win32.isAbsolute(p)) return PosixPathSchema.parse(toPosix(path.win32.normalize(p)));
+  return PosixPathSchema.parse(toPosix(path.resolve(p)));
 }
 
 /**
@@ -139,10 +156,11 @@ export function lexicalRepoPath(p: string): string {
 export function normalizeRepoPath(
   p: string,
   realpath: (x: string) => string = defaultNativeRealpath,
-): string {
+): PosixPath {
   const absolute = lexicalRepoPath(p);
   try {
-    return toPosix(realpath(absolute));
+    const real = PosixPathSchema.safeParse(toPosix(realpath(absolute)));
+    return real.success ? real.data : absolute;
   } catch {
     return absolute;
   }
