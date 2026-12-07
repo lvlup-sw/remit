@@ -2,7 +2,7 @@
  * End-to-end integration tests for Priority 1 (dual-polarity oracle perturbation, requirement
  * boundary checks, and metamorphic properties) and Priority 4c (multi-check single-file settlement).
  * Exercises real `handlePrepare` and `handleSettle` flows over real Git repositories and SQLite stores.
- * @oracle-sources: ../../src/verbs/prepare/handler.ts, ../../src/verbs/settle/handler.ts, ../../.remit/invariants.md
+ * @oracle-sources: ../../src/verbs/settle/handler.ts, ../../.remit/invariants.md, real Git repositories and authored decision-check fixtures in this file
  */
 import { createHash } from 'node:crypto';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';

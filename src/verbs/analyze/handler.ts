@@ -55,7 +55,7 @@ async function resolveContainedPath(repoRoot: string, targetPath: string): Promi
     if (realRel.startsWith('..') || path.isAbsolute(realRel)) return undefined;
     return realTarget;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return resolved;
+    if (typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT') return resolved;
     return undefined;
   }
 }
@@ -134,20 +134,15 @@ async function loadPrecedentsFromStore(
       const scopedTaskReqs = new Set<string>();
       for (const u of currentUnits) {
         if (u.kind !== 'task') continue;
-        const touches = Array.isArray((u as Record<string, unknown>)['touches'])
-          ? ((u as Record<string, unknown>)['touches'] as unknown[])
-              .filter((v): v is string => typeof v === 'string')
-              .map((v) => normalPath(v))
-          : [];
+        const touches = u.touches.map((v) => normalPath(v));
         const taskMatches =
           normalized.length === 0 ||
           touches.some((t) =>
             [...normalizedSet].some((s) => s === t || t.startsWith(`${s}/`) || s.startsWith(`${t}/`)),
           );
         if (!taskMatches) continue;
-        const impls = (u as Record<string, unknown>)['implements'];
-        if (Array.isArray(impls)) {
-          for (const reqId of impls) {
+        if ('implements' in u && Array.isArray(u.implements)) {
+          for (const reqId of u.implements) {
             if (typeof reqId === 'string') scopedTaskReqs.add(reqId);
           }
         }

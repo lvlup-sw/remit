@@ -4,20 +4,21 @@
  * Verifies allowed file scope and emitted or structured test tables for bound decision and requirement checks.
  * Also verifies `baseRuns` coordinates, blobs, and argv, and runs positive and counterfactual perturbation checks locally.
  */
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
 
 import { probeArgv } from '../../config/verification-profile.js';
 import { type RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 import { type BaseDecisionRun } from '../../contract/verification/decision-run.js';
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
 import type { ToolResult } from '../../format.js';
-import { normalizedPath, type ClaimedTreeObservation, type TreeObservation } from '../../utils/git-tree.js';
+import {
+  normalizedPath,
+  observationalReader,
+  type ClaimedTreeObservation,
+  type TreeObservation,
+} from '../../utils/git-tree.js';
 import {
   canonicalCheckJson,
   inCheckDomain,
@@ -503,14 +504,13 @@ export async function verifyClaimAgainstCapsule(
       } else {
         if (input.changedFiles === undefined && observed.head !== undefined && verification?.baseCommit !== undefined) {
           try {
-            const { stdout } = await execFileAsync('git', [
-              '-C',
-              worktreePath,
-              'diff',
-              '--name-only',
+            const reader = await observationalReader()();
+            const stdout = await reader.nameOnly(
+              observed.repository,
+              observed.toplevel,
               verification.baseCommit,
               observed.head,
-            ]);
+            );
             observedTreePaths = stdout
               .split(/\r?\n/)
               .map((line) => line.trim())

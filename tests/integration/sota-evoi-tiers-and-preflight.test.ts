@@ -2,7 +2,7 @@
  * End-to-end integration tests for SOTA Priorities 2, 3, 4a, 4b, and 5 through real dispatch and CLI calls.
  * Exercises `analyze-design`, symmetry tier enforcement (`fork` against `recommended`), `validate-plan`,
  * `verify-claim`, and `[AUTHORITATIVE DECISION OVERRIDE]` packet synthesis against a real store and git repo.
- * @oracle-sources: ../../src/verbs/analyze/handler.ts, ../../src/verbs/preflight/validate-plan.ts, ../../src/verbs/preflight/verify-claim.ts, ../../src/verbs/prepare/packet-synthesis.ts, ../../.remit/invariants.md
+ * @oracle-sources: ../../src/verbs/preflight/verify-claim.ts, ../../.remit/invariants.md, authored plans and independent worktree fixtures in this file
  */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';

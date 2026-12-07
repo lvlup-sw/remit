@@ -1,7 +1,7 @@
 /**
  * Integration proof for Priorities 6 and 7.
  * Exercises real prepare, settle, propose-decision, and design calls for Merkle overlays and hybrid precedent retrieval.
- * @oracle-sources: ../../src/verbs/prepare/handler.ts, ../../src/verbs/settle/handler.ts, ../../src/verbs/preflight/propose-decision.ts, ../../src/projections/views/design-units/read.ts
+ * @oracle-sources: ../../src/projections/views/design-units/read.ts, ../../.remit/invariants.md, authored design records and independent Git/SQLite traces in this file
  */
 import { createHash } from 'node:crypto';
 import { readFile, symlink } from 'node:fs/promises';

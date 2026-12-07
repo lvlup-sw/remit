@@ -71,6 +71,9 @@ import {
 /** The number of hits of a find that names no limit. */
 const DEFAULT_FIND_LIMIT = 20;
 
+/** The number of semantic precedents expanded into a full-unit context/current read when no limit is given. */
+const DEFAULT_PRECEDENT_LIMIT = 5;
+
 /** One block of an export: the markdown of one unit, with its reference and its digest. */
 interface ExportBlock {
   readonly reference: string;
@@ -505,9 +508,11 @@ async function expandSelectionWithPrecedents(
     const neighborhood = await expandImportNeighborhood({ cwd: options.cwd, files: seedFiles, candidateFiles });
     if (base.read === 'current') {
       for (let i = units.length - 1; i >= 0; i -= 1) {
-        const latest = eventStore.readDesignUnitStatesOf(units[i]!.reference).at(-1);
+        const unit = units[i];
+        if (unit === undefined) continue;
+        const latest = eventStore.readDesignUnitStatesOf(unit.reference).at(-1);
         if (latest !== undefined && !isLiveState(latest.state)) {
-          const removedRef = units[i]!.reference;
+          const removedRef = unit.reference;
           units.splice(i, 1);
           seen.delete(removedRef);
           const pIdx = precedents.findIndex(p => p.reference === removedRef);
@@ -533,10 +538,14 @@ async function expandSelectionWithPrecedents(
   const semanticQuery = options.intentQuery
     ?? (options.includeNeighbors ? [...seedFiles, ...base.units.slice(0, 3).map(unit => unit.title)].join(' ').trim() : '');
   if (semanticQuery.length > 0) {
-    for (const hit of runHybridPrecedentSearch(semanticQuery, {
-      feature: options.scopeFeature, limit: options.limit, liveOnly: true,
-    }, eventStore, cache)) {
-      if (seen.has(hit.unit.reference)) continue;
+    const searchLimit = Math.max(options.limit * 3, 10);
+    const freshHits = runHybridPrecedentSearch(semanticQuery, {
+      feature: options.scopeFeature, limit: searchLimit, liveOnly: true,
+    }, eventStore, cache)
+      .filter(hit => !seen.has(hit.unit.reference));
+    const verifiedHits = freshHits.filter(hit => hit.precedent.verified === true);
+    const selectedHits = (verifiedHits.length > 0 ? verifiedHits : freshHits).slice(0, options.limit);
+    for (const hit of selectedHits) {
       seen.add(hit.unit.reference);
       units.push(hit.unit);
       precedents.push(hit.precedent);
@@ -770,7 +779,7 @@ async function selectionOf(
 ): Promise<Selection> {
   const feature = args.featureId;
   const expand = args.includeNeighbors === true || args.intentQuery !== undefined;
-  const limit = args.limit ?? DEFAULT_FIND_LIMIT;
+  const precedentLimit = args.limit ?? DEFAULT_PRECEDENT_LIMIT;
   switch (read) {
     case 'unit': return selectUnits(args.id ?? [], eventStore);
     case 'find': return selectFindHybrid(args, feature, cwd, eventStore, cache);
@@ -784,7 +793,7 @@ async function selectionOf(
       ])];
       return expandSelectionWithPrecedents(base, seedFiles, {
         cwd, scopeFeature: feature, includeNeighbors: args.includeNeighbors === true,
-        intentQuery: args.intentQuery, limit,
+        intentQuery: args.intentQuery, limit: precedentLimit,
       }, eventStore, cache);
     }
     case 'history': return selectHistory(args.history ?? '', cache);
@@ -796,7 +805,7 @@ async function selectionOf(
         const seedFiles = [...new Set(base.units.flatMap(unit => (unit.kind === 'task' ? unit.touches : [])))];
         return expandSelectionWithPrecedents(base, seedFiles, {
           cwd, scopeFeature: undefined, includeNeighbors: args.includeNeighbors === true,
-          intentQuery: args.intentQuery, limit,
+          intentQuery: args.intentQuery, limit: precedentLimit,
         }, eventStore, cache);
       }
       const files = args.files ?? [];
@@ -804,7 +813,7 @@ async function selectionOf(
       if (!expand) return base;
       return expandSelectionWithPrecedents(base, files.map(normalPath), {
         cwd, scopeFeature: feature, includeNeighbors: args.includeNeighbors === true,
-        intentQuery: args.intentQuery, limit,
+        intentQuery: args.intentQuery, limit: precedentLimit,
       }, eventStore, cache);
     }
   }

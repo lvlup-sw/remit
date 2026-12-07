@@ -189,7 +189,7 @@ function fallbackMutate(original: CheckJsonValue): CheckJsonValue {
   else if (original === null) candidate = '__perturbed__';
   else if (Array.isArray(original)) candidate = [...original, '__perturbed__'];
   else {
-    const prev = (original as Readonly<Record<string, CheckJsonValue>>)['__remit_perturbed__'];
+    const prev = '__remit_perturbed__' in original ? original['__remit_perturbed__'] : undefined;
     candidate = { ...original, __remit_perturbed__: prev === true ? false : true };
   }
   if (canonicalCheckJson(candidate) !== originalCanon) return candidate;

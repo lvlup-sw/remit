@@ -24,6 +24,13 @@ import {
   type ProposeDecisionOutput,
 } from './schemas.js';
 
+class TaskAlreadyCompleteError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TaskAlreadyCompleteError';
+  }
+}
+
 export {
   ProposeDecisionInputSchema,
   ProposeDecisionOutputSchema,
@@ -213,9 +220,8 @@ export async function handleProposeDecision(
           );
           const completedAtTail = affectedTasks.filter((id) => tailStatuses.get(id) === 'complete');
           if (completedAtTail.length > 0) {
-            throw Object.assign(
-              new Error(`Affected task(s) already complete (${completedAtTail.join(', ')}); create a new task or revision instead of escalating.`),
-              { code: 'TASK_ALREADY_COMPLETE' as const },
+            throw new TaskAlreadyCompleteError(
+              `Affected task(s) already complete (${completedAtTail.join(', ')}); create a new task or revision instead of escalating.`,
             );
           }
           return {
@@ -250,7 +256,7 @@ export async function handleProposeDecision(
     );
     return { success: true, data: receipt };
   } catch (error) {
-    if (error instanceof Error && (error as { code?: string }).code === 'TASK_ALREADY_COMPLETE') {
+    if (error instanceof TaskAlreadyCompleteError) {
       return {
         success: false,
         error: {
