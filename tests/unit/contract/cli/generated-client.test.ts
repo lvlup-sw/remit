@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import { getActions } from '../../../../src/registry.js';
 import { contractActionIds, invokeContractAction } from '../../../../src/contract/cli/generated-client.js';
 import type { DispatchContext } from '../../../../src/dispatch/core/dispatch.js';
+// Preload the verb table (like a packaged binary) so Node's ESM loader does not read node_modules/ during the fs spy.
+import '../../../../src/verbs/composite.js';
 
 function enoent(path: unknown): Error {
   const err = new Error(`ENOENT: no such file or directory, open '${String(path)}'`);
