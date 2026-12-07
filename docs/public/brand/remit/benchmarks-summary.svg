@@ -1,41 +1,35 @@
 <svg viewBox="0 0 1280 688" width="1280" height="688" role="img" aria-labelledby="bm-title bm-desc" xmlns="http://www.w3.org/2000/svg">
   <title id="bm-title">Design-fidelity benchmarks</title>
-  <desc id="bm-desc">Benchmark summary from lvlup-sw/remit#2395. Public CI alone passed 32 of 32 held-out builds while violating 27 of 59 design obligations (45.8%). With Remit explicit answers, violations dropped 41% to 16 of 59 (27.1%, -18.6 percentage points), and prior-aware asks reused settled decisions 6 of 6 times (100%). On the Haiku baseline, Remit recorded decisions and checks cut violations from 44 of 177 (24.9%) to 1 of 177 (0.6%, -98%). Thirteen of 16 remaining capsule violations were missed questions (81%) and 3 were execution misses (19%).</desc>
+  <desc id="bm-desc">Benchmark summary from lvlup-sw/remit#2395. Public CI alone passed 32 of 32 held-out builds while violating 27 of 59 design obligations (45.8%). With Remit explicit answers, violations dropped 41% to 16 of 59 (27.1%, -18.6 percentage points), and prior-aware asks reused settled decisions 6 of 6 times (100%). On the Haiku baseline, Remit recorded decisions and checks cut violations from 44 of 177 (24.9%) to 1 of 177 (0.6%, -98%).</desc>
   <style>
     .paper { fill: #FFF7EB; }
     .card { fill: #FFFAF0; stroke: #C2A68E; stroke-width: 1.1; }
     .card-remit { fill: #FFF0DC; stroke: #752B39; stroke-width: 1.35; }
     .panel { fill: #FFFAF0; stroke: #C2A68E; stroke-width: 1.1; }
-    .callout { fill: #FFF0DC; stroke: #804F3C; stroke-opacity: 0.65; stroke-width: 1; stroke-dasharray: 4 3; }
     .tt { font: 600 20px Georgia, serif; fill: #342823; letter-spacing: -0.015em; }
     .kicker { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; letter-spacing: 0.12em; }
-    .pill-bg { fill: #F7D8AF; }
-    .pill-num { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
     .remit-pill { fill: #752B39; }
     .remit-pill-fg { font: 700 9.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #FFF7EB; text-anchor: middle; letter-spacing: 0.08em; }
-    .stg { font: 700 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; letter-spacing: 0.08em; }
+    .stg { font: 700 11.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; letter-spacing: 0.08em; }
     .kpi-num { font: 700 42px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; letter-spacing: -0.02em; }
     .kpi-num-remit { font: 700 42px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #752B39; letter-spacing: -0.02em; }
     .kpi-label { font: 700 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; letter-spacing: 0.07em; }
     .kpi-sub { font: 13px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #58463F; }
-    .bar-label { font: 700 14.5px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; }
-    .bar-label-remit { font: 700 14.5px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #752B39; }
-    .bar-sub { font: 11.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
-    .bar-val { font: 700 13.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
-    .bar-val-remit { font: 700 13.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; }
+    .bar-label { font: 700 15px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; }
+    .bar-label-remit { font: 700 15px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #752B39; }
+    .bar-sub { font: 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
+    .bar-val { font: 700 14.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
+    .bar-val-remit { font: 700 14.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; }
     .bar-track { fill: #F4E8D6; }
     .bar-base { fill: #C2A68E; }
     .bar-remit { fill: #752B39; }
-    .bar-exec { fill: #212E5E; }
     .tag-bg { fill: #F7D8AF; }
-    .tag-fg { font: 700 10.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
-    .axis { font: 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; text-anchor: middle; }
+    .tag-fg { font: 700 11px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #752B39; text-anchor: middle; }
+    .axis { font: 11.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; text-anchor: middle; }
     .grid { stroke: #C2A68E; stroke-opacity: 0.45; stroke-width: 1; stroke-dasharray: 3 3; }
     .hair { stroke: #C2A68E; stroke-opacity: 0.65; stroke-width: 1; }
-    .body { font: 13px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #342823; }
     .body-muted { font: 12.5px "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #58463F; }
     .foot { font: 11.5px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #58463F; }
-    .seg-text-light { font: 700 12px "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; fill: #FFF7EB; text-anchor: middle; }
     .badge-remit-bg { fill: #752B39; }
     .badge-remit-fg { fill: #F3BE65; }
     .lvlup-body { fill: #2E2438; }
@@ -89,99 +83,70 @@
   <text class="kpi-num-remit" x="880" y="146">6 / 6</text>
   <text class="kpi-sub" x="880" y="172">Prior decisions reused (100%)</text>
 
-  <!-- Left Panel: Violation Rate Bar Chart -->
-  <rect class="panel" x="16" y="208" width="724" height="412" rx="10"/>
-  <rect class="pill-bg" x="36" y="228" width="26" height="17" rx="8.5"/>
-  <text class="pill-num" x="49" y="240">01</text>
-  <text class="stg" x="69" y="240">VIOLATION RATE (LOWER IS BETTER)</text>
+  <!-- Full-Width Violation Rate Panel -->
+  <rect class="panel" x="16" y="208" width="1248" height="412" rx="10"/>
+  <text class="stg" x="48" y="241">VIOLATION RATE (LOWER IS BETTER)</text>
 
-  <!-- Compact Legend inside Panel 01 -->
-  <rect class="bar-base" x="506" y="231" width="12" height="10" rx="2"/>
-  <text class="bar-sub" x="524" y="240">Baseline</text>
-  <rect class="bar-remit" x="606" y="231" width="12" height="10" rx="2"/>
-  <text class="bar-sub" x="624" y="240">With Remit</text>
+  <!-- Legend -->
+  <rect class="bar-base" x="1028" y="232" width="12" height="10" rx="2"/>
+  <text class="bar-sub" x="1046" y="241">Baseline</text>
+  <rect class="bar-remit" x="1136" y="232" width="12" height="10" rx="2"/>
+  <text class="bar-sub" x="1154" y="241">With Remit</text>
 
-  <!-- Gridlines (0% at x=40, 50% at x=560 -> 10.4 px per 1%) -->
-  <line class="grid" x1="40" y1="266" x2="40" y2="540"/>
-  <line class="grid" x1="144" y1="266" x2="144" y2="540"/>
-  <line class="grid" x1="248" y1="266" x2="248" y2="540"/>
-  <line class="grid" x1="352" y1="266" x2="352" y2="540"/>
-  <line class="grid" x1="456" y1="266" x2="456" y2="540"/>
-  <line class="grid" x1="560" y1="266" x2="560" y2="540"/>
+  <!-- Gridlines (0% at x=48, 50% at x=1008 -> 19.2 px per 1%) -->
+  <line class="grid" x1="48" y1="266" x2="48" y2="540"/>
+  <line class="grid" x1="240" y1="266" x2="240" y2="540"/>
+  <line class="grid" x1="432" y1="266" x2="432" y2="540"/>
+  <line class="grid" x1="624" y1="266" x2="624" y2="540"/>
+  <line class="grid" x1="816" y1="266" x2="816" y2="540"/>
+  <line class="grid" x1="1008" y1="266" x2="1008" y2="540"/>
 
-  <!-- Bar 1: Baseline (45.8% = 476px) -->
-  <text class="bar-label" x="40" y="284">Public CI only (blanket)</text>
-  <text class="bar-sub" x="720" y="284" text-anchor="end">27 / 59</text>
-  <rect class="bar-track" x="40" y="294" width="520" height="24" rx="4"/>
-  <rect class="bar-base" x="40" y="294" width="476" height="24" rx="4"/>
-  <text class="bar-val" x="574" y="311">45.8%</text>
+  <!-- Bar 1: Baseline (45.8% = 879px) -->
+  <text class="bar-label" x="48" y="284">Public CI only (blanket)</text>
+  <text class="bar-sub" x="1008" y="284" text-anchor="end">27 / 59</text>
+  <rect class="bar-track" x="48" y="294" width="960" height="26" rx="4"/>
+  <rect class="bar-base" x="48" y="294" width="879" height="26" rx="4"/>
+  <text class="bar-val" x="1030" y="312">45.8%</text>
 
-  <!-- Bar 2: With Remit (27.1% = 282px) -->
-  <text class="bar-label-remit" x="40" y="352">Explicit answers</text>
-  <rect class="remit-pill" x="164" y="338" width="84" height="18" rx="9"/>
-  <text class="remit-pill-fg" x="206" y="350">WITH REMIT</text>
-  <text class="bar-sub" x="720" y="352" text-anchor="end">16 / 59</text>
-  <rect class="bar-track" x="40" y="362" width="520" height="24" rx="4"/>
-  <rect class="bar-remit" x="40" y="362" width="282" height="24" rx="4"/>
-  <text class="bar-val-remit" x="574" y="379">27.1%</text>
-  <rect class="tag-bg" x="634" y="364" width="84" height="20" rx="10"/>
-  <text class="tag-fg" x="676" y="378">-18.6 pp</text>
+  <!-- Bar 2: With Remit (27.1% = 520px) -->
+  <text class="bar-label-remit" x="48" y="352">Explicit answers</text>
+  <rect class="remit-pill" x="176" y="338" width="84" height="18" rx="9"/>
+  <text class="remit-pill-fg" x="218" y="350">WITH REMIT</text>
+  <text class="bar-sub" x="1008" y="352" text-anchor="end">16 / 59</text>
+  <rect class="bar-track" x="48" y="362" width="960" height="26" rx="4"/>
+  <rect class="bar-remit" x="48" y="362" width="520" height="26" rx="4"/>
+  <text class="bar-val-remit" x="1030" y="380">27.1%</text>
+  <rect class="tag-bg" x="1104" y="365" width="92" height="21" rx="10.5"/>
+  <text class="tag-fg" x="1150" y="379">-18.6 pp</text>
 
-  <!-- Bar 3: Baseline Haiku (24.9% = 259px) -->
-  <text class="bar-label" x="40" y="420">Haiku · no decision record</text>
-  <text class="bar-sub" x="720" y="420" text-anchor="end">44 / 177</text>
-  <rect class="bar-track" x="40" y="430" width="520" height="24" rx="4"/>
-  <rect class="bar-base" x="40" y="430" width="259" height="24" rx="4"/>
-  <text class="bar-val" x="574" y="447">24.9%</text>
+  <!-- Bar 3: Baseline Haiku (24.9% = 478px) -->
+  <text class="bar-label" x="48" y="420">Haiku · no decision record</text>
+  <text class="bar-sub" x="1008" y="420" text-anchor="end">44 / 177</text>
+  <rect class="bar-track" x="48" y="430" width="960" height="26" rx="4"/>
+  <rect class="bar-base" x="48" y="430" width="478" height="26" rx="4"/>
+  <text class="bar-val" x="1030" y="448">24.9%</text>
 
-  <!-- Bar 4: With Remit Haiku (0.6% = 8px min visible) -->
-  <text class="bar-label-remit" x="40" y="488">Haiku · decisions + checks</text>
-  <rect class="remit-pill" x="234" y="474" width="84" height="18" rx="9"/>
-  <text class="remit-pill-fg" x="276" y="486">WITH REMIT</text>
-  <text class="bar-sub" x="720" y="488" text-anchor="end">1 / 177</text>
-  <rect class="bar-track" x="40" y="498" width="520" height="24" rx="4"/>
-  <rect class="bar-remit" x="40" y="498" width="8" height="24" rx="3"/>
-  <text class="bar-val-remit" x="574" y="515">0.6%</text>
-  <rect class="tag-bg" x="634" y="500" width="84" height="20" rx="10"/>
-  <text class="tag-fg" x="676" y="514">-98%</text>
+  <!-- Bar 4: With Remit Haiku (0.6% = 12px) -->
+  <text class="bar-label-remit" x="48" y="488">Haiku · decisions + checks</text>
+  <rect class="remit-pill" x="248" y="474" width="84" height="18" rx="9"/>
+  <text class="remit-pill-fg" x="290" y="486">WITH REMIT</text>
+  <text class="bar-sub" x="1008" y="488" text-anchor="end">1 / 177</text>
+  <rect class="bar-track" x="48" y="498" width="960" height="26" rx="4"/>
+  <rect class="bar-remit" x="48" y="498" width="12" height="26" rx="3"/>
+  <text class="bar-val-remit" x="1030" y="516">0.6%</text>
+  <rect class="tag-bg" x="1104" y="501" width="92" height="21" rx="10.5"/>
+  <text class="tag-fg" x="1150" y="515">-98%</text>
 
   <!-- Axis labels -->
-  <text class="axis" x="40" y="558">0%</text>
-  <text class="axis" x="144" y="558">10%</text>
-  <text class="axis" x="248" y="558">20%</text>
-  <text class="axis" x="352" y="558">30%</text>
-  <text class="axis" x="456" y="558">40%</text>
-  <text class="axis" x="560" y="558">50%</text>
+  <text class="axis" x="48" y="558">0%</text>
+  <text class="axis" x="240" y="558">10%</text>
+  <text class="axis" x="432" y="558">20%</text>
+  <text class="axis" x="624" y="558">30%</text>
+  <text class="axis" x="816" y="558">40%</text>
+  <text class="axis" x="1008" y="558">50%</text>
 
-  <line class="hair" x1="36" y1="576" x2="720" y2="576"/>
-  <text class="body-muted" x="36" y="601">All 32 held-out trees passed public CI — even with missing prerequisites.</text>
-
-  <!-- Right Panel: Root Cause Breakdown -->
-  <rect class="panel" x="758" y="208" width="506" height="412" rx="10"/>
-  <rect class="pill-bg" x="778" y="228" width="26" height="17" rx="8.5"/>
-  <text class="pill-num" x="791" y="240">02</text>
-  <text class="stg" x="811" y="240">REMAINING 16 VIOLATIONS</text>
-
-  <!-- Stacked bar -->
-  <rect class="bar-remit" x="778" y="274" width="377" height="38" rx="5"/>
-  <text class="seg-text-light" x="966" y="297">13 / 16 · MISSED QUESTIONS (81%)</text>
-  <rect class="bar-exec" x="1159" y="274" width="85" height="38" rx="5"/>
-  <text class="seg-text-light" x="1201" y="297">3 / 16</text>
-
-  <!-- Concise Breakdown items -->
-  <rect class="bar-remit" x="778" y="340" width="10" height="10" rx="2"/>
-  <text class="bar-label" x="798" y="350">81% Missed questions (13 / 16)</text>
-  <text class="body-muted" x="798" y="372">Now targeted by analyze-design before build.</text>
-
-  <rect class="bar-exec" x="778" y="412" width="10" height="10" rx="2"/>
-  <text class="bar-label" x="798" y="422">19% Execution misses (3 / 16)</text>
-  <text class="body-muted" x="798" y="444">Caught by verify-claim + counterfactual probes.</text>
-
-  <!-- Compact caveat callout -->
-  <rect class="callout" x="778" y="492" width="466" height="104" rx="8"/>
-  <text class="stg" x="798" y="518">CAPSULE VS. PLAIN TEXT</text>
-  <text class="body" x="798" y="544">16/59 vs. 14/59 (inconclusive on fidelity alone).</text>
-  <text class="body-muted" x="798" y="568">Capsule value: Merkle slices, preflight, Git receipts.</text>
+  <line class="hair" x1="48" y1="576" x2="1232" y2="576"/>
+  <text class="body-muted" x="48" y="601">All 32 held-out trees passed public CI — even with missing prerequisites.</text>
 
   <!-- Footer -->
   <line class="hair" x1="16" y1="642" x2="1264" y2="642"/>
