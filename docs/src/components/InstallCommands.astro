@@ -6,5 +6,76 @@ const install = published ? await readmeExcerpt('install') : '';
 ---
 
 {published
-  ? <div set:html={install} />
+  ? <div class="install-commands" data-install-commands set:html={install} />
   : <p>Preview the installers for <a href="/get-remit.sh">macOS and Linux</a> or <a href="/get-remit.ps1">Windows PowerShell</a>.</p>}
+
+<script>
+  for (const container of document.querySelectorAll('[data-install-commands]')) {
+    for (const pre of container.querySelectorAll('pre')) {
+      if (pre.parentElement?.classList.contains('code-wrap')) continue;
+      const code = pre.querySelector('code')?.textContent?.trim() ?? pre.textContent?.trim() ?? '';
+      if (!code) continue;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'code-wrap';
+      pre.parentNode?.insertBefore(wrap, pre);
+      wrap.appendChild(pre);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'copy-btn';
+      btn.textContent = 'Copy';
+      btn.setAttribute('aria-label', 'Copy install command');
+      let timer: number | undefined;
+      btn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(code);
+          btn.textContent = 'Copied';
+          btn.dataset.copied = 'true';
+        } catch {
+          btn.textContent = 'Failed';
+        }
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          btn.textContent = 'Copy';
+          delete btn.dataset.copied;
+        }, 1800);
+      });
+      wrap.appendChild(btn);
+    }
+  }
+</script>
+
+<style>
+  .install-commands :global(.code-wrap) {
+    position: relative;
+    margin-block: .65rem 1.25rem;
+  }
+  .install-commands :global(.code-wrap pre) {
+    padding-inline-end: 5.25rem;
+    margin: 0;
+  }
+  .install-commands :global(.copy-btn) {
+    position: absolute;
+    top: 50%;
+    right: .55rem;
+    transform: translateY(-50%);
+    padding: .3rem .65rem;
+    border: 1px solid var(--line, var(--sl-color-gray-5, #655348));
+    border-radius: .3rem;
+    background: var(--canvas, var(--sl-color-bg, #251e1c));
+    color: var(--ink, var(--sl-color-white, #fff1dc));
+    font: 600 .78rem/1.2 ui-monospace, monospace;
+    cursor: pointer;
+    transition: border-color 120ms ease, color 120ms ease;
+  }
+  .install-commands :global(.copy-btn:hover),
+  .install-commands :global(.copy-btn:focus-visible) {
+    border-color: var(--accent, var(--sl-color-text-accent, #f6be65));
+    color: var(--accent, var(--sl-color-text-accent, #f6be65));
+  }
+  .install-commands :global(.copy-btn[data-copied="true"]) {
+    border-color: var(--accent, var(--sl-color-text-accent, #f6be65));
+    color: var(--accent, var(--sl-color-text-accent, #f6be65));
+  }
+</style>
