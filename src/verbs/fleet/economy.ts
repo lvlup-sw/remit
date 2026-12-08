@@ -67,7 +67,7 @@ export function summarizeFleet(data: unknown): Record<string, unknown> {
       summary: `The page was over its token budget, so it shows ${shown.length} of the ${parsed.rows.length} rows that it read. `
         + (more ? `Read the next page with ${next} and a smaller --limit. Keep every other flag of this call the same, such as --since, --attention, --inbox, --conflicts, --receipts and --trusted-key.` : 'No row is left.')
         + (omittedLists > 0 ? ` It also leaves out ${omittedLists} inbox or conflict items. Answer the items shown first. A decided item leaves the inbox, so the next read shows the rest.` : '')
-        + (trimmedItems > 0 ? ` The row shows only its first decisions, tasks, parents and children and leaves out ${trimmedItems}. ${fullText} Each child row names its parent in its own parents list, so the next pages show the rest of the family.` : '')
+        + (trimmedItems > 0 ? ` The row shows only its first decisions, tasks, parents and children and leaves out ${trimmedItems}. ${fullText} Each child row names its parent in its own parents list. Read the pages again with no --since and no --attention to see the rest of the family.` : '')
         + (cutStatements > 0 ? ` It cuts ${cutStatements} long decision statements and ends each one with [cut]. ${fullText}` : ''),
       counts: {
         ...parsed.counts, total: parsed.total, shown: shown.length,
