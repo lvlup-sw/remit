@@ -4,7 +4,7 @@ This document records the RC2 repository rename and cutover. For RC3, use the [R
 
 Run this checklist after publication of the publisher-signed `v3.0.0-rc.2` and activation of the Claude catalog pin. Run it once from an authenticated local Claude Code profile with Bash, Git, Node.js 20 or later, and jq. Use a dedicated qualification profile. Keep the evidence in the scratch directory.
 
-Use the [release rehearsal](README.md) and [cutover checklist](https://github.com/lvlup-sw/exarchos/issues/2316) for public install, upgrade, and RC1 replay on the release. The [signed native proof](../../release/native-release-proof.mjs) runs scripted CLI cases across the five supported targets.
+Use the [release rehearsal](README.md) and [cutover checklist](https://github.com/lvlup-sw/remit/issues/2316) for public install, upgrade, and RC1 replay on the release. The [signed native proof](../../release/native-release-proof.mjs) runs scripted CLI cases across the five supported targets.
 
 ## Install the exact release
 
@@ -202,4 +202,4 @@ The stale path includes two setup `settle` calls to create the superseding revis
 
 Compare the logged calls with the Claude tool transcript. If a call bypassed the wrapper, record it and mark the trace incomplete. Record the release SHA, binary digest, plugin version, Claude Code version, model, and session IDs. For each case, record the approved digests, observed tips, batch IDs, receipt outcomes, and counts. Keep the requests, raw receipts, and bundle references in the case evidence directory.
 
-If a receipt differs or evidence is missing, stop promotion. Report the first mismatch, its evidence, and the actual counts in [#2316](https://github.com/lvlup-sw/exarchos/issues/2316). Record the live workflow counts in [#1927](https://github.com/lvlup-sw/exarchos/issues/1927) and the audit result in [#1930](https://github.com/lvlup-sw/exarchos/issues/1930).
+If a receipt differs or evidence is missing, stop promotion. Report the first mismatch, its evidence, and the actual counts in [#2316](https://github.com/lvlup-sw/remit/issues/2316). Record the live workflow counts in [#1927](https://github.com/lvlup-sw/remit/issues/1927) and the audit result in [#1930](https://github.com/lvlup-sw/remit/issues/1930).
