@@ -108,6 +108,16 @@ function numberOf(data: Readonly<Record<string, unknown>> | undefined, key: stri
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+/** The task ids of the `unresolvedTasks` list of a settled row. Each entry is an object with `taskId` and `cause`. */
+function unresolvedTaskIdsOf(data: Readonly<Record<string, unknown>> | undefined): string[] {
+  const value = data?.['unresolvedTasks'];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    const taskId: unknown = typeof entry === 'object' && entry !== null ? Reflect.get(entry, 'taskId') : undefined;
+    return typeof taskId === 'string' ? [taskId] : [];
+  });
+}
+
 /** The attention level of a folded workflow. A held batch or an open deviation is a decision. */
 function attentionOf(lastOutcome: string | null, openDecisions: number, unresolvedTasks: number): Attention {
   if (openDecisions > 0 || lastOutcome === 'deviation-pending') return 'decision';
@@ -144,7 +154,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
       taskCount = numberOf(row.data, 'taskCount') ?? taskCount;
     } else if (row.type === 'execution.settled') {
       lastOutcome = textOf(row.data, 'outcome') ?? lastOutcome;
-      unresolvedTasks = textsOf(row.data, 'unresolvedTasks');
+      unresolvedTasks = unresolvedTaskIdsOf(row.data);
       if (lastOutcome !== null && settlementOutcomeVerifies(lastOutcome)) {
         for (const task of textsOf(row.data, 'acceptedTasks')) accepted.add(task);
       }

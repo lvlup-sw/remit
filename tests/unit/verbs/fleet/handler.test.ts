@@ -138,6 +138,17 @@ describe('fleet fold', () => {
     expect(foldFleetRow('b', 'store', settledRows('b', 'settled').slice(0, 1)).attention).toBe('not-settled');
   });
 
+  /** A corrective capsule verifies, but its unresolved tasks, each an object with a task id and a cause, need a correction. */
+  it('FoldFleetRow_CorrectiveCapsuleWithUnresolvedTasks_IsCorrection', () => {
+    const rows = settledRows('pay', 'corrective-capsule');
+    const settled = rows.at(-1);
+    if (settled?.data === undefined) throw new Error('rows need a settled row');
+    rows[rows.length - 1] = { ...settled, data: { ...settled.data, unresolvedTasks: [{ taskId: 'T-2', cause: 'gate-failed' }] } };
+    const row = foldFleetRow('pay', 'store', rows);
+    expect(row.unresolvedTasks).toEqual(['T-2']);
+    expect(row.attention).toBe('correction');
+  });
+
   /** The ranking puts the most urgent level first, then the newest activity. */
   it('RankFleetRows_OrdersByAttentionThenActivity', () => {
     const done = foldFleetRow('done', 'store', settledRows('done', 'settled'));
