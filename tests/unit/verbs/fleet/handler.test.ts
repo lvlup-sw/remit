@@ -568,6 +568,23 @@ describe('fleet digest and card', () => {
     expect(second).toMatchObject({ success: false, error: { code: 'PAGES_CHANGED' } });
   });
 
+  /** A receipt whose change time moves past until with no content change is refused too, so no workflow is skipped. */
+  it('HandleFleet_ChangeTimeOnlyBetweenPages_IsRefused', async () => {
+    const keys = keyPair();
+    const dir = tempDir();
+    const time = new Date('2026-12-08T12:00:00.000Z');
+    for (const featureId of ['a', 'b']) {
+      const file = path.join(dir, `${featureId}.json`);
+      fs.writeFileSync(file, JSON.stringify(receiptOf(featureId, settledRows(featureId, 'settled'), keys.privateKeyPem, keys.publicKeyPem)));
+      fs.utimesSync(file, time, time);
+    }
+    const first = FleetDataSchema.parse((await handleFleet({ receipts: dir, limit: 1 }, storeOf({}))).data);
+    const later = new Date('2026-12-08T13:00:00.000Z');
+    fs.utimesSync(path.join(dir, 'a.json'), later, later);
+    const second = await handleFleet({ receipts: dir, limit: 1, offset: first.nextOffset, until: first.until, inventory: first.inventory }, storeOf({}));
+    expect(second).toMatchObject({ success: false, error: { code: 'PAGES_CHANGED' } });
+  });
+
   /** A path to one receipt file gives the card of that workflow. */
   it('HandleFleet_OneReceiptFile_GivesItsCard', async () => {
     const keys = keyPair();

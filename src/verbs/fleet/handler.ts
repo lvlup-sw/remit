@@ -316,8 +316,9 @@ function receiptFilesOf(dir: string): string[] {
 }
 
 /**
- * A digest of the receipt files at `dir`: the name and the content digest of each.
+ * A digest of the receipt files at `dir`: the name, the change time and the content digest of each.
  * A file that is added, removed or written again changes the digest, also when its size and change time stay the same.
+ * A change of the change time alone also changes the digest, because a later page leaves out a file that changed after `until`.
  * A file that cannot be read, or that is over the size limit, counts by its name and its size.
  */
 function receiptInventoryOf(dir: string): string {
@@ -325,7 +326,7 @@ function receiptInventoryOf(dir: string): string {
     try {
       const stat = fs.statSync(file);
       if (!stat.isFile() || stat.size > MAX_RECEIPT_BYTES) return [path.basename(file), stat.size];
-      return [path.basename(file), createHash('sha256').update(fs.readFileSync(file)).digest('hex')];
+      return [path.basename(file), Math.floor(stat.mtimeMs), createHash('sha256').update(fs.readFileSync(file)).digest('hex')];
     } catch {
       return [path.basename(file)];
     }
