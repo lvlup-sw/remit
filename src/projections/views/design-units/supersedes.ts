@@ -45,6 +45,11 @@ export function planSupersedesUnits(snapshot: DesignRecordSnapshot): boolean {
   return supersedingEntries(snapshot).length > 0;
 }
 
+/** Each `supersedes` value of the plan, from its requirements, tasks and decisions. */
+export function supersededReferences(snapshot: DesignRecordSnapshot): string[] {
+  return supersedingEntries(snapshot).flatMap(entry => entry.references);
+}
+
 /** Each other workflow that a `supersedes` value of the plan of `streamId` names. */
 export function supersededFeatures(snapshot: DesignRecordSnapshot, streamId: string): string[] {
   const features = supersedingEntries(snapshot).flatMap(entry => entry.references)

@@ -149,21 +149,31 @@ function stagingFolder(target: string): { readonly holder: string; readonly stag
  * Replaces the folder `target` with the folder `staged`. The earlier folder is removed only after the rename.
  * When the second rename fails, the earlier folder goes back to `target` before the error goes up.
  * The holder folder is removed also when the first rename fails.
+ * When the rollback rename also fails, the holder stays, and the error names the path of the earlier folder.
  */
 function swapIn(staged: string, target: string): void {
   const holder = siblingTemp(target, 'previous');
   const previous = path.join(holder, 'state');
+  let keepHolder = false;
   try {
     const moved = fs.existsSync(target);
     if (moved) fs.renameSync(target, previous);
     try {
       fs.renameSync(staged, target);
     } catch (error) {
-      if (moved) fs.renameSync(previous, target);
+      if (moved) {
+        try {
+          fs.renameSync(previous, target);
+        } catch (rollback) {
+          keepHolder = true;
+          const reason = rollback instanceof Error ? rollback.message : String(rollback);
+          throw new Error(`The swap failed, and the earlier folder cannot go back to ${target} (${reason}). It is kept at ${previous}.`, { cause: error });
+        }
+      }
       throw error;
     }
   } finally {
-    fs.rmSync(holder, { recursive: true, force: true });
+    if (!keepHolder) fs.rmSync(holder, { recursive: true, force: true });
   }
 }
 

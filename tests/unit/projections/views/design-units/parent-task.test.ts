@@ -1,6 +1,7 @@
 /**
  * The `parentTask` field takes an exact unit reference with at most nine version digits, as the reference parser reads.
  * A value that the parser cannot read gives the finding `UNKNOWN_PARENT_TASK`, and no value is skipped.
+ * A parent in an incomplete store, or a parent that the same plan supersedes, is refused.
  * @oracle-sources: ../../../../../src/projections/views/design-units/parent-task.ts, literal references and their expected findings
  */
 
@@ -11,6 +12,9 @@ import { DesignTaskSchema, type DesignRecordSnapshot } from '../../../../../src/
 import { task } from '../../../../helpers/capsule/prepared-authority.js';
 
 const SPAN = { start: 0, end: 1, startLine: 1, endLine: 1 };
+
+/** The stored row of the live parent task `earlier#root@1`. */
+const PARENT_ROW = { reference: 'earlier#root@1', kind: 'task', unitId: 'root', designVersion: 1, title: 'Root', digest: 'd', unit: '{}' };
 
 /** A plan snapshot with one task that names `parentTask`. The schema is not applied, so a value that it refuses can reach the check. */
 function snapshotWith(parentTask: string): DesignRecordSnapshot {
@@ -42,5 +46,24 @@ describe('parentTask reference', () => {
     const complete = parentTaskFindings(snapshotWith('earlier#root@1'), 'later', () => EMPTY_DESIGN_UNIT_ROWS, undefined,
       () => ({ sequence: 3, complete: true }));
     expect(complete.map(finding => finding.code)).toEqual(['UNKNOWN_PARENT_TASK']);
+  });
+
+  /** A parent row in a store that is not complete is refused too, because its terminal state can be in the unread capsule. */
+  it('ParentTaskFindings_KnownParentInIncompleteStore_IsRefused', () => {
+    const rows = { ...EMPTY_DESIGN_UNIT_ROWS, units: [PARENT_ROW] };
+    const findings = parentTaskFindings(snapshotWith('earlier#root@1'), 'later', () => rows, undefined,
+      () => ({ sequence: 3, complete: false, reason: 'bundle missing', capsuleVersion: 2 }));
+    expect(findings.map(finding => finding.code)).toEqual(['PARENT_TASK_STORE_INCOMPLETE']);
+    expect(parentTaskFindings(snapshotWith('earlier#root@1'), 'later', () => rows, undefined, () => ({ sequence: 3, complete: true }))).toEqual([]);
+  });
+
+  /** A parent that a supersedes value of the same plan names is refused, with or without a version on the supersedes value. */
+  it('ParentTaskFindings_PlanAlsoSupersedesTheParent_IsRefused', () => {
+    const rows = { ...EMPTY_DESIGN_UNIT_ROWS, units: [PARENT_ROW] };
+    for (const supersedes of ['earlier#root', 'earlier#root@1']) {
+      const snapshot = snapshotWith('earlier#root@1');
+      const withSupersedes = { ...snapshot, tasks: snapshot.tasks.map(entry => ({ ...entry, supersedes: [supersedes] })) };
+      expect(parentTaskFindings(withSupersedes, 'later', () => rows).map(finding => finding.code)).toEqual(['PARENT_TASK_SUPERSEDED_BY_PLAN']);
+    }
   });
 });

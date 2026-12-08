@@ -174,6 +174,29 @@ describe('store unpack', () => {
     expect(fs.readdirSync(path.dirname(state)).filter((name) => name !== 'state')).toEqual([]);
   });
 
+  /** When the swap and the rollback both fail, the earlier store stays on disk, and the error names its path. */
+  it('UnpackStore_RollbackFails_KeepsTheEarlierStore', async () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const pack = path.join(tempDir(), 'pack');
+    packStore(state, pack);
+    const actual = (await vi.importActual<typeof import('node:fs')>('node:fs')).renameSync;
+    let calls = 0;
+    vi.mocked(fs.renameSync).mockImplementation((from, to) => {
+      calls += 1;
+      if (calls >= 2) throw new Error('EBUSY');
+      actual(from, to);
+    });
+    let message = '';
+    try {
+      unpackStore(state, pack);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    const kept = /It is kept at (.+)\.$/.exec(message)?.[1];
+    expect(kept).toBeDefined();
+    expect(fs.existsSync(path.join(kept ?? '', STORE_DB_FILENAME))).toBe(true);
+  });
+
   /** A pack inside the state directory, or a pack that holds it, is refused. The swap then removes neither. */
   it('UnpackStore_PackOverlapsTheStateDirectory_IsRefused', () => {
     const state = stateDirWith([['a', 1, A1]]);
