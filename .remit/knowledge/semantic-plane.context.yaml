@@ -1503,7 +1503,7 @@ decisions:
     source: "Reed approved phases 2 and 3 of the revised fleet proposal on the same PR, before the trial run of phase 1 (project thread 'Design Remit's coordinator record model', 2026-12-08)"
     decision: >-
       A task of a plan can set parentTask to one exact task reference of another workflow. The fold of the child stream writes an implements link from the task to that reference.
-      Prepare refuses PLAN_UNSOUND with PARENT_TASK_OWN_WORKFLOW, UNKNOWN_PARENT_TASK, PARENT_TASK_NOT_A_TASK or PARENT_TASK_NOT_LIVE. The parent keeps its state, because the contract lifecycle owns each state. supersedes stays the link for a whole handoff.
+      Prepare refuses PLAN_UNSOUND with PARENT_TASK_OWN_WORKFLOW, UNKNOWN_PARENT_TASK, PARENT_TASK_STORE_INCOMPLETE, PARENT_TASK_NOT_A_TASK or PARENT_TASK_NOT_LIVE. The parent keeps its state, because the contract lifecycle owns each state. supersedes stays the link for a whole handoff.
       remit fleet --inbox groups the open deviations of all workflows by kind and normalized statement. The newest decided deviation with the same key is the precedent. An item with no precedent ranks first, then by affected tasks.
       remit fleet --conflicts names each file that tasks of two or more unfinished workflows touch, from the touches links of the newest design version. Accepted tasks do not count. It refuses with receipts, because a receipt holds no task files.
       remit fleet --since takes the cursor of the last read and returns only the workflows with a later row. Each row of a store read names its parent and child workflows.

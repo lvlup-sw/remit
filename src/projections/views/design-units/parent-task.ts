@@ -3,12 +3,15 @@
  * A value names one exact task of another workflow. The child workflow implements that task.
  * A value of the same workflow is a finding. A value that names no unit, no task, or a terminal task is also a finding.
  *
+ * A value that names no unit of a stream whose store is not complete gets its own finding with the reason.
  * A terminal state that this workflow recorded counts too.
  * The check does not change the state of the parent. The contract lifecycle owns each state.
  */
 import type { DesignRecordSnapshot } from '../../../workflow/design-record/schema.js';
 import type { PlanFinding } from '../../../workflow/design-record/validate.js';
+import type { DesignUnitFoldPosition } from '../../../storage/sqlite/design-unit-rows.js';
 import { parseUnitReference, terminalStateOf, type DesignUnitRowsOf, type DesignUnitStatesOf } from './store.js';
+import { incompleteText } from './supersedes.js';
 
 /** Each task of the plan that names a parent task, with that value. */
 function parentEntries(snapshot: DesignRecordSnapshot): { readonly task: DesignRecordSnapshot['tasks'][number]; readonly parent: string }[] {
@@ -27,9 +30,13 @@ export function parentFeatures(snapshot: DesignRecordSnapshot, streamId: string)
   return [...new Set(features)];
 }
 
-/** The findings of each `parentTask` value of the plan of `streamId` that names no live task of another workflow. */
+/**
+ * The findings of each `parentTask` value of the plan of `streamId` that names no live task of another workflow.
+ * `foldOf` gives the fold position of a stream, so a finding can say that the store of the parent stream is not complete.
+ */
 export function parentTaskFindings(
   snapshot: DesignRecordSnapshot, streamId: string, rowsOf: DesignUnitRowsOf, statesOf?: DesignUnitStatesOf,
+  foldOf?: (feature: string) => DesignUnitFoldPosition | undefined,
 ): PlanFinding[] {
   const findings: PlanFinding[] = [];
   for (const { task, parent } of parentEntries(snapshot)) {
@@ -46,6 +53,13 @@ export function parentTaskFindings(
       continue;
     }
     const unit = rowsOf(feature).units.find(entry => entry.reference === parent);
+    const position = unit === undefined ? foldOf?.(feature) : undefined;
+    if (position !== undefined && !position.complete) {
+      findings.push({ code: 'PARENT_TASK_STORE_INCOMPLETE', ...named, span: task.span,
+        message: `Task ${task.id} names ${parent} as its parent, but the unit store of '${feature}' is not complete: ${incompleteText(position)}. `
+          + 'The task can be in that capsule. Restore the custody of its bundle, or remove the value.' });
+      continue;
+    }
     if (unit === undefined) {
       findings.push({ code: 'UNKNOWN_PARENT_TASK', ...named, span: task.span,
         message: `Task ${task.id} names ${parent} as its parent, which names no unit of the store. Name an exact task with its design version.` });

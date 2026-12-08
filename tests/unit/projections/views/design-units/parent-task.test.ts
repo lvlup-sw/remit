@@ -32,4 +32,15 @@ describe('parentTask reference', () => {
     const findings = parentTaskFindings(snapshotWith('earlier#root@1000000000'), 'later', () => EMPTY_DESIGN_UNIT_ROWS);
     expect(findings.map(finding => [finding.code, finding.taskIds])).toEqual([['UNKNOWN_PARENT_TASK', ['root']]]);
   });
+
+  /** A missing parent of a stream whose store is not complete gives `PARENT_TASK_STORE_INCOMPLETE` with the reason. A complete store gives `UNKNOWN_PARENT_TASK`. */
+  it('ParentTaskFindings_IncompleteParentStore_SaysTheStoreIsIncomplete', () => {
+    const incomplete = parentTaskFindings(snapshotWith('earlier#root@1'), 'later', () => EMPTY_DESIGN_UNIT_ROWS, undefined,
+      () => ({ sequence: 3, complete: false, reason: 'bundle missing', capsuleVersion: 2 }));
+    expect(incomplete.map(finding => finding.code)).toEqual(['PARENT_TASK_STORE_INCOMPLETE']);
+    expect(incomplete[0]?.message).toContain('capsule v2 cannot be read (bundle missing)');
+    const complete = parentTaskFindings(snapshotWith('earlier#root@1'), 'later', () => EMPTY_DESIGN_UNIT_ROWS, undefined,
+      () => ({ sequence: 3, complete: true }));
+    expect(complete.map(finding => finding.code)).toEqual(['UNKNOWN_PARENT_TASK']);
+  });
 });

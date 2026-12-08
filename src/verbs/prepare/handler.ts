@@ -968,7 +968,7 @@ async function prepareFromSnapshot(
   if (planNamesParentTasks(snapshot)) {
     await backfillDesignUnitsOf(ctx.eventStore, parentFeatures(snapshot, streamId), deps.bundleStore);
     const findings = parentTaskFindings(snapshot, streamId, feature => ctx.eventStore.readDesignUnits(feature),
-      reference => ctx.eventStore.readDesignUnitStatesOf(reference));
+      reference => ctx.eventStore.readDesignUnitStatesOf(reference), feature => ctx.eventStore.readDesignUnitFoldPosition(feature));
     if (findings.length > 0) {
       parentRefusal = refused({ code: 'PLAN_UNSOUND', planFindings: findings,
         message: 'A parentTask value of the plan names no live task of another workflow. Each finding names the task and the reason.' });
