@@ -1,6 +1,6 @@
 # Run a capsule across a fleet of threads
 
-Use this page when a fleet coordinator runs many agent threads, and each thread runs in its own container. Remit adds no verb, file or store for the fleet. The plane stays as it is: one session prepares and settles, and workers build task packets.
+Use this page when a fleet coordinator runs many agent threads, and each thread runs in its own container. The plane stays as it is: one session prepares and settles, and workers build task packets. The fleet adds two commands: `remit store` moves the store between containers, and `remit fleet` reads every workflow in one call.
 
 ## Roles
 
@@ -8,7 +8,7 @@ Use this page when a fleet coordinator runs many agent threads, and each thread 
 | --- | --- | --- | --- |
 | Holds the store and the integration checkout | Record keeper | `store unpack`, `prepare`, `propose-decision`, `verify-claim`, `settle`, `receipt`, `store pack` | The coordinator workflow |
 | Builds one task of the coordinator workflow | Worker | None, or `verify-claim` against a read-only copy of the store | The state and result rows of its task unit |
-| Owns a design of its own | Child workflow | `prepare` and `settle` in the store of the record keeper | Its own workflow. Its plan names the parent task unit in `supersedes`. |
+| Owns a design of its own | Child workflow | `prepare` and `settle` in the store of the record keeper | Its own workflow. Each of its tasks names the parent task in `parentTask`. |
 | Does an unrelated small task | Root workflow | One `prepare` and one `settle` of a `oneshot` plan in its own container | Its own workflow and its receipt |
 
 Exactly one session is the record keeper at a time. It is the fleet coordinator when the coordinator can run a shell and has a checkout. Otherwise it is one long-lived thread. A thread is not a design unit. Remit records the work, and the harness owns the threads.
@@ -88,7 +88,9 @@ When your task rests on a wrong assumption, return the question and two options.
 
 ## Child workflow
 
-A thread that needs its own requirements and forks becomes a child workflow. The record keeper prepares it in its own store. Its plan names the parent task in `supersedes`, for example `"supersedes": ["<featureId>#T-3@2"]`. The prepare marks the parent task `superseded`, and `remit design --history <featureId>#T-3 --json` names the child unit in `supersededBy`. Use this only for work that the parent hands off whole, because a superseded task does not settle.
+A thread that needs its own requirements and forks becomes a child workflow. The record keeper prepares it in its own store. Each task of its plan names the parent task in `parentTask`, with the exact design version, for example `"parentTask": "<featureId>#T-3@2"`. Prepare refuses a parent of the same workflow, a parent that is not a task, and a parent that is not live. The parent task keeps its state and settles as usual. The child stream holds an `implements` link to it, so `remit fleet` names the child in the `children` of the parent row. A decision that applies to the parent task also reaches the child task in `remit design -t`.
+
+Use `supersedes` in place of `parentTask` only for work that the parent hands off whole. A superseded task does not settle.
 
 ## Root workflow
 
@@ -108,3 +110,38 @@ remit fleet --receipts <shared folder>/receipts --trusted-key <shared folder>/tr
 - Quote the row: the workflow, the outcome, the accepted tasks and the Git revision of the receipt.
 - The record keeper runs `remit fleet` with no folder to read every workflow of its own store.
 - A coordinator with no shell reads the receipts as JSON and reports that it did not verify the signatures.
+
+A receipt row is the workflow card of that workflow. Each fact on it comes from the signed receipt, and it names the key id, the chain head, and the capsule and design digests. Pass one receipt file in place of the folder to get one card. Anyone with the receipt and the trusted key gets the same card again.
+
+### Ask a person once
+
+Open deviations of many workflows often ask one question. Read them as an inbox:
+
+```bash
+remit fleet --inbox --json
+```
+
+- Each item is one question: its kind, its statement and each workflow that asks it. Remit groups statements that differ only in case, spaces or end punctuation.
+- An item with `precedent` matches a decision that a person or a policy already made. Show the precedent and ask the person to confirm it. Do not decide for them.
+- An item with no precedent comes first. Then the item that blocks more tasks comes first.
+- Record the answer in each workflow that asks the question: the record keeper settles the same batchId with `decisions` only, as [settlement](settlement.md) describes.
+
+### Find file conflicts
+
+Before a brief, the record keeper checks that two unfinished workflows do not change one file:
+
+```bash
+remit fleet --conflicts --json
+```
+
+Each conflict names the file and the task of each workflow. Only the newest design version of each workflow counts, and an accepted task does not count. Order the tasks with `blockedBy` in one workflow, or settle one workflow first. The check reads the task files of the store, so it refuses with `--receipts`.
+
+### Read only what changed
+
+Each result holds `cursor`, the time of the newest row. Pass it to the next read to get only the workflows with a later row:
+
+```bash
+remit fleet --since <cursor> --json
+```
+
+Each row then holds `changedSince`, the number of rows after the cursor. Keep the cursor between turns, for example in the shared folder.

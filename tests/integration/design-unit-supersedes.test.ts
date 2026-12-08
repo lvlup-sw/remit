@@ -1,5 +1,6 @@
 /**
  * Prepare checks each `supersedes` value of a plan against the unit store and marks each named unit of an earlier workflow as superseded.
+ * It also checks each `parentTask` value, which links a task of a child workflow to a live task of another workflow.
  * @oracle-sources: ../../src/projections/views/design-units/store.ts, literal authored plans and their expected states
  */
 import { createHash } from 'node:crypto';
@@ -287,5 +288,39 @@ describe('supersedes at prepare', () => {
     expect(later.error?.message).toContain(`${EARLIER}#DR-1`);
     expect((await s.events.query(LATER)).filter(row => row.type === 'workflow.prepared')).toEqual([]);
     expect(read(LATER)).toEqual(EMPTY_DESIGN_UNIT_ROWS);
+  });
+});
+
+describe('parentTask at prepare', () => {
+  /** A child plan names an exact task of another workflow. The child stream gets an `implements` link, and the parent task stays approved. */
+  it('ChildPlan_NamesALiveParentTask_LinksItAndKeepsTheParentState', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const store = readDesignUnitStore(s.events, LATER);
+    expect(store.links.filter(link => link.kind === 'implements' && link.from === `${LATER}#root@1`).map(link => link.to))
+      .toEqual([`${LATER}#DR-1@1`, `${LATER}#DR-2@1`, `${EARLIER}#root@1`]);
+    expect(readDesignUnit(s.events, `${EARLIER}#root`)?.states.map(state => state.state)).toEqual(['approved']);
+    expect(s.events.readDesignUnitLinksTo('implements', [`${EARLIER}#root@1`]).map(link => link.from)).toEqual([`${LATER}#root@1`]);
+  });
+
+  /** A parent of the same workflow, a parent that names no unit, and a parent that is not a task each refuse the prepare. */
+  it('ChildPlan_NamesAnUnsoundParent_RefusesWithTheFinding', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const cases: [string, string][] = [
+      [`${LATER}#root@1`, 'PARENT_TASK_OWN_WORKFLOW'],
+      [`${EARLIER}#missing@1`, 'UNKNOWN_PARENT_TASK'],
+      [`${EARLIER}#DR-1@1`, 'PARENT_TASK_NOT_A_TASK'],
+    ];
+    for (const [parent, code] of cases) {
+      const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: parent })]));
+      expect(child.success).toBe(false);
+      expect(child.error?.code).toBe('PLAN_UNSOUND');
+      expect(JSON.stringify(child.error)).toContain(code);
+    }
   });
 });

@@ -39,6 +39,15 @@ const UnitReferenceSchema = z.string().max(512).regex(
   'Expected a unit reference <feature>#<id> or <feature>#<id>@<version>',
 );
 
+/**
+ * A reference to one exact unit: the feature, a hash, the unit id, and the design version.
+ * A task names its parent task in another workflow with this form, so the link does not move to a later version.
+ */
+const ExactUnitReferenceSchema = z.string().max(512).regex(
+  /^[A-Za-z0-9][A-Za-z0-9._:-]*#[A-Za-z0-9][A-Za-z0-9._:-]*@[1-9][0-9]*$/,
+  'Expected an exact unit reference <feature>#<id>@<version>',
+);
+
 /** The reference of one unit of a design version: `<feature>#<id>@<design version>`. */
 export function designUnitReference(feature: string, id: string, designVersion: number): string {
   return `${feature}#${id}@${designVersion}`;
@@ -103,6 +112,7 @@ export const DesignTaskSchema = z.object({
   knowledgeSlice: CapsuleKnowledgeSliceSchema.optional(),
   policyChecks: z.array(AuthoredPolicyCheckSchema).max(16).optional(),
   supersedes: unique(UnitReferenceSchema).optional(),
+  parentTask: ExactUnitReferenceSchema.optional(),
 }).strict().superRefine((task, ctx) => {
   for (const [key, values] of Object.entries(task.knowledgeSlice ?? {})) {
     if (values.some(value => !value.trim() || Buffer.byteLength(value, 'utf8') > 512)) {

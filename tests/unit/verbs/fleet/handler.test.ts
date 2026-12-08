@@ -1,6 +1,7 @@
 /**
  * `fleet` folds the rows of each workflow into one row and ranks the rows by attention level.
  * The store and a receipt folder give the same row for the same rows. A receipt that does not verify is unverified.
+ * The inbox groups open deviations by question, the conflict check names shared files, and the digest reads only changed workflows.
  */
 
 import { generateKeyPairSync } from 'node:crypto';
@@ -8,19 +9,21 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { rmrf } from '../../../../../tools/test-helpers/temp-dir.js';
+import { rmrf } from '../../../../tools/test-helpers/temp-dir.js';
+import { conflictsOf, deviationKey, inboxOf } from '../../../../src/verbs/fleet/inbox.js';
 import {
+  FleetDataSchema,
   foldFleetRow,
   fleetRowOfReceipt,
   fleetRowsOfFolder,
   handleFleet,
   rankFleetRows,
   type FleetEventRow,
-} from '../../../../../src/projections/views/lifecycle/fleet.js';
-import { receiptKeyId, receiptSigningBytes, type ReceiptBody, type ReceiptFile } from '../../../../../src/lifecycle/receipt.js';
-import { signDetached } from '../../../../../src/runtime/extensions/trust-root.js';
-import { BOUND_KNOWLEDGE_NOTICE } from '../../../../../src/utils/bound-knowledge-notice.js';
-import { computeRowHash, GENESIS_ROW_HASH } from '../../../../../src/utils/row-hash.js';
+} from '../../../../src/verbs/fleet/handler.js';
+import { receiptKeyId, receiptSigningBytes, type ReceiptBody, type ReceiptFile } from '../../../../src/lifecycle/receipt.js';
+import { signDetached } from '../../../../src/runtime/extensions/trust-root.js';
+import { BOUND_KNOWLEDGE_NOTICE } from '../../../../src/utils/bound-knowledge-notice.js';
+import { computeRowHash, GENESIS_ROW_HASH } from '../../../../src/utils/row-hash.js';
 
 const BUNDLE = 'c'.repeat(64);
 
@@ -117,7 +120,7 @@ describe('fleet fold', () => {
     };
     const row = foldFleetRow('pay', 'store', settledRows('pay', 'settled', [proposal]));
     expect(row.attention).toBe('decision');
-    expect(row.openDecisions).toEqual([{ deviationId: 'dev:1', batchId: 'b1', statement: 'Empty input?', affectedTasks: ['T-2'] }]);
+    expect(row.openDecisions).toEqual([{ deviationId: 'dev:1', batchId: 'b1', deviationKind: 'missing-context', statement: 'Empty input?', affectedTasks: ['T-2'] }]);
   });
 
   /** A decided deviation is not open. */
@@ -153,7 +156,8 @@ describe('fleet receipts', () => {
     const row = fleetRowOfReceipt('pay.json', JSON.stringify(receipt), keys.publicKeyPem);
     const { attention, acceptedTasks, lastOutcome, capsuleVersion } = foldFleetRow('pay', 'store', rows);
     expect(row).toMatchObject({ source: 'receipt', attention, acceptedTasks, lastOutcome, capsuleVersion });
-    expect(row?.receipt).toEqual({ file: 'pay.json', valid: true, trust: 'pinned-key', gitRevision: 'd'.repeat(40) });
+    expect(row?.receipt).toEqual({ file: 'pay.json', valid: true, trust: 'pinned-key', gitRevision: 'd'.repeat(40),
+      keyId: receiptKeyId(keys.publicKeyPem), head: receipt.body.head, capsuleDigest: 'a'.repeat(64), designDigest: 'b'.repeat(64) });
   });
 
   /** A changed body breaks the signature, so the row is unverified. */
@@ -213,5 +217,124 @@ describe('fleet handler', () => {
     const ctx = { eventStore: { listStreams: () => [], query: () => Promise.resolve([]) } };
     const result = await handleFleet({ trustedKey: 'k.pem' }, ctx);
     expect(result).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+  });
+});
+
+/** A proposed deviation row of batch `b1`. */
+function proposal(deviationId: string, statement: string, affectedTasks: readonly string[], timestamp = '2026-12-08T10:30:00.000Z'): FleetEventRow {
+  return { type: 'deviation.proposed', timestamp, data: { batchId: 'b1', deviationId, deviationKind: 'missing-context', statement, affectedTasks } };
+}
+
+/** A store reader over fixed rows and fixed links. */
+function storeOf(streams: Record<string, FleetEventRow[]>, links: Record<string, { kind: string; from: string; to: string }[]> = {}) {
+  return {
+    eventStore: {
+      listStreams: () => Object.keys(streams),
+      query: (streamId: string) => Promise.resolve((streams[streamId] ?? []).map((row) => ({ type: row.type, data: row.data, timestamp: row.timestamp ?? '' }))),
+      readDesignUnits: (streamId: string) => ({ links: links[streamId] ?? [] }),
+    },
+  };
+}
+
+describe('fleet inbox', () => {
+  /** The key ignores case, spaces and end punctuation, and keeps the kind. */
+  it('DeviationKey_NormalizesTheStatement', () => {
+    expect(deviationKey('missing-context', '  Empty   INPUT? ')).toBe(deviationKey('missing-context', 'empty input'));
+    expect(deviationKey('scope', 'empty input')).not.toBe(deviationKey('missing-context', 'empty input'));
+  });
+
+  /** Two workflows that ask one question give one item. An item with a precedent comes after an item that only a person can answer. */
+  it('InboxOf_GroupsByQuestion_AndPutsPrecedentLast', () => {
+    const items = inboxOf([
+      { featureId: 'a', open: [{ deviationId: 'd1', batchId: 'b1', deviationKind: 'missing-context', statement: 'Empty input?', affectedTasks: ['T-1'] }], decided: [] },
+      { featureId: 'b', open: [
+        { deviationId: 'd2', batchId: 'b1', deviationKind: 'missing-context', statement: 'empty input', affectedTasks: ['T-2', 'T-3'] },
+        { deviationId: 'd3', batchId: 'b1', deviationKind: 'missing-context', statement: 'Retry limit?', affectedTasks: ['T-4'] },
+      ], decided: [] },
+      { featureId: 'c', open: [], decided: [{ deviationId: 'd0', deviationKind: 'missing-context', statement: 'Retry limit.', decision: 'accepted',
+        actor: 'reed', rationale: 'Three tries.', timestamp: '2026-12-07T00:00:00.000Z' }] },
+    ]);
+    expect(items.map((item) => [item.statement, item.occurrences.length, item.affectedTaskCount, item.precedent?.deviationId ?? null]))
+      .toEqual([['Empty input?', 2, 3, null], ['Retry limit?', 1, 1, 'd0']]);
+  });
+
+  /** The handler builds the inbox from the store rows, and a decided deviation of one workflow answers the same question in another. */
+  it('HandleFleet_Inbox_UsesDecidedDeviationsAsPrecedent', async () => {
+    const decided: FleetEventRow[] = [proposal('d0', 'Retry limit?', ['T-1']),
+      { type: 'deviation.decided', timestamp: '2026-12-08T10:40:00.000Z', data: { batchId: 'b1', deviationId: 'd0', decision: 'accepted', actor: 'reed', rationale: 'Three.' } }];
+    const ctx = storeOf({ a: settledRows('a', 'settled', decided), b: settledRows('b', 'settled', [proposal('d1', 'retry limit', ['T-2'])]) });
+    const result = await handleFleet({ inbox: true }, ctx);
+    const inbox = FleetDataSchema.parse(result.data).inbox;
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]?.precedent).toMatchObject({ featureId: 'a', rationale: 'Three.' });
+  });
+});
+
+describe('fleet conflicts and family', () => {
+  /** Only the newest design version counts, an accepted task does not count, and one workflow alone is no conflict. */
+  it('ConflictsOf_NamesFilesOfTwoUnfinishedWorkflows', () => {
+    const conflicts = conflictsOf([
+      { featureId: 'a', acceptedTasks: ['T-9'], links: [
+        { kind: 'touches', from: 'a#T-1@1', to: 'src/old.ts' },
+        { kind: 'touches', from: 'a#T-1@2', to: 'src/shared.ts' },
+        { kind: 'touches', from: 'a#T-9@2', to: 'src/done.ts' },
+        { kind: 'touches', from: 'a#T-2@2', to: 'src/own.ts' },
+      ] },
+      { featureId: 'b', acceptedTasks: [], links: [
+        { kind: 'touches', from: 'b#T-5@1', to: 'src/shared.ts' },
+        { kind: 'touches', from: 'b#T-6@1', to: 'src/old.ts' },
+        { kind: 'touches', from: 'b#T-7@1', to: 'src/done.ts' },
+      ] },
+    ]);
+    expect(conflicts).toEqual([{ file: 'src/shared.ts', tasks: [{ featureId: 'a', taskId: 'T-1' }, { featureId: 'b', taskId: 'T-5' }] }]);
+  });
+
+  /** A store row names its parent and child workflows, and the conflict check skips a done workflow. */
+  it('HandleFleet_StoreRead_NamesFamilyAndConflicts', async () => {
+    const ctx = storeOf(
+      { parent: settledRows('parent', 'settled').slice(0, 1), child: settledRows('child', 'settled').slice(0, 1), done: settledRows('done', 'settled') },
+      {
+        parent: [{ kind: 'touches', from: 'parent#T-1@1', to: 'src/a.ts' }],
+        child: [{ kind: 'implements', from: 'child#T-1@1', to: 'parent#T-1@1' }, { kind: 'touches', from: 'child#T-1@1', to: 'src/a.ts' }],
+        done: [{ kind: 'touches', from: 'done#T-2@1', to: 'src/a.ts' }],
+      },
+    );
+    const result = await handleFleet({ conflicts: true }, ctx);
+    const data = FleetDataSchema.parse(result.data);
+    expect(data.rows.find((row) => row.featureId === 'child')).toMatchObject({ parents: ['parent'], children: [] });
+    expect(data.rows.find((row) => row.featureId === 'parent')).toMatchObject({ parents: [], children: ['child'] });
+    expect(data.conflicts).toEqual([{ file: 'src/a.ts', tasks: [{ featureId: 'parent', taskId: 'T-1' }, { featureId: 'child', taskId: 'T-1' }] }]);
+  });
+
+  /** The conflict check needs the task files of the store, so it refuses a receipts read. */
+  it('HandleFleet_ConflictsWithReceipts_IsRefused', async () => {
+    const result = await handleFleet({ conflicts: true, receipts: tempDir() }, storeOf({}));
+    expect(result).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+  });
+});
+
+describe('fleet digest and card', () => {
+  /** With since, only a workflow with a later row is returned, with its count of new rows. The cursor is the newest activity. */
+  it('HandleFleet_Since_ReturnsOnlyChangedWorkflows', async () => {
+    const ctx = storeOf({ quiet: settledRows('quiet', 'settled'), busy: [...settledRows('busy', 'settled'), proposal('d1', 'x', [], '2026-12-08T12:00:00.000Z')] });
+    const first = await handleFleet({}, ctx);
+    expect(FleetDataSchema.parse(first.data).cursor).toBe('2026-12-08T12:00:00.000Z');
+    const result = await handleFleet({ since: '2026-12-08T11:30:00.000Z' }, ctx);
+    const data = FleetDataSchema.parse(result.data);
+    expect(data.rows.map((row) => [row.featureId, row.changedSince])).toEqual([['busy', 1]]);
+  });
+
+  /** A path to one receipt file gives the card of that workflow. */
+  it('HandleFleet_OneReceiptFile_GivesItsCard', async () => {
+    const keys = keyPair();
+    const dir = tempDir();
+    const file = path.join(dir, 'pay.json');
+    fs.writeFileSync(file, JSON.stringify(receiptOf('pay', settledRows('pay', 'settled'), keys.privateKeyPem, keys.publicKeyPem)));
+    const keyFile = path.join(dir, 'key.pem');
+    fs.writeFileSync(keyFile, keys.publicKeyPem);
+    const result = await handleFleet({ receipts: file, trustedKey: keyFile }, storeOf({}));
+    const rows = FleetDataSchema.parse(result.data).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ attention: 'done', receipt: { trust: 'pinned-key', keyId: receiptKeyId(keys.publicKeyPem) } });
   });
 });

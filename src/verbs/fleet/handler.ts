@@ -3,15 +3,30 @@
  * It folds the event rows of each local stream, or the hash chain of each receipt file in a folder.
  * One fold reads both sources, so a row has the same meaning from either source.
  * The workflow that needs a person comes first. The verb appends no event.
+ *
+ * Options add the decision inbox, the file conflict check, the parent and child links, and a digest since a cursor.
+ * A receipt row is the workflow card: each fact on it comes from the signed receipt, and the reader verifies it again.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
-import type { ToolResult } from '../../../format.js';
-import { EnvelopeSchema } from '../../../contract/schemas/envelope.js';
-import { settlementOutcomeVerifies } from '../../../contract/settlement-outcomes.js';
-import { ReceiptFileSchema, payloadRecordOf, verifyReceipt } from '../../../lifecycle/receipt.js';
+import type { ToolResult } from '../../format.js';
+import { EnvelopeSchema } from '../../contract/schemas/envelope.js';
+import { settlementOutcomeVerifies } from '../../contract/settlement-outcomes.js';
+import { ReceiptFileSchema, payloadRecordOf, verifyReceipt } from '../../lifecycle/receipt.js';
+import {
+  FileConflictSchema,
+  InboxItemSchema,
+  conflictsOf,
+  inboxOf,
+  type DecidedDeviation,
+  type OpenDecision,
+  type TouchLink,
+  type WorkflowDeviations,
+} from './inbox.js';
+
+export type { OpenDecision } from './inbox.js';
 
 /** The default number of rows. */
 const DEFAULT_LIMIT = 50;
@@ -26,19 +41,14 @@ export interface FleetEventRow {
   readonly timestamp: string | undefined;
 }
 
-/** One proposed deviation that has no decision. */
-export interface OpenDecision {
-  readonly deviationId: string;
-  readonly batchId: string;
-  readonly statement: string;
-  readonly affectedTasks: readonly string[];
-}
-
 /** The level of attention that a workflow needs, most urgent first. */
-export const ATTENTION_LEVELS = ['unverified', 'decision', 'correction', 'not-settled', 'done'] as const;
+const AttentionSchema = z.enum(['unverified', 'decision', 'correction', 'not-settled', 'done']);
+
+/** The attention levels in rank order. */
+export const ATTENTION_LEVELS = AttentionSchema.options;
 
 /** The attention level of one row. */
-export type Attention = (typeof ATTENTION_LEVELS)[number];
+export type Attention = z.infer<typeof AttentionSchema>;
 
 /** The receipt facts of a row that the folder read gives. */
 export interface FleetReceiptFacts {
@@ -46,6 +56,10 @@ export interface FleetReceiptFacts {
   readonly valid: boolean;
   readonly trust: 'pinned-key' | 'embedded-key-only' | 'none';
   readonly gitRevision: string | null;
+  readonly keyId: string;
+  readonly head: { readonly sequence: number; readonly rowHash: string };
+  readonly capsuleDigest: string;
+  readonly designDigest: string;
 }
 
 /** One workflow as the coordinator sees it. */
@@ -62,6 +76,18 @@ export interface FleetRow {
   readonly lastActivity: string | null;
   readonly openDecisions: readonly OpenDecision[];
   readonly receipt?: FleetReceiptFacts;
+  /** The workflows whose tasks this workflow implements. Only the store read gives it. */
+  readonly parents?: readonly string[];
+  /** The workflows whose tasks implement a task of this workflow. Only the store read gives it. */
+  readonly children?: readonly string[];
+  /** The number of rows after the `since` cursor. Only a digest read gives it. */
+  readonly changedSince?: number;
+}
+
+/** One folded workflow: its row and its decided deviations, which the inbox reads as precedents. */
+interface FleetFold {
+  readonly row: FleetRow;
+  readonly decided: readonly DecidedDeviation[];
 }
 
 /** The text value of a field, or undefined. */
@@ -96,6 +122,11 @@ function attentionOf(lastOutcome: string | null, openDecisions: number, unresolv
  * Each verifying settlement adds its accepted tasks. The latest settlement gives the outcome and the unresolved tasks.
  */
 export function foldFleetRow(featureId: string, source: FleetRow['source'], rows: readonly FleetEventRow[]): FleetRow {
+  return foldFleet(featureId, source, rows).row;
+}
+
+/** Folds the rows of one stream into its row and its decided deviations. */
+function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly FleetEventRow[]): FleetFold {
   let workflowType: string | null = null;
   let capsuleVersion: number | null = null;
   let taskCount = 0;
@@ -104,7 +135,7 @@ export function foldFleetRow(featureId: string, source: FleetRow['source'], rows
   let unresolvedTasks: string[] = [];
   const accepted = new Set<string>();
   const proposed = new Map<string, OpenDecision>();
-  const decided = new Set<string>();
+  const decided = new Map<string, DecidedDeviation>();
   for (const row of rows) {
     if (row.timestamp !== undefined) lastActivity = row.timestamp;
     if (row.type === 'workflow.prepared') {
@@ -123,17 +154,29 @@ export function foldFleetRow(featureId: string, source: FleetRow['source'], rows
         proposed.set(deviationId, {
           deviationId,
           batchId: textOf(row.data, 'batchId') ?? '',
+          deviationKind: textOf(row.data, 'deviationKind') ?? '',
           statement: textOf(row.data, 'statement') ?? '',
           affectedTasks: textsOf(row.data, 'affectedTasks'),
         });
       }
     } else if (row.type === 'deviation.decided') {
       const deviationId = textOf(row.data, 'deviationId');
-      if (deviationId !== undefined) decided.add(deviationId);
+      if (deviationId !== undefined) {
+        const asked = proposed.get(deviationId);
+        decided.set(deviationId, {
+          deviationId,
+          deviationKind: asked?.deviationKind ?? '',
+          statement: asked?.statement ?? '',
+          decision: textOf(row.data, 'decision') ?? '',
+          actor: textOf(row.data, 'actor') ?? '',
+          rationale: textOf(row.data, 'rationale') ?? '',
+          timestamp: row.timestamp,
+        });
+      }
     }
   }
   const openDecisions = [...proposed.values()].filter((entry) => !decided.has(entry.deviationId));
-  return {
+  const row: FleetRow = {
     featureId,
     source,
     attention: attentionOf(lastOutcome, openDecisions.length, unresolvedTasks.length),
@@ -146,6 +189,7 @@ export function foldFleetRow(featureId: string, source: FleetRow['source'], rows
     lastActivity,
     openDecisions,
   };
+  return { row, decided: [...decided.values()] };
 }
 
 /** Orders rows by attention level, then by the latest activity, newest first, then by feature id. */
@@ -161,6 +205,11 @@ export function rankFleetRows(rows: readonly FleetRow[]): FleetRow[] {
  * A receipt that does not verify gets the attention level `unverified`.
  */
 export function fleetRowOfReceipt(file: string, text: string, pinnedKeyPem: string | undefined): FleetRow | undefined {
+  return fleetFoldOfReceipt(file, text, pinnedKeyPem)?.fold.row;
+}
+
+/** Reads one receipt file into its fold, with the length of its text. */
+function fleetFoldOfReceipt(file: string, text: string, pinnedKeyPem: string | undefined): { fold: FleetFold; rows: FleetEventRow[] } | undefined {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -180,12 +229,20 @@ export function fleetRowOfReceipt(file: string, text: string, pinnedKeyPem: stri
       timestamp: typeof timestamp === 'string' ? timestamp : undefined,
     };
   });
-  const folded = foldFleetRow(receipt.body.streamId, 'receipt', rows);
+  const folded = foldFleet(receipt.body.streamId, 'receipt', rows);
   const valid = verdict.valid && (pinnedKeyPem === undefined || verdict.trust === 'pinned-key');
+  const { body } = receipt;
   return {
-    ...folded,
-    attention: valid ? folded.attention : 'unverified',
-    receipt: { file, valid, trust: verdict.trust, gitRevision: receipt.body.gitRevision },
+    rows,
+    fold: {
+      decided: valid ? folded.decided : [],
+      row: {
+        ...folded.row,
+        attention: valid ? folded.row.attention : 'unverified',
+        receipt: { file, valid, trust: verdict.trust, gitRevision: body.gitRevision, keyId: receipt.signature.keyId,
+          head: body.head, capsuleDigest: body.capsuleDigest, designDigest: body.designDigest },
+      },
+    },
   };
 }
 
@@ -196,67 +253,112 @@ interface SkippedFile {
 }
 
 /**
- * Reads every `*.json` file directly in a folder as a receipt.
+ * Reads every `*.json` file directly in a folder as a receipt. A path to one file reads only that file.
  * Two receipts of one workflow keep the one whose chain is longer, because a later receipt holds every earlier row.
  */
 export function fleetRowsOfFolder(dir: string, pinnedKeyPem: string | undefined): { rows: FleetRow[]; skipped: SkippedFile[] } {
-  const best = new Map<string, { row: FleetRow; length: number }>();
+  const { folds, skipped } = fleetFoldsOfFolder(dir, pinnedKeyPem);
+  return { rows: folds.map((entry) => entry.fold.row), skipped };
+}
+
+/** The folds of the receipts at `dir`, a folder or one file, with the rows of each. */
+function fleetFoldsOfFolder(dir: string, pinnedKeyPem: string | undefined): { folds: { fold: FleetFold; rows: FleetEventRow[] }[]; skipped: SkippedFile[] } {
+  const best = new Map<string, { entry: { fold: FleetFold; rows: FleetEventRow[] }; length: number }>();
   const skipped: SkippedFile[] = [];
-  for (const name of fs.readdirSync(dir).filter((entry) => entry.endsWith('.json')).sort()) {
-    const file = path.join(dir, name);
+  const files = fs.statSync(dir).isDirectory()
+    ? fs.readdirSync(dir).filter((entry) => entry.endsWith('.json')).sort().map((name) => path.join(dir, name))
+    : [dir];
+  for (const file of files) {
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size > MAX_RECEIPT_BYTES) {
       skipped.push({ file, reason: 'not a regular file within the size limit' });
       continue;
     }
     const text = fs.readFileSync(file, 'utf8');
-    const row = fleetRowOfReceipt(file, text, pinnedKeyPem);
-    if (row === undefined) {
+    const entry = fleetFoldOfReceipt(file, text, pinnedKeyPem);
+    if (entry === undefined) {
       skipped.push({ file, reason: 'not a Remit receipt' });
       continue;
     }
     const length = text.length;
-    const earlier = best.get(row.featureId);
-    if (earlier === undefined || length > earlier.length) best.set(row.featureId, { row, length });
+    const earlier = best.get(entry.fold.row.featureId);
+    if (earlier === undefined || length > earlier.length) best.set(entry.fold.row.featureId, { entry, length });
   }
-  return { rows: [...best.values()].map((entry) => entry.row), skipped };
+  return { folds: [...best.values()].map((item) => item.entry), skipped };
 }
 
 export const FleetArgumentsSchema = z.object({
-  receipts: z.string().min(1).optional().describe('Read the receipt files in this folder in place of the local store'),
+  receipts: z.string().min(1).optional().describe('Read the receipt files in this folder, or this one receipt file, in place of the local store'),
   trustedKey: z.string().min(1).optional().describe('A public key file. A receipt that this key did not sign is unverified.'),
-  attention: z.enum(ATTENTION_LEVELS).optional().describe('Return only the rows at this attention level'),
+  attention: AttentionSchema.optional().describe('Return only the rows at this attention level'),
+  inbox: z.boolean().optional().describe('Add the decision inbox: the open deviations of all workflows, one item for each question'),
+  conflicts: z.boolean().optional().describe('Add each file that tasks of two or more unfinished workflows touch. Only the store read gives it.'),
+  since: z.string().datetime({ offset: true }).optional().describe('Return only the workflows with a row after this time. Pass the cursor of the last read.'),
   limit: z.number().int().min(1).max(500).optional(),
 }).strict();
 
-/** The part of the event store that the fleet read uses. */
+/** The part of the event store that the fleet read uses. `readDesignUnits` gives the stored links of one stream. */
 export interface FleetStoreReader {
   readonly eventStore: {
     listStreams(): string[];
     query(streamId: string): Promise<readonly { readonly type: string; readonly data?: Record<string, unknown> | undefined; readonly timestamp: string }[]>;
+    readDesignUnits?(streamId: string): { readonly links: readonly TouchLink[] };
   };
 }
 
-/** Runs `fleet`. With `receipts`, it reads that folder and opens no stream of the store. */
+/** The feature of a unit reference `<feature>#<id>@<version>`. */
+function featureOfReference(reference: string): string | undefined {
+  const index = reference.indexOf('#');
+  return index > 0 ? reference.slice(0, index) : undefined;
+}
+
+/** Adds the parent and child workflows to each store row. A parent is a workflow that an `implements` link of the row names. */
+function withFamily(rows: readonly FleetRow[], linksOf: ReadonlyMap<string, readonly TouchLink[]>): FleetRow[] {
+  const parents = new Map(rows.map((row) => [row.featureId, new Set<string>()]));
+  const children = new Map(rows.map((row) => [row.featureId, new Set<string>()]));
+  for (const row of rows) {
+    for (const link of linksOf.get(row.featureId) ?? []) {
+      const target = link.kind === 'implements' ? featureOfReference(link.to) : undefined;
+      if (target === undefined || target === row.featureId) continue;
+      parents.get(row.featureId)?.add(target);
+      children.get(target)?.add(row.featureId);
+    }
+  }
+  return rows.map((row) => ({ ...row, parents: [...(parents.get(row.featureId) ?? [])].sort(), children: [...(children.get(row.featureId) ?? [])].sort() }));
+}
+
+/** The number of rows after `since`. A row with no time does not count. */
+function changedAfter(rows: readonly FleetEventRow[], since: string): number {
+  const cursor = Date.parse(since);
+  return rows.filter((row) => row.timestamp !== undefined && Date.parse(row.timestamp) > cursor).length;
+}
+
+/** Runs `fleet`. With `receipts`, it reads that folder or file and opens no stream of the store. */
 export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreReader): Promise<ToolResult> {
   const parsed = FleetArgumentsSchema.safeParse(raw);
   if (!parsed.success) return { success: false, error: { code: 'INVALID_INPUT', message: parsed.error.message } };
-  const { receipts, trustedKey, attention, limit = DEFAULT_LIMIT } = parsed.data;
+  const { receipts, trustedKey, attention, inbox, conflicts, since, limit = DEFAULT_LIMIT } = parsed.data;
   if (trustedKey !== undefined && receipts === undefined) {
     return { success: false, error: { code: 'INVALID_INPUT', message: 'trustedKey applies only with receipts.' } };
   }
-  let rows: FleetRow[];
+  if (conflicts === true && receipts !== undefined) {
+    return { success: false, error: { code: 'INVALID_INPUT', message: 'conflicts reads the task files of the store, and a receipt holds none. Leave out receipts.' } };
+  }
+  let folds: { fold: FleetFold; rows: FleetEventRow[] }[] = [];
   let skipped: SkippedFile[] = [];
+  const linksOf = new Map<string, readonly TouchLink[]>();
   if (receipts === undefined) {
-    rows = [];
     for (const streamId of ctx.eventStore.listStreams()) {
       const events = await ctx.eventStore.query(streamId);
       if (!events.some((event) => event.type === 'workflow.prepared')) continue;
-      rows.push(foldFleetRow(streamId, 'store', events.map((event) => ({ type: event.type, data: event.data, timestamp: event.timestamp }))));
+      const rows = events.map((event) => ({ type: event.type, data: event.data, timestamp: event.timestamp }));
+      folds.push({ fold: foldFleet(streamId, 'store', rows), rows });
+      const links = ctx.eventStore.readDesignUnits?.(streamId).links;
+      if (links !== undefined) linksOf.set(streamId, links);
     }
   } else {
-    if (!fs.existsSync(receipts) || !fs.statSync(receipts).isDirectory()) {
-      return { success: false, error: { code: 'INVALID_INPUT', message: `The receipts folder ${receipts} does not exist.` } };
+    if (!fs.existsSync(receipts)) {
+      return { success: false, error: { code: 'INVALID_INPUT', message: `The receipts path ${receipts} does not exist.` } };
     }
     let pinned: string | undefined;
     if (trustedKey !== undefined) {
@@ -266,19 +368,31 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
         return { success: false, error: { code: 'INVALID_INPUT', message: `The trusted key file ${trustedKey} cannot be read.` } };
       }
     }
-    ({ rows, skipped } = fleetRowsOfFolder(receipts, pinned));
+    ({ folds, skipped } = fleetFoldsOfFolder(receipts, pinned));
   }
+  const cursor = folds.map((entry) => entry.fold.row.lastActivity).filter((time): time is string => time !== null).sort().at(-1) ?? null;
+  if (since !== undefined) folds = folds.filter((entry) => changedAfter(entry.rows, since) > 0);
+  const base = folds.map((entry) => since === undefined ? entry.fold.row : { ...entry.fold.row, changedSince: changedAfter(entry.rows, since) });
+  const rows = receipts === undefined ? withFamily(base, linksOf) : base;
   const ranked = rankFleetRows(rows).filter((row) => attention === undefined || row.attention === attention);
   const counts = Object.fromEntries(ATTENTION_LEVELS.map((level) => [level, rows.filter((row) => row.attention === level).length]));
+  const deviations: WorkflowDeviations[] = folds.map((entry) => ({ featureId: entry.fold.row.featureId, open: entry.fold.row.openDecisions, decided: entry.fold.decided }));
+  const unfinished = rows.filter((row) => row.attention !== 'done')
+    .map((row) => ({ featureId: row.featureId, links: linksOf.get(row.featureId) ?? [], acceptedTasks: row.acceptedTasks }));
   return {
     success: true,
-    data: { source: receipts === undefined ? 'store' : 'receipts', total: ranked.length, counts, rows: ranked.slice(0, limit), skipped },
+    data: {
+      source: receipts === undefined ? 'store' : 'receipts', total: ranked.length, counts, cursor, rows: ranked.slice(0, limit), skipped,
+      ...(inbox === true ? { inbox: inboxOf(deviations) } : {}),
+      ...(conflicts === true ? { conflicts: conflictsOf(unfinished) } : {}),
+    },
   };
 }
 
 const OpenDecisionSchema = z.object({
   deviationId: z.string(),
   batchId: z.string(),
+  deviationKind: z.string(),
   statement: z.string(),
   affectedTasks: z.array(z.string()),
 }).strict();
@@ -286,7 +400,7 @@ const OpenDecisionSchema = z.object({
 const FleetRowSchema = z.object({
   featureId: z.string(),
   source: z.enum(['store', 'receipt']),
-  attention: z.enum(ATTENTION_LEVELS),
+  attention: AttentionSchema,
   workflowType: z.string().nullable(),
   capsuleVersion: z.number().nullable(),
   taskCount: z.number(),
@@ -300,14 +414,27 @@ const FleetRowSchema = z.object({
     valid: z.boolean(),
     trust: z.enum(['pinned-key', 'embedded-key-only', 'none']),
     gitRevision: z.string().nullable(),
+    keyId: z.string(),
+    head: z.object({ sequence: z.number(), rowHash: z.string() }).strict(),
+    capsuleDigest: z.string(),
+    designDigest: z.string(),
   }).strict().optional(),
+  parents: z.array(z.string()).optional(),
+  children: z.array(z.string()).optional(),
+  changedSince: z.number().optional(),
 }).strict();
 
-/** `fleet` success: one row for each workflow, the one that needs a person first. */
-export const FleetOutputSchema = EnvelopeSchema(z.object({
+/** The data of a `fleet` success: one row for each workflow, the one that needs a person first. */
+export const FleetDataSchema = z.object({
   source: z.enum(['store', 'receipts']),
   total: z.number(),
   counts: z.record(z.string(), z.number()),
+  cursor: z.string().nullable(),
   rows: z.array(FleetRowSchema),
   skipped: z.array(z.object({ file: z.string(), reason: z.string() }).strict()),
-}).strict());
+  inbox: z.array(InboxItemSchema).optional(),
+  conflicts: z.array(FileConflictSchema).optional(),
+}).strict();
+
+/** `fleet` success in its envelope. */
+export const FleetOutputSchema = EnvelopeSchema(FleetDataSchema);

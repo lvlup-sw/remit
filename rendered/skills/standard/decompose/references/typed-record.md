@@ -39,7 +39,7 @@ Download a PDF with the selected invoice number, line items, and total. The PDF 
 ```
 ````
 
-Use checkout-relative paths scoped to the task. Set `blockedBy` only when a task needs another task's output. Mark work parallel only when its file scopes are disjoint. High-risk tasks require test files. A new test path must fit the repository's test configuration.
+Use checkout-relative paths scoped to the task. Set `blockedBy` only when a task needs another task's output. Mark work parallel only when its file scopes are disjoint. High-risk tasks require test files. A new test path must fit the repository's test configuration. A task of a child workflow can set `parentTask` to one exact task of another workflow, for example `"parentTask": "<featureId>#T-3@2"`. Prepare refuses a value that names the same workflow, no unit, a unit that is not a task, or a task that is not live.
 
 Each entry of `requirements` is a `"DR-N"` string or an object `{ "id": "DR-N", "supersedes"?: [...], "check"?: { ... } }` attaching a verification check or supersede target directly to the requirement.
 

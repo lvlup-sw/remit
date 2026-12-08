@@ -193,7 +193,7 @@ function decisionsOf(store: DesignUnitStore, unit: DesignUnitV1): DesignUnitV1[]
 function contextOfTasks(store: DesignUnitStore, tasks: readonly DesignUnitV1[]): DesignUnitV1[] {
   const byReference = new Map(store.units.map(unit => [unit.reference, unit]));
   const requirements = tasks.flatMap(task => linkedFrom(store, 'implements', task.reference))
-    .map(reference => byReference.get(reference)).filter((unit): unit is DesignUnitV1 => unit !== undefined);
+    .map(reference => byReference.get(reference)).filter((unit): unit is DesignUnitV1 => unit !== undefined && unit.kind !== 'task');
   const decisions = tasks.flatMap(task => decisionsOf(store, task));
   return [...tasks, ...requirements, ...decisions];
 }

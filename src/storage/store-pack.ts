@@ -17,7 +17,7 @@ import { STORE_DB_FILENAME } from '../utils/paths.js';
 export const PACK_MANIFEST = 'remit-pack.json';
 
 /** The only pack version that this binary writes and reads. */
-const PACK_VERSION = 1 as const;
+const PACK_VERSION: 1 = 1;
 
 /** The files of SQLite that the pack does not copy as bytes. */
 const DATABASE_FILES: ReadonlySet<string> = new Set([STORE_DB_FILENAME, `${STORE_DB_FILENAME}-wal`, `${STORE_DB_FILENAME}-shm`]);

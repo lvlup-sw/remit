@@ -1497,8 +1497,18 @@ decisions:
       unpack refuses UNPACK_WOULD_DROP_ROWS when a local stream head is not a row of the pack with the same row hash, so a handover never drops rows that another session wrote.
       The pack is a byte copy of one store of this version with a row-hash check. It is not a migration or an import of another format.
       The decision inbox, a cross-workflow implements link, the signed workflow card, the conflict check and the digest stay as later phases.
-    status: "Built on the PR of this entry. Tests: tests/unit/projections/views/lifecycle/fleet.test.ts and tests/unit/storage/store-pack.test.ts."
+    status: "Built on the PR of this entry. Tests: tests/unit/verbs/fleet/handler.test.ts and tests/unit/storage/store-pack.test.ts."
 
+  - date: "2026-12-08"
+    source: "Reed approved phases 2 and 3 of the revised fleet proposal on the same PR, before the trial run of phase 1 (project thread 'Design Remit's coordinator record model', 2026-12-08)"
+    decision: >-
+      A task of a plan can set parentTask to one exact task reference of another workflow. The fold of the child stream writes an implements link from the task to that reference.
+      Prepare refuses PLAN_UNSOUND with PARENT_TASK_OWN_WORKFLOW, UNKNOWN_PARENT_TASK, PARENT_TASK_NOT_A_TASK or PARENT_TASK_NOT_LIVE. The parent keeps its state, because the contract lifecycle owns each state. supersedes stays the link for a whole handoff.
+      remit fleet --inbox groups the open deviations of all workflows by kind and normalized statement. The newest decided deviation with the same key is the precedent. An item with no precedent ranks first, then by affected tasks.
+      remit fleet --conflicts names each file that tasks of two or more unfinished workflows touch, from the touches links of the newest design version. Accepted tasks do not count. It refuses with receipts, because a receipt holds no task files.
+      remit fleet --since takes the cursor of the last read and returns only the workflows with a later row. Each row of a store read names its parent and child workflows.
+      The workflow card is the receipt row of fleet, with the key id, the chain head and the digests. It is a projection of the signed receipt, not a second signature, so no new key or signed format exists. A path to one receipt file gives one card.
+    status: "Built on the PR of this entry. Tests: tests/unit/verbs/fleet/handler.test.ts and the parentTask cases of tests/integration/design-unit-supersedes.test.ts."
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:

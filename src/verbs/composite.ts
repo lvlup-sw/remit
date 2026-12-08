@@ -13,7 +13,7 @@ import { getActions, INTERNAL_STEPS, type ToolAction } from '../registry.js';
 import { handleFeedback } from '../workflow/feedback.js';
 import { handleViewExport } from '../projections/views/lifecycle/export.js';
 import { handleReceipt } from './receipt/handler.js';
-import { handleFleet } from '../projections/views/lifecycle/fleet.js';
+import { handleFleet } from './fleet/handler.js';
 import { handleFind } from '../projections/views/lifecycle/find.js';
 import { handleDesign } from '../projections/views/design-units/read.js';
 import { handleViewInspect } from '../projections/views/lifecycle/inspect.js';

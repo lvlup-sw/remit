@@ -2,7 +2,7 @@ import { withCappedShape } from '../../../output-schema-declaration.js';
 import { ExportOutputSchema } from '../../../projections/views/lifecycle/export.js';
 import { ReceiptOutputSchema } from '../../../verbs/receipt/handler.js';
 import { FindArgumentsSchema, FindOutputSchema } from '../../../projections/views/lifecycle/find.js';
-import { FleetArgumentsSchema, FleetOutputSchema } from '../../../projections/views/lifecycle/fleet.js';
+import { FleetArgumentsSchema, FleetOutputSchema } from '../../../verbs/fleet/handler.js';
 import {
   DESIGN_ECONOMY_BUDGET_TOKENS,
   DesignArgumentsSchema,
@@ -210,7 +210,11 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
       'unresolved tasks, the last settle outcome, the latest activity and each proposed deviation with no decision. ' +
       'With no argument, it reads every local workflow. Pass receipts with a folder to read the receipt files in it, ' +
       'for workflows that ran in other containers. A receipt that does not verify is unverified. Pass trustedKey with a ' +
-      'public key file to also require that key. Pass attention to return only the rows at that level. It appends no event.',
+      'public key file to also require that key. A receipt row is the workflow card, with the key id and the chain head. ' +
+      'Pass attention to return only the rows at that level. Pass inbox for one item for each open question across ' +
+      'workflows, with a precedent when a decided deviation asked the same. Pass conflicts for each file that tasks of two ' +
+      'unfinished workflows touch. Pass since with the cursor of the last read for only the changed workflows. A store row ' +
+      'names its parent and child workflows. It appends no event.',
     schema: FleetArgumentsSchema,
     phases: ALL_PHASES,
     roles: ROLE_ANY,
@@ -220,6 +224,8 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
         'remit fleet',
         'remit fleet --attention decision',
         'remit fleet --receipts ./receipts --trusted-key ./trusted-key.pem',
+        'remit fleet --inbox --conflicts',
+        'remit fleet --since 2026-12-08T10:00:00.000Z',
       ],
     },
     outputSchema: withCappedShape(FleetOutputSchema),
