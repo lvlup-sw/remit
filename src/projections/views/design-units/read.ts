@@ -325,18 +325,28 @@ function selectUnits(ids: readonly string[], eventStore: EventStore): Selection 
 }
 
 /**
- * The decisions of each parent task of `task` in another workflow. A decision that applies to the parent task, or to a requirement that it implements, reaches the child.
- * The parent task itself is not in the list.
+ * The decisions of each parent task of `task` in another workflow, and of the parents of those parents.
+ * A decision that applies to a parent task, or to a requirement that it implements, reaches the child.
+ * A parent task itself is not in the list. A task that the walk already read is not read again, so a cycle ends.
  */
 function parentDecisionsOf(store: DesignUnitStore, task: DesignUnitV1, cache: StoreCache): DesignUnitV1[] {
-  return linkedFrom(store, 'implements', task.reference).flatMap(reference => {
-    const hash = reference.indexOf('#');
-    const parentFeature = hash > 0 ? reference.slice(0, hash) : undefined;
-    if (parentFeature === undefined || parentFeature === task.feature) return [];
-    const parentStore = cache.of(parentFeature);
-    const parent = parentStore.units.find(unit => unit.reference === reference && unit.kind === 'task');
-    return parent === undefined ? [] : decisionsOf(parentStore, parent);
-  });
+  const seen = new Set<string>([task.reference]);
+  const decisions: DesignUnitV1[] = [];
+  const queue: { store: DesignUnitStore; task: DesignUnitV1 }[] = [{ store, task }];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const reference of linkedFrom(next.store, 'implements', next.task.reference)) {
+      const hash = reference.indexOf('#');
+      const parentFeature = hash > 0 ? reference.slice(0, hash) : undefined;
+      if (parentFeature === undefined || parentFeature === next.task.feature || seen.has(reference)) continue;
+      const parentStore = cache.of(parentFeature);
+      const parent = parentStore.units.find(unit => unit.reference === reference && unit.kind === 'task');
+      if (parent === undefined) continue;
+      seen.add(reference);
+      decisions.push(...decisionsOf(parentStore, parent));
+      queue.push({ store: parentStore, task: parent });
+    }
+  }
+  return decisions;
 }
 
 /** The context of one task: the newest design version of the task, its requirements, its decisions and the decisions of its parent tasks. */

@@ -321,6 +321,41 @@ describe('parentTask at prepare', () => {
     expect(references).not.toContain(`${EARLIER}#root@1`);
   });
 
+  /** A decision that reaches a parent task also reaches the child of the child, across three workflows. */
+  it('GrandchildTaskContext_HoldsTheDecisionsOfEachAncestorTask', async () => {
+    const s = await fixture();
+    const decision = { id: 'D-1', question: 'Which store?', default: 'SQLite.', status: 'approved', appliesTo: ['root'], round: 1 };
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS, [decision]));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const grandchild = await s.prepare('third-flow', recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${LATER}#root@1` })]));
+    expect(grandchild.success, JSON.stringify(grandchild.error)).toBe(true);
+    const result = await handleDesign({ featureId: 'third-flow', taskId: 'root' }, s.ctx);
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    const references = (result.data as { units: { reference: string }[] }).units.map(unit => unit.reference);
+    expect(references).toContain(`${EARLIER}#D-1@1`);
+    expect(references).not.toContain(`${LATER}#root@1`);
+  });
+
+  /** A parent that another workflow supersedes after the check makes the commit refuse, and the commit writes nothing. */
+  it('ParentSupersededAfterTheCheck_RefusesTheCommit', async () => {
+    const s = await fixture();
+    expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
+    const handoff = await s.prepare('third-flow', recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], supersedes: [`${EARLIER}#root`] })]));
+    expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+    const read = s.events.readDesignUnitStatesOf.bind(s.events);
+    let reads = 0;
+    vi.spyOn(s.events, 'readDesignUnitStatesOf').mockImplementation((reference) => {
+      reads += 1;
+      return reads === 1 ? [] : read(reference);
+    });
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(reads).toBeGreaterThan(1);
+    expect(child.error).toMatchObject({ code: 'PLAN_UNSOUND', message: expect.stringContaining('parent task') });
+    expect((await s.events.query(LATER)).filter(row => row.type === 'workflow.prepared')).toEqual([]);
+  });
+
   /** A parent that this workflow already superseded is not live, so prepare refuses it. */
   it('ChildPlan_NamesAParentItSuperseded_IsRefused', async () => {
     const s = await fixture();
