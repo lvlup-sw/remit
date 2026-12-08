@@ -25,6 +25,7 @@ const CLI_VERBS: ReadonlySet<string> = new Set([
   'prepare', 'settle', 'capsule', 'find', 'describe', 'design', 'export',
   'doctor', 'onboard', 'feedback', 'skills', 'testgen',
   'validate-plan', 'verify-claim', 'analyze-design', 'propose-decision',
+  'inspect', 'receipt', 'verify-receipt',
 ]);
 
 /** The name of a removed MCP tool. The census of the test tree refuses the literal name, so the guard builds it. */
