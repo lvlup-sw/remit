@@ -513,6 +513,28 @@ describe('fleet digest and card', () => {
     expect(again.rows.map((row) => [row.featureId, row.attention])).toEqual([['a', 'correction'], ['b', 'done']]);
   });
 
+  /** A receipt written again with the same size and change time still changes the inventory. */
+  it('HandleFleet_SameSizeAndTimeRewrite_IsRefused', async () => {
+    const keys = keyPair();
+    const dir = tempDir();
+    const time = new Date('2026-12-08T12:00:00.000Z');
+    for (const featureId of ['a', 'b']) {
+      const file = path.join(dir, `${featureId}.json`);
+      fs.writeFileSync(file, JSON.stringify(receiptOf(featureId, settledRows(featureId, 'settled'), keys.privateKeyPem, keys.publicKeyPem)));
+      fs.utimesSync(file, time, time);
+    }
+    const first = FleetDataSchema.parse((await handleFleet({ receipts: dir, limit: 1 }, storeOf({}))).data);
+    const file = path.join(dir, 'a.json');
+    const text = fs.readFileSync(file, 'utf8');
+    const rewritten = text.replaceAll('b1', 'b2');
+    expect(rewritten).not.toBe(text);
+    expect(rewritten.length).toBe(text.length);
+    fs.writeFileSync(file, rewritten);
+    fs.utimesSync(file, time, time);
+    const second = await handleFleet({ receipts: dir, limit: 1, offset: first.nextOffset, until: first.until, inventory: first.inventory }, storeOf({}));
+    expect(second).toMatchObject({ success: false, error: { code: 'PAGES_CHANGED' } });
+  });
+
   /** A path to one receipt file gives the card of that workflow. */
   it('HandleFleet_OneReceiptFile_GivesItsCard', async () => {
     const keys = keyPair();
