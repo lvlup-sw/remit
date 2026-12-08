@@ -394,6 +394,7 @@ function changedAfter(rows: readonly FleetEventRow[], since: string): number {
 /**
  * Runs `fleet`. With `receipts`, it reads that folder or file and opens no stream of the store.
  * `since` narrows only the rows. The inbox, the conflicts and the parent and child links always read every workflow.
+ *
  * When `limit` drops a row, the result gives `nextOffset` and `until`, and the cursor stays at the `since` of the call.
  * Each later page passes the same `since` and that `until`, so a row that arrives between pages does not move the order.
  * The caller moves to the cursor only after the last page. The next read then returns the rows that arrived.
