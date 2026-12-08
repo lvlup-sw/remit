@@ -1,0 +1,35 @@
+/**
+ * The `parentTask` field takes an exact unit reference with at most nine version digits, as the reference parser reads.
+ * A value that the parser cannot read gives the finding `UNKNOWN_PARENT_TASK`, and no value is skipped.
+ * @oracle-sources: ../../../../../src/projections/views/design-units/parent-task.ts, literal references and their expected findings
+ */
+
+import { describe, expect, it } from 'vitest';
+import { parentTaskFindings } from '../../../../../src/projections/views/design-units/parent-task.js';
+import { EMPTY_DESIGN_UNIT_ROWS } from '../../../../../src/storage/sqlite/design-unit-rows.js';
+import { DesignTaskSchema, type DesignRecordSnapshot } from '../../../../../src/workflow/design-record/schema.js';
+import { task } from '../../../../helpers/capsule/prepared-authority.js';
+
+const SPAN = { start: 0, end: 1, startLine: 1, endLine: 1 };
+
+/** A plan snapshot with one task that names `parentTask`. The schema is not applied, so a value that it refuses can reach the check. */
+function snapshotWith(parentTask: string): DesignRecordSnapshot {
+  return {
+    reference: 'plan.md', digest: 'd', rawBytes: [], version: 1, requirements: ['DR-1'], definitions: [], planSpan: SPAN,
+    tasks: [{ ...task('root', { implements: ['DR-1'] }), parentTask, span: SPAN }],
+  };
+}
+
+describe('parentTask reference', () => {
+  /** Nine version digits parse, and ten are refused by the schema. */
+  it('ParentTaskSchema_NineDigitsPass_TenDigitsFail', () => {
+    expect(DesignTaskSchema.safeParse({ ...task('root', { implements: ['DR-1'] }), parentTask: 'earlier#root@999999999' }).success).toBe(true);
+    expect(DesignTaskSchema.safeParse({ ...task('root', { implements: ['DR-1'] }), parentTask: 'earlier#root@1000000000' }).success).toBe(false);
+  });
+
+  /** A value that the parser cannot read gives `UNKNOWN_PARENT_TASK`. */
+  it('ParentTaskFindings_UnparsableReference_IsUnknownParent', () => {
+    const findings = parentTaskFindings(snapshotWith('earlier#root@1000000000'), 'later', () => EMPTY_DESIGN_UNIT_ROWS);
+    expect(findings.map(finding => [finding.code, finding.taskIds])).toEqual([['UNKNOWN_PARENT_TASK', ['root']]]);
+  });
+});
