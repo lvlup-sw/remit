@@ -2141,7 +2141,7 @@ const BASELINE_DATA_BY_ACTION: Readonly<Record<string, Record<string, unknown>>>
   'remit.export': { featureId: 'f', workflowExists: false, exported: false },
   'remit.receipt': { featureId: 'f', workflowExists: false, written: false },
   'remit.find': { query: 'f', scope: 'all', total: 0, hits: [] },
-  'remit.fleet': { source: 'store', total: 0, counts: {}, cursor: null, rows: [], skipped: [] },
+  'remit.fleet': { source: 'store', total: 0, counts: {}, cursor: null, truncated: false, rows: [], skipped: [] },
   'remit.design': {
     read: 'outline', digest: `sha256:${'a'.repeat(64)}`, empty: true, message: 'The workflow holds no design unit.',
     heads: [], omitted: [], budget: { tokens: 6000, used: 0 },

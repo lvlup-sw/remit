@@ -827,7 +827,7 @@ const RECORDED_SHAPE_DECISIONS: readonly Pick<StoredShapeDecision, 'date' | 'sch
       "TaskVerificationCoordinateSchema": "sha256:f160c9570b4c8db4f9b503f987d820d9ac5512f2047b75b96b0119d978798156",
       "CapsuleTaskContextSchema": "sha256:a3239b796d8b94275b52fac4c2031db03b8b3f5ed998f518ab109169a44544e3",
       "CapsuleKnowledgeSliceSchema": "sha256:7ea09d280cf1197b403f895da6a1ba23bb8856c4dbccd43c7755d2e2398d3741",
-      "DesignTaskSchema": "sha256:7a554143145076075b103fd19eadffd734539ac97487d31f1f12e64a41b52cf9",
+      "DesignTaskSchema": "sha256:6407aadcf5f68759514afd722fa56bc05470993ea5dde7ad317714773112f855",
       "IntegrationAttemptBindingV1Schema": "sha256:99cd0ebd1448888093ba17662237c3a832a980417d473c003330b3813538fbaf",
       "LiveToolEnvelope": "sha256:3b1505ed17c172ef903ffe9a59f421347d4d800f2e5c51329e7569139571e0ed"
     }

@@ -41,7 +41,7 @@ function settledRows(featureId: string, outcome: string, extra: readonly FleetEv
       timestamp: '2026-12-08T11:00:00.000Z',
       data: {
         workflowId: featureId, capsuleVersion: 1, batchId: 'b1', outcome,
-        acceptedTasks: outcome === 'deviation-pending' ? [] : ['T-1'], unresolvedTasks: [],
+        acceptedTasks: outcome === 'deviation-pending' ? [] : ['T-1', 'T-2'], unresolvedTasks: [],
         bundleRefs: [{ digest: { value: BUNDLE } }],
       },
     },
@@ -109,7 +109,7 @@ describe('fleet fold', () => {
   /** A verifying settlement with no unresolved task is done, and its accepted tasks are listed. */
   it('FoldFleetRow_SettledWorkflow_IsDone', () => {
     const row = foldFleetRow('pay', 'store', settledRows('pay', 'settled'));
-    expect(row).toMatchObject({ attention: 'done', workflowType: 'feature', capsuleVersion: 1, taskCount: 2, acceptedTasks: ['T-1'], lastOutcome: 'settled' });
+    expect(row).toMatchObject({ attention: 'done', workflowType: 'feature', capsuleVersion: 1, taskCount: 2, acceptedTasks: ['T-1', 'T-2'], lastOutcome: 'settled' });
   });
 
   /** A proposed deviation with no decision makes the workflow a decision, and the row carries its statement. */
@@ -143,10 +143,25 @@ describe('fleet fold', () => {
     const rows = settledRows('pay', 'corrective-capsule');
     const settled = rows.at(-1);
     if (settled?.data === undefined) throw new Error('rows need a settled row');
-    rows[rows.length - 1] = { ...settled, data: { ...settled.data, unresolvedTasks: [{ taskId: 'T-2', cause: 'gate-failed' }] } };
+    rows[rows.length - 1] = { ...settled, data: { ...settled.data, acceptedTasks: ['T-1'], unresolvedTasks: [{ taskId: 'T-2', cause: 'gate-failed' }] } };
     const row = foldFleetRow('pay', 'store', rows);
     expect(row.unresolvedTasks).toEqual(['T-2']);
     expect(row.attention).toBe('correction');
+  });
+
+  /** A settled slice with a task left is not settled, and a later batch that names other tasks keeps an earlier unresolved task. */
+  it('FoldFleetRow_PartialSliceAndLaterBatch_KeepWorkOpen', () => {
+    const [prepared] = settledRows('pay', 'settled');
+    if (prepared === undefined) throw new Error('rows need a prepared row');
+    const slice = (outcome: string, acceptedTasks: string[], unresolvedTasks?: { taskId: string; cause: string }[]): FleetEventRow => ({
+      type: 'execution.settled', timestamp: '2026-12-08T11:00:00.000Z',
+      data: { outcome, acceptedTasks, ...(unresolvedTasks === undefined ? {} : { unresolvedTasks }) },
+    });
+    expect(foldFleetRow('pay', 'store', [prepared, slice('settled', ['T-1'])]).attention).toBe('not-settled');
+    const later = foldFleetRow('pay', 'store', [prepared, slice('corrective-capsule', [], [{ taskId: 'T-1', cause: 'gate-failed' }]), slice('settled', ['T-2'])]);
+    expect(later).toMatchObject({ attention: 'correction', unresolvedTasks: ['T-1'] });
+    const fixed = foldFleetRow('pay', 'store', [prepared, slice('corrective-capsule', [], [{ taskId: 'T-1', cause: 'gate-failed' }]), slice('settled', ['T-1', 'T-2'])]);
+    expect(fixed).toMatchObject({ attention: 'done', unresolvedTasks: [] });
   });
 
   /** The ranking puts the most urgent level first, then the newest activity. */
@@ -196,9 +211,11 @@ describe('fleet receipts', () => {
     fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify(receiptOf('pay', early, keys.privateKeyPem, keys.publicKeyPem)));
     fs.writeFileSync(path.join(dir, 'b.json'), JSON.stringify(receiptOf('pay', late, keys.privateKeyPem, keys.publicKeyPem)));
     fs.writeFileSync(path.join(dir, 'notes.json'), '{"hello":1}');
+    fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify(receiptOf('pay', early, keys.privateKeyPem, keys.publicKeyPem), null, 8));
+    fs.symlinkSync(path.join(dir, 'gone'), path.join(dir, 'dangling.json'));
     const { rows, skipped } = fleetRowsOfFolder(dir, undefined);
     expect(rows.map((row) => [row.featureId, row.lastOutcome])).toEqual([['pay', 'settled']]);
-    expect(skipped.map((entry) => path.basename(entry.file))).toEqual(['notes.json']);
+    expect(skipped.map((entry) => path.basename(entry.file))).toEqual(['dangling.json', 'notes.json']);
   });
 });
 
@@ -317,6 +334,27 @@ describe('fleet conflicts and family', () => {
     expect(data.conflicts).toEqual([{ file: 'src/a.ts', tasks: [{ featureId: 'parent', taskId: 'T-1' }, { featureId: 'child', taskId: 'T-1' }] }]);
   });
 
+  /** Two spellings of one path are one file. */
+  it('ConflictsOf_EquivalentPathSpellings_AreOneFile', () => {
+    const conflicts = conflictsOf([
+      { featureId: 'a', acceptedTasks: [], links: [{ kind: 'touches', from: 'a#T-1@1', to: 'src/./shared.ts' }] },
+      { featureId: 'b', acceptedTasks: [], links: [{ kind: 'touches', from: 'b#T-1@1', to: 'src/shared.ts' }] },
+    ]);
+    expect(conflicts.map((entry) => entry.file)).toEqual(['src/shared.ts']);
+  });
+
+  /** With since, a changed parent still names a child that did not change. */
+  it('HandleFleet_Since_KeepsFamilyOfUnchangedWorkflows', async () => {
+    const ctx = storeOf(
+      { parent: [...settledRows('parent', 'settled').slice(0, 1), { type: 'diagnostic.executed', timestamp: '2026-12-08T12:00:00.000Z', data: {} }],
+        child: settledRows('child', 'settled').slice(0, 1) },
+      { child: [{ kind: 'implements', from: 'child#T-1@1', to: 'parent#T-1@1' }] },
+    );
+    const data = FleetDataSchema.parse((await handleFleet({ since: '2026-12-08T11:00:00.000Z' }, ctx)).data);
+    expect(data.rows).toHaveLength(1);
+    expect(data.rows[0]).toMatchObject({ featureId: 'parent', children: ['child'] });
+  });
+
   /** The conflict check needs the task files of the store, so it refuses a receipts read. */
   it('HandleFleet_ConflictsWithReceipts_IsRefused', async () => {
     const result = await handleFleet({ conflicts: true, receipts: tempDir() }, storeOf({}));
@@ -344,6 +382,16 @@ describe('fleet digest and card', () => {
     const data = FleetDataSchema.parse((await handleFleet({ since: '2026-12-08T11:30:00.000Z', inbox: true }, ctx)).data);
     expect(data.rows.map((row) => row.featureId)).toEqual(['busy']);
     expect(data.inbox?.map((item) => item.occurrences.map((entry) => entry.featureId))).toEqual([['quiet']]);
+  });
+
+  /** When limit drops a row, the cursor stays at since, so the next read returns the dropped row. */
+  it('HandleFleet_LimitDropsARow_KeepsTheCursor', async () => {
+    const ctx = storeOf({ a: [...settledRows('a', 'settled'), proposal('d1', 'x', [], '2026-12-08T12:00:00.000Z')], b: settledRows('b', 'deviation-pending') });
+    const since = '2026-12-08T09:00:00.000Z';
+    const limited = FleetDataSchema.parse((await handleFleet({ since, limit: 1 }, ctx)).data);
+    expect(limited).toMatchObject({ truncated: true, cursor: since });
+    const whole = FleetDataSchema.parse((await handleFleet({ since }, ctx)).data);
+    expect(whole).toMatchObject({ truncated: false, cursor: '2026-12-08T12:00:00.000Z' });
   });
 
   /** A path to one receipt file gives the card of that workflow. */

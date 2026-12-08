@@ -22,6 +22,9 @@ const PACK_VERSION: 1 = 1;
 /** The files of SQLite that the pack does not copy as bytes. */
 const DATABASE_FILES: ReadonlySet<string> = new Set([STORE_DB_FILENAME, `${STORE_DB_FILENAME}-wal`, `${STORE_DB_FILENAME}-shm`]);
 
+/** The receipt signing key, relative to the state directory. A test holds it equal to the path that `remit receipt` writes. */
+export const PACK_RECEIPT_KEY_PATH = path.join('keys', 'receipt-ed25519.pem');
+
 /** The exit code of a refused or failed command. */
 export const STORE_FAILURE_EXIT_CODE = 1;
 
@@ -102,10 +105,21 @@ function copyFiles(from: string, to: string): void {
   }
 }
 
-/** True when one folder is the other, holds the other, or is a file system root. A swap of one then removes the other. */
+/** The real path of `dir`. A part of the path that does not exist yet is joined to the real path of its nearest existing parent. */
+function canonicalPath(dir: string): string {
+  const resolved = path.resolve(dir);
+  let existing = resolved;
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  return path.join(fs.realpathSync.native(existing), path.relative(existing, resolved));
+}
+
+/**
+ * True when one folder is the other, holds the other, or is a file system root. A swap of one then removes the other.
+ * The check compares real paths, so a symbolic link to a parent folder does not hide an overlap.
+ */
 function foldersOverlap(packDir: string, stateDir: string): boolean {
-  const pack = path.resolve(packDir);
-  const state = path.resolve(stateDir);
+  const pack = canonicalPath(packDir);
+  const state = canonicalPath(stateDir);
   return pack === state || pack.startsWith(`${state}${path.sep}`) || state.startsWith(`${pack}${path.sep}`) || pack === path.parse(pack).root;
 }
 
@@ -115,12 +129,28 @@ function replaceablePack(dir: string): boolean {
   return fs.readdirSync(dir).length === 0 || fs.existsSync(path.join(dir, PACK_MANIFEST));
 }
 
-/** Replaces the folder `target` with the folder `staged`. The earlier folder is removed only after the rename. */
+/** A new, unique sibling folder of `target` for one operation. Only that operation removes it. */
+function siblingTemp(target: string, label: string): string {
+  return fs.mkdtempSync(path.join(path.dirname(target), `${path.basename(target)}.${label}-`));
+}
+
+/**
+ * Replaces the folder `target` with the folder `staged`. The earlier folder is removed only after the rename.
+ * When the second rename fails, the earlier folder goes back to `target` before the error goes up.
+ */
 function swapIn(staged: string, target: string): void {
-  const previous = `${target}.previous-${process.pid}`;
-  if (fs.existsSync(target)) fs.renameSync(target, previous);
-  fs.renameSync(staged, target);
-  fs.rmSync(previous, { recursive: true, force: true });
+  const holder = siblingTemp(target, 'previous');
+  const previous = path.join(holder, 'state');
+  const moved = fs.existsSync(target);
+  if (moved) fs.renameSync(target, previous);
+  try {
+    fs.renameSync(staged, target);
+  } catch (error) {
+    if (moved) fs.renameSync(previous, target);
+    fs.rmSync(holder, { recursive: true, force: true });
+    throw error;
+  }
+  fs.rmSync(holder, { recursive: true, force: true });
 }
 
 /** The result of a pack or an unpack. */
@@ -142,9 +172,8 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
     return { success: false, error: { code: 'INVALID_INPUT',
       message: `The folder ${resolvedPack} holds files and is not an earlier pack. Name an empty folder, a new folder, or an earlier pack.` } };
   }
-  const staged = `${resolvedPack}.staging-${process.pid}`;
-  fs.rmSync(staged, { recursive: true, force: true });
-  fs.mkdirSync(staged, { recursive: true });
+  fs.mkdirSync(path.dirname(resolvedPack), { recursive: true });
+  const staged = siblingTemp(resolvedPack, 'staging');
   try {
     const stagedDatabase = path.join(staged, STORE_DB_FILENAME);
     const db = new Database(databaseFile);
@@ -156,7 +185,6 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
     copyFiles(stateDir, staged);
     const manifest: PackManifest = { packVersion: PACK_VERSION, createdAt: now().toISOString(), heads: headsOf(stagedDatabase) };
     fs.writeFileSync(path.join(staged, PACK_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-    fs.mkdirSync(path.dirname(resolvedPack), { recursive: true });
     swapIn(staged, resolvedPack);
     return { success: true, data: { pack: resolvedPack, streams: Object.keys(manifest.heads).length, createdAt: manifest.createdAt } };
   } catch (error) {
@@ -168,6 +196,8 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
 /**
  * Restores `stateDir` from the pack at `packDir`.
  * It refuses with `UNPACK_WOULD_DROP_ROWS` when a local stream has a row that the pack does not hold with the same row hash.
+ * It refuses with `UNPACK_WOULD_CHANGE_KEY` when the pack does not hold the local receipt signing key with the same bytes.
+ * A receipt writes the key and no event, so the row check alone does not keep the key.
  */
 export function unpackStore(stateDir: string, packDir: string): StoreCommandResult {
   if (foldersOverlap(packDir, stateDir)) {
@@ -200,10 +230,15 @@ export function unpackStore(stateDir: string, packDir: string): StoreCommandResu
       },
     };
   }
+  const localKey = path.join(stateDir, PACK_RECEIPT_KEY_PATH);
+  const packKey = path.join(packDir, PACK_RECEIPT_KEY_PATH);
+  if (fs.existsSync(localKey) && (!fs.existsSync(packKey) || !fs.readFileSync(localKey).equals(fs.readFileSync(packKey)))) {
+    return { success: false, error: { code: 'UNPACK_WOULD_CHANGE_KEY',
+      message: 'The pack does not hold the receipt signing key of this store. Receipts signed after the unpack would not verify against the trusted key. Pack this store first.' } };
+  }
   const resolvedState = path.resolve(stateDir);
-  const staged = `${resolvedState}.staging-${process.pid}`;
-  fs.rmSync(staged, { recursive: true, force: true });
-  fs.mkdirSync(staged, { recursive: true });
+  fs.mkdirSync(path.dirname(resolvedState), { recursive: true });
+  const staged = siblingTemp(resolvedState, 'staging');
   try {
     fs.copyFileSync(packDatabase, path.join(staged, STORE_DB_FILENAME));
     copyFiles(packDir, staged);

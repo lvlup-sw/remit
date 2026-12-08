@@ -41,8 +41,9 @@ const EXEMPTIONS: Readonly<Record<string, Exemption>> = {
   'src/storage/store-pack.ts': {
     reason:
       'A store pack is a binary SQLite file and a tree of files. The text-only tree promotion does not ' +
-      'fit, so the pack swaps a staged sibling directory in with one rename out and one rename in.',
-    uses: 2,
+      'fit, so the pack swaps a staged sibling directory in with one rename out and one rename in. A failed ' +
+      'rename in moves the earlier directory back with a third rename.',
+    uses: 3,
   },
   'src/install/atomic-promotion.ts': {
     reason:

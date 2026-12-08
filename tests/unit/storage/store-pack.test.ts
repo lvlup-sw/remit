@@ -1,16 +1,25 @@
 /**
  * `store pack` writes a consistent copy of a state directory, and `store unpack` restores it.
  * `unpack` refuses a pack that does not hold each local row with the same row hash, so a handover never drops rows.
+ * It also refuses a pack without the local signing key, and a pack folder that overlaps the store through a link.
+ * A failed swap puts the store back.
+ * @oracle-sources: ../../../src/storage/store-pack.ts, literal state directories and their expected files
  */
 
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Database } from 'bun:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rmrf } from '../../../tools/test-helpers/temp-dir.js';
-import { PACK_MANIFEST, headsOf, packStore, runStoreCommand, unpackStore } from '../../../src/storage/store-pack.js';
+import { PACK_MANIFEST, PACK_RECEIPT_KEY_PATH, headsOf, packStore, runStoreCommand, unpackStore } from '../../../src/storage/store-pack.js';
+import { RECEIPT_KEY_PATH } from '../../../src/verbs/receipt/handler.js';
 import { STORE_DB_FILENAME } from '../../../src/utils/paths.js';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, renameSync: vi.fn(actual.renameSync) };
+});
 
 const dirs: string[] = [];
 
@@ -22,6 +31,7 @@ function tempDir(): string {
 }
 
 afterEach(() => {
+  vi.mocked(fs.renameSync).mockRestore();
   for (const dir of dirs.splice(0)) rmrf(dir);
 });
 
@@ -95,6 +105,62 @@ describe('store pack', () => {
 });
 
 describe('store unpack', () => {
+  /** The pack key path is the path that the receipt verb writes. */
+  it('PackReceiptKeyPath_IsTheReceiptKeyPath', () => {
+    expect(PACK_RECEIPT_KEY_PATH).toBe(RECEIPT_KEY_PATH);
+  });
+
+  /** A pack without the local signing key, or with another key, is refused, and the local key stays. */
+  it('UnpackStore_PackChangesTheSigningKey_IsRefused', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const pack = path.join(tempDir(), 'pack');
+    packStore(state, pack);
+    fs.writeFileSync(path.join(pack, PACK_RECEIPT_KEY_PATH), 'other key');
+    expect(unpackStore(state, pack)).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_CHANGE_KEY' } });
+    fs.rmSync(path.join(pack, PACK_RECEIPT_KEY_PATH));
+    expect(unpackStore(state, pack)).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_CHANGE_KEY' } });
+    expect(fs.readFileSync(path.join(state, PACK_RECEIPT_KEY_PATH), 'utf8')).toBe('key');
+  });
+
+  /** A pack path through a link to a parent folder of the store is refused. */
+  it('UnpackStore_PackPathThroughALink_IsRefused', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const alias = path.join(tempDir(), 'alias');
+    fs.symlinkSync(path.dirname(state), alias);
+    const inside = path.join(alias, 'state', 'pack');
+    expect(packStore(state, inside)).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+    expect(unpackStore(state, inside)).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+  });
+
+  /** A folder named like a temporary folder of this process is not removed. */
+  it('PackStore_PathLikeAStagingFolder_IsKept', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const root = tempDir();
+    const lookalike = path.join(root, `pack.staging-${process.pid}`);
+    fs.mkdirSync(lookalike);
+    fs.writeFileSync(path.join(lookalike, 'keep.txt'), 'keep');
+    expect(packStore(state, path.join(root, 'pack'))).toMatchObject({ success: true });
+    expect(fs.readFileSync(path.join(lookalike, 'keep.txt'), 'utf8')).toBe('keep');
+  });
+
+  /** When the rename in fails, the earlier state directory goes back in place. */
+  it('UnpackStore_RenameInFails_RestoresTheStore', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const pack = path.join(tempDir(), 'pack');
+    packStore(state, pack);
+    const rename = vi.mocked(fs.renameSync);
+    const actual = rename.getMockImplementation();
+    let calls = 0;
+    rename.mockImplementation((from, to) => {
+      calls += 1;
+      if (calls === 2) throw new Error('rename failed');
+      actual?.(from, to);
+    });
+    expect(() => unpackStore(state, pack)).toThrow('rename failed');
+    expect(fs.existsSync(path.join(state, STORE_DB_FILENAME))).toBe(true);
+    expect(fs.readdirSync(path.dirname(state)).filter((name) => name !== 'state')).toEqual([]);
+  });
+
   /** A pack inside the state directory, or a pack that holds it, is refused. The swap then removes neither. */
   it('UnpackStore_PackOverlapsTheStateDirectory_IsRefused', () => {
     const state = stateDirWith([['a', 1, A1]]);

@@ -306,6 +306,33 @@ describe('parentTask at prepare', () => {
     expect(s.events.readDesignUnitLinksTo('implements', [`${EARLIER}#root@1`]).map(link => link.from)).toEqual([`${LATER}#root@1`]);
   });
 
+  /** A decision that applies to the parent task reaches the child task context. The parent task itself is not in it. */
+  it('ChildTaskContext_HoldsTheDecisionsOfItsParentTask', async () => {
+    const s = await fixture();
+    const decision = { id: 'D-1', question: 'Which store?', default: 'SQLite.', status: 'approved', appliesTo: ['root'], round: 1 };
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS, [decision]));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const result = await handleDesign({ featureId: LATER, taskId: 'root' }, s.ctx);
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    const references = (result.data as { units: { reference: string }[] }).units.map(unit => unit.reference);
+    expect(references).toContain(`${EARLIER}#D-1@1`);
+    expect(references).not.toContain(`${EARLIER}#root@1`);
+  });
+
+  /** A parent that this workflow already superseded is not live, so prepare refuses it. */
+  it('ChildPlan_NamesAParentItSuperseded_IsRefused', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const handoff = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], supersedes: [`${EARLIER}#root`] })]));
+    expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success).toBe(false);
+    expect(JSON.stringify(child.error)).toContain('PARENT_TASK_NOT_LIVE');
+  });
+
   /** A parent of the same workflow, a parent that names no unit, and a parent that is not a task each refuse the prepare. */
   it('ChildPlan_NamesAnUnsoundParent_RefusesWithTheFinding', async () => {
     const s = await fixture();

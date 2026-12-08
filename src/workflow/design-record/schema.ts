@@ -42,10 +42,11 @@ const UnitReferenceSchema = z.string().max(512).regex(
 /**
  * A reference to one exact unit: the feature, a hash, the unit id, and the design version.
  * A task names its parent task in another workflow with this form, so the link does not move to a later version.
+ * The version has at most nine digits, as the reference parser reads.
  */
 const ExactUnitReferenceSchema = z.string().max(512).regex(
-  /^[A-Za-z0-9][A-Za-z0-9._:-]*#[A-Za-z0-9][A-Za-z0-9._:-]*@[1-9][0-9]*$/,
-  'Expected an exact unit reference <feature>#<id>@<version>',
+  /^[A-Za-z0-9][A-Za-z0-9._:-]*#[A-Za-z0-9][A-Za-z0-9._:-]*@[1-9][0-9]{0,8}$/,
+  'Expected an exact unit reference <feature>#<id>@<version>, with a version of at most nine digits',
 );
 
 /** The reference of one unit of a design version: `<feature>#<id>@<design version>`. */

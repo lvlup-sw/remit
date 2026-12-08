@@ -47,7 +47,7 @@ The record keeper owns the store between a pack and the next unpack. Run both wi
    remit store pack <shared folder>/state
    ```
 
-A pack is a consistent copy of the database with no WAL file, plus the signing key and the bundle store. `unpack` refuses with `UNPACK_WOULD_DROP_ROWS` when the local store has a row that the pack does not hold with the same row hash. Then another session wrote the store. Pack the local store to a new folder, and ask the operator which history to keep.
+A pack is a consistent copy of the database with no WAL file, plus the signing key and the bundle store. `unpack` also refuses with `UNPACK_WOULD_CHANGE_KEY` when the pack does not hold the local signing key, because later receipts would not verify against `trusted-key.pem`. `unpack` refuses with `UNPACK_WOULD_DROP_ROWS` when the local store has a row that the pack does not hold with the same row hash. Then another session wrote the store. Pack the local store to a new folder, and ask the operator which history to keep.
 
 ## Record keeper loop
 
@@ -107,6 +107,7 @@ remit fleet --receipts <shared folder>/receipts --trusted-key <shared folder>/tr
 - Save the public key of the first receipt to `trusted-key.pem`. A receipt that does not verify, or that another key signed, has the attention level `unverified`.
 - A row at the level `decision` holds each open deviation with its statement and its affected tasks. Show it as a decision card.
 - A row at the level `correction` has an outcome that does not verify or an unresolved task. Send it back to the record keeper.
+- A settled row with tasks that no batch accepted stays at the level `not-settled`. It is `done` only when every task is accepted.
 - Quote the row: the workflow, the outcome, the accepted tasks and the Git revision of the receipt.
 - The record keeper runs `remit fleet` with no folder to read every workflow of its own store.
 - A coordinator with no shell reads the receipts as JSON and reports that it did not verify the signatures.
@@ -144,4 +145,4 @@ Each result holds `cursor`, the time of the newest row. Pass it to the next read
 remit fleet --since <cursor> --json
 ```
 
-Each row then holds `changedSince`, the number of rows after the cursor. Keep the cursor between turns, for example in the shared folder.
+Each row then holds `changedSince`, the number of rows after the cursor. Keep the cursor between turns, for example in the shared folder. When `truncated` is true, `--limit` dropped a row and the cursor did not move. Read again with a higher `--limit` or with `--attention`.

@@ -324,14 +324,29 @@ function selectUnits(ids: readonly string[], eventStore: EventStore): Selection 
   return { read: 'unit', as: 'units', units: distinct(units), missing, emptyMessage: 'The store holds no unit that these references name.' };
 }
 
-/** The context of one task: the newest design version of the task, its requirements and its decisions. */
+/**
+ * The decisions of each parent task of `task` in another workflow. A decision that applies to the parent task, or to a requirement that it implements, reaches the child.
+ * The parent task itself is not in the list.
+ */
+function parentDecisionsOf(store: DesignUnitStore, task: DesignUnitV1, cache: StoreCache): DesignUnitV1[] {
+  return linkedFrom(store, 'implements', task.reference).flatMap(reference => {
+    const hash = reference.indexOf('#');
+    const parentFeature = hash > 0 ? reference.slice(0, hash) : undefined;
+    if (parentFeature === undefined || parentFeature === task.feature) return [];
+    const parentStore = cache.of(parentFeature);
+    const parent = parentStore.units.find(unit => unit.reference === reference && unit.kind === 'task');
+    return parent === undefined ? [] : decisionsOf(parentStore, parent);
+  });
+}
+
+/** The context of one task: the newest design version of the task, its requirements, its decisions and the decisions of its parent tasks. */
 function selectTask(feature: string, taskId: string, cache: StoreCache): Selection {
   const store = cache.of(feature);
   let task: DesignUnitV1 | undefined;
   for (const unit of store.units) {
     if (unit.kind === 'task' && unit.id === taskId && (task === undefined || unit.designVersion > task.designVersion)) task = unit;
   }
-  return { read: 'context', as: 'units', units: task === undefined ? [] : contextOfTasks(store, [task]),
+  return { read: 'context', as: 'units', units: task === undefined ? [] : distinct([...contextOfTasks(store, [task]), ...parentDecisionsOf(store, task, cache)]),
     emptyMessage: `The workflow '${feature}' holds no task '${taskId}'.` };
 }
 
