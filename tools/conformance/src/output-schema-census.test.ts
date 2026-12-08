@@ -377,15 +377,15 @@ describe('outputSchema vacuity census', () => {
 
     expect(sites).toHaveLength(cappedSites);
     expect(literalVacuousSites).toBe(0);
-    expect(cappedSites).toBe(18);
+    expect(cappedSites).toBe(19);
 
-    expect(report.total).toBe(16);
+    expect(report.total).toBe(17);
     expect(report.vacuousCount).toBe(0);
-    expect(report.substantiveCount).toBe(16);
+    expect(report.substantiveCount).toBe(17);
     expect(countByReason(report)).toEqual({
       'unknown-data': 0,
       'wrapped-unknown-data': 0,
-      'typed-data': 16,
+      'typed-data': 17,
       'unreadable-envelope': 0,
     });
 
@@ -394,6 +394,7 @@ describe('outputSchema vacuity census', () => {
       'remit.design',
       'remit.doctor',
       'remit.feedback',
+      'remit.fleet',
       'remit.onboard',
     ]) {
       expect(report.substantive).toContain(id);

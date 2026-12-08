@@ -577,6 +577,7 @@ describe('TOOL_REGISTRY', () => {
       'export',
       'receipt',
       'find',
+      'fleet',
       'design',
       'describe',
     ]);
@@ -648,6 +649,7 @@ describe('TOOL_REGISTRY', () => {
         'export',
         'receipt',
         'find',
+        'fleet',
         'design',
         'describe',
       ]);
@@ -669,7 +671,7 @@ describe('TOOL_REGISTRY', () => {
 
     const { ACTION_HANDLER_KEYS } = await import('../../src/verbs/composite.js');
 
-    const SPECIAL_ACTIONS = new Set(['describe', 'doctor', 'feedback', 'inspect', 'export', 'receipt', 'find']);
+    const SPECIAL_ACTIONS = new Set(['describe', 'doctor', 'feedback', 'inspect', 'export', 'receipt', 'find', 'fleet']);
 
     const SPECIAL_BRANCH_DISPATCH = new Set([...SPECIAL_ACTIONS, 'onboard']);
 
@@ -725,6 +727,7 @@ describe('TOOL_REGISTRY', () => {
         export: { action: 'export', featureId: 'feat' },
         receipt: { action: 'receipt', featureId: 'feat' },
         find: { action: 'find', query: 'feat', all: true },
+        fleet: { action: 'fleet' },
       };
 
       for (const name of [...SPECIAL_BRANCH_DISPATCH]) {
@@ -1934,6 +1937,7 @@ const EXPECTED_EFFECTIVE_BUDGETS: Readonly<Record<string, number>> = {
   'remit.export': 2000,
   'remit.receipt': 2000,
   'remit.find': 2000,
+  'remit.fleet': 2000,
   'remit.design': 16000,
   'remit.describe': 16000,
 };
@@ -2137,6 +2141,7 @@ const BASELINE_DATA_BY_ACTION: Readonly<Record<string, Record<string, unknown>>>
   'remit.export': { featureId: 'f', workflowExists: false, exported: false },
   'remit.receipt': { featureId: 'f', workflowExists: false, written: false },
   'remit.find': { query: 'f', scope: 'all', total: 0, hits: [] },
+  'remit.fleet': { source: 'store', total: 0, counts: {}, rows: [], skipped: [] },
   'remit.design': {
     read: 'outline', digest: `sha256:${'a'.repeat(64)}`, empty: true, message: 'The workflow holds no design unit.',
     heads: [], omitted: [], budget: { tokens: 6000, used: 0 },
@@ -2260,8 +2265,8 @@ describe('typed output schemas admit the baseline data and the capped data', () 
    * Pins the count of typed-output actions, so a new typed action or a lost one fails here.
    * The count grows when a new action declares its `data`. Each typed action needs a baseline fixture, and each fixture names a typed action.
    */
-  it('sixteen actions declare a typed data schema, and each one has a baseline fixture', () => {
-    expect(TYPED_OUTPUT_ACTIONS).toHaveLength(16);
+  it('seventeen actions declare a typed data schema, and each one has a baseline fixture', () => {
+    expect(TYPED_OUTPUT_ACTIONS).toHaveLength(17);
     expect(TYPED_OUTPUT_ACTIONS.map(([key]) => key).sort()).toEqual(Object.keys(BASELINE_DATA_BY_ACTION).sort());
   });
 

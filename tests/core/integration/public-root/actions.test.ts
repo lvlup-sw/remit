@@ -75,6 +75,7 @@ function sweepInputs(workspaceDir: string): Readonly<Record<string, Record<strin
     export: { featureId: streamId },
     receipt: { featureId: streamId },
     find: { query: streamId, all: true },
+    fleet: {},
     inspect: { featureId: streamId },
     design: { featureId: streamId },
     feedback: { message: 'Public root sweep' },

@@ -6,7 +6,7 @@ Use this page when a fleet coordinator runs many agent threads, and each thread 
 
 | Thread shape | Role | Remit calls | Record |
 | --- | --- | --- | --- |
-| Holds the store and the integration checkout | Record keeper | `prepare`, `propose-decision`, `verify-claim`, `settle`, `receipt` | The coordinator workflow |
+| Holds the store and the integration checkout | Record keeper | `store unpack`, `prepare`, `propose-decision`, `verify-claim`, `settle`, `receipt`, `store pack` | The coordinator workflow |
 | Builds one task of the coordinator workflow | Worker | None, or `verify-claim` against a read-only copy of the store | The state and result rows of its task unit |
 | Owns a design of its own | Child workflow | `prepare` and `settle` in the store of the record keeper | Its own workflow. Its plan names the parent task unit in `supersedes`. |
 | Does an unrelated small task | Root workflow | One `prepare` and one `settle` of a `oneshot` plan in its own container | Its own workflow and its receipt |
@@ -19,7 +19,7 @@ Use one folder that every thread can read and write, for example `/mnt/project-f
 
 ```text
 remit/
-  state/                     the state directory of the record keeper, copied whole
+  state/                     the pack of the record keeper's store
   claims/<featureId>/<taskId>.json
   receipts/<featureId>-receipt.json
   trusted-key.pem            the public key of the first receipt
@@ -31,13 +31,23 @@ Do not point `WORKFLOW_STATE_DIR` of two containers at one shared directory. The
 
 ### Hand over the store
 
-The record keeper owns the store between two copies:
+The record keeper owns the store between a pack and the next unpack. Run both with no other Remit process on the state directory:
 
-1. At start, copy `remit/state/` from the shared folder to a local directory, and set `WORKFLOW_STATE_DIR` to that directory.
-2. Run the Remit calls of this turn. Let each call exit before the copy.
-3. Copy the local state directory back to `remit/state/` as a whole, with each file in it. The signing key and the bundle store are in that directory, so the copy carries them.
+1. At start, restore the store from the shared folder:
 
-If a second session must write, it waits until the first session has copied the store back. Each stream carries a row hash chain, so `inspect` and `verify-receipt` show a fork if two sessions wrote the same stream.
+   ```bash
+   remit store unpack <shared folder>/state
+   ```
+
+   The first session has no pack yet, so it skips this step.
+2. Run the Remit calls of this turn.
+3. Write the store back to the shared folder:
+
+   ```bash
+   remit store pack <shared folder>/state
+   ```
+
+A pack is a consistent copy of the database with no WAL file, plus the signing key and the bundle store. `unpack` refuses with `UNPACK_WOULD_DROP_ROWS` when the local store has a row that the pack does not hold with the same row hash. Then another session wrote the store. Pack the local store to a new folder, and ask the operator which history to keep.
 
 ## Record keeper loop
 
@@ -65,14 +75,14 @@ If a second session must write, it waits until the first session has copied the 
    remit receipt -f <featureId> --file <shared folder>/receipts/<featureId>-receipt.json
    ```
 
-   Copy the store back to the shared folder.
+   Pack the store to the shared folder.
 
 ## Worker thread
 
 Follow the [worker prompt](implementer-prompt.md), with two changes:
 
 - Push the branch after the last commit, so that the record keeper can fetch the head.
-- Write the claim to `claims/<featureId>/<taskId>.json` in the shared folder, and return its path. Run `verify-claim` only when you have a read-only copy of `remit/state/`. Set `WORKFLOW_STATE_DIR` to that copy, and never copy it back.
+- Write the claim to `claims/<featureId>/<taskId>.json` in the shared folder, and return its path. To run `verify-claim`, set `WORKFLOW_STATE_DIR` to a new local folder and run `remit store unpack <shared folder>/state` into it. Never pack that copy back.
 
 When your task rests on a wrong assumption, return the question and two options. Do not write Remit state. The record keeper records the fork.
 
@@ -86,8 +96,15 @@ An unrelated thread prepares and settles a `oneshot` plan in its own container a
 
 ## Fleet coordinator
 
-The fleet coordinator reads facts, not thread reports:
+The fleet coordinator reads facts, not thread reports. One call gives a row for each workflow, the one that needs a person first:
 
-- Check each receipt with `remit verify-receipt <file> --trusted-key <shared folder>/trusted-key.pem`. Save the public key of the first receipt to `trusted-key.pem`. A receipt with another key does not come from the record keeper.
-- Quote the receipt: the task, the outcome and the Git revision. A `deviation-pending` outcome needs a decision card. Read its question with `remit inspect -f <featureId> --json` on the record keeper, or from the claim file.
-- A coordinator with no shell reads the receipt as JSON and reports that it did not verify the signature.
+```bash
+remit fleet --receipts <shared folder>/receipts --trusted-key <shared folder>/trusted-key.pem --json
+```
+
+- Save the public key of the first receipt to `trusted-key.pem`. A receipt that does not verify, or that another key signed, has the attention level `unverified`.
+- A row at the level `decision` holds each open deviation with its statement and its affected tasks. Show it as a decision card.
+- A row at the level `correction` has an outcome that does not verify or an unresolved task. Send it back to the record keeper.
+- Quote the row: the workflow, the outcome, the accepted tasks and the Git revision of the receipt.
+- The record keeper runs `remit fleet` with no folder to read every workflow of its own store.
+- A coordinator with no shell reads the receipts as JSON and reports that it did not verify the signatures.

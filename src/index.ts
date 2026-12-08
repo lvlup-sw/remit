@@ -111,6 +111,8 @@ async function emitStoreResult(storeResult: import('./format.js').ToolResult, ar
  *
  * `verify-receipt` checks a receipt file with no store.
  *
+ * `store pack` and `store unpack` copy the state directory with no open backend.
+ *
  * `run-tests` runs the consumer test command.
  * It runs the command in the local approved-check executor with no store.
  *
@@ -138,6 +140,12 @@ async function main() {
   if (firstArg === 'verify-receipt') {
     const { runVerifyReceipt } = await import('./lifecycle/receipt.js');
     process.exitCode = runVerifyReceipt(process.argv.slice(3));
+    return;
+  }
+
+  if (firstArg === 'store') {
+    const { runStoreCommand } = await import('./storage/store-pack.js');
+    process.exitCode = runStoreCommand(process.argv.slice(3), await resolveStateDir());
     return;
   }
 

@@ -1,0 +1,130 @@
+/**
+ * `store pack` writes a consistent copy of a state directory, and `store unpack` restores it.
+ * `unpack` refuses a pack that does not hold each local row with the same row hash, so a handover never drops rows.
+ */
+
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { Database } from 'bun:sqlite';
+import { afterEach, describe, expect, it } from 'vitest';
+import { rmrf } from '../../../tools/test-helpers/temp-dir.js';
+import { PACK_MANIFEST, headsOf, packStore, runStoreCommand, unpackStore } from '../../../src/storage/store-pack.js';
+import { STORE_DB_FILENAME } from '../../../src/utils/paths.js';
+
+const dirs: string[] = [];
+
+/** A new empty folder that the test removes after it runs. */
+function tempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'remit-pack-'));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmrf(dir);
+});
+
+/** A state directory with a WAL-mode events table, a signing key and a bundle file. */
+function stateDirWith(rows: readonly (readonly [string, number, string])[]): string {
+  const dir = path.join(tempDir(), 'state');
+  fs.mkdirSync(path.join(dir, 'keys'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'run-bundles'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'keys', 'receipt-ed25519.pem'), 'key');
+  fs.writeFileSync(path.join(dir, 'run-bundles', 'blob'), 'bundle');
+  appendRows(dir, rows);
+  return dir;
+}
+
+/** Appends rows to the events table of a state directory, as stream id, sequence and row hash. */
+function appendRows(dir: string, rows: readonly (readonly [string, number, string])[]): void {
+  const db = new Database(path.join(dir, STORE_DB_FILENAME));
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('CREATE TABLE IF NOT EXISTS events (streamId TEXT NOT NULL, sequence INTEGER NOT NULL, type TEXT NOT NULL, timestamp TEXT NOT NULL, row_hash TEXT NOT NULL, PRIMARY KEY (streamId, sequence))');
+  const insert = db.prepare('INSERT INTO events (streamId, sequence, type, timestamp, row_hash) VALUES (?, ?, ?, ?, ?)');
+  for (const [streamId, sequence, hash] of rows) insert.run(streamId, sequence, 'workflow.started', '2026-12-08T10:00:00.000Z', hash);
+  db.close();
+}
+
+const A1 = '1'.repeat(64);
+const A2 = '2'.repeat(64);
+const B1 = '3'.repeat(64);
+
+describe('store pack', () => {
+  /** A pack holds the rows, the other files and a manifest of the stream heads. */
+  it('PackStore_CopiesRowsFilesAndHeads', () => {
+    const state = stateDirWith([['a', 1, A1], ['a', 2, A2], ['b', 1, B1]]);
+    const pack = path.join(tempDir(), 'pack');
+    expect(packStore(state, pack, () => new Date('2026-12-08T12:00:00.000Z'))).toMatchObject({ success: true, data: { streams: 2 } });
+    expect(fs.readFileSync(path.join(pack, 'keys', 'receipt-ed25519.pem'), 'utf8')).toBe('key');
+    expect(fs.readFileSync(path.join(pack, 'run-bundles', 'blob'), 'utf8')).toBe('bundle');
+    expect(fs.existsSync(path.join(pack, `${STORE_DB_FILENAME}-wal`))).toBe(false);
+    const manifest: unknown = JSON.parse(fs.readFileSync(path.join(pack, PACK_MANIFEST), 'utf8'));
+    expect(manifest).toEqual({
+      packVersion: 1,
+      createdAt: '2026-12-08T12:00:00.000Z',
+      heads: { a: { sequence: 2, rowHash: A2 }, b: { sequence: 1, rowHash: B1 } },
+    });
+  });
+
+  /** A pack inside the state directory is refused. */
+  it('PackStore_InsideTheStateDirectory_IsRefused', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    expect(packStore(state, path.join(state, 'pack'))).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+  });
+});
+
+describe('store unpack', () => {
+  /** An unpack into an empty state directory restores the rows and the files. */
+  it('UnpackStore_IntoEmptyState_RestoresTheStore', () => {
+    const pack = path.join(tempDir(), 'pack');
+    packStore(stateDirWith([['a', 1, A1], ['a', 2, A2]]), pack);
+    const target = path.join(tempDir(), 'next-state');
+    expect(unpackStore(target, pack)).toMatchObject({ success: true, data: { streams: 1 } });
+    expect(headsOf(path.join(target, STORE_DB_FILENAME))).toEqual({ a: { sequence: 2, rowHash: A2 } });
+    expect(fs.readFileSync(path.join(target, 'keys', 'receipt-ed25519.pem'), 'utf8')).toBe('key');
+    expect(fs.existsSync(path.join(target, PACK_MANIFEST))).toBe(false);
+  });
+
+  /** A pack that holds each local row and more rows replaces the local store. */
+  it('UnpackStore_PackAheadOfLocal_Replaces', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const pack = path.join(tempDir(), 'pack');
+    const ahead = stateDirWith([['a', 1, A1], ['a', 2, A2], ['b', 1, B1]]);
+    packStore(ahead, pack);
+    expect(unpackStore(state, pack)).toMatchObject({ success: true });
+    expect(Object.keys(headsOf(path.join(state, STORE_DB_FILENAME)))).toEqual(['a', 'b']);
+  });
+
+  /** A local row that the pack does not hold, or holds with another hash, refuses the unpack and keeps the local store. */
+  it('UnpackStore_PackBehindOrForked_IsRefused', () => {
+    const pack = path.join(tempDir(), 'pack');
+    packStore(stateDirWith([['a', 1, A1]]), pack);
+    const ahead = stateDirWith([['a', 1, A1], ['a', 2, A2]]);
+    const behind = unpackStore(ahead, pack);
+    expect(behind).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_DROP_ROWS' } });
+    expect(headsOf(path.join(ahead, STORE_DB_FILENAME))).toEqual({ a: { sequence: 2, rowHash: A2 } });
+    const forked = stateDirWith([['a', 1, B1]]);
+    expect(unpackStore(forked, pack)).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_DROP_ROWS' } });
+    const other = stateDirWith([['c', 1, A1]]);
+    expect(unpackStore(other, pack)).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_DROP_ROWS' } });
+  });
+
+  /** A folder with no manifest is not a pack. */
+  it('UnpackStore_NoManifest_IsRefused', () => {
+    expect(unpackStore(path.join(tempDir(), 'state'), tempDir())).toMatchObject({ success: false, error: { code: 'NOT_A_PACK' } });
+  });
+});
+
+describe('store command', () => {
+  /** A missing mode or folder is a usage error. A refusal exits 1. */
+  it('RunStoreCommand_ExitCodes', () => {
+    const lines: string[] = [];
+    const sink = (text: string) => { lines.push(text); };
+    expect(runStoreCommand([], tempDir(), sink, sink)).toBe(2);
+    expect(runStoreCommand(['pack'], tempDir(), sink, sink)).toBe(2);
+    expect(runStoreCommand(['unpack', tempDir(), '--json'], path.join(tempDir(), 'state'), sink, sink)).toBe(1);
+    const state = stateDirWith([['a', 1, A1]]);
+    expect(runStoreCommand(['pack', path.join(tempDir(), 'pack')], state, sink, sink)).toBe(0);
+  });
+});
