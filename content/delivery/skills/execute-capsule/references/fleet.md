@@ -145,4 +145,4 @@ Each result holds `cursor`, the time of the newest row. Pass it to the next read
 remit fleet --since <cursor> --json
 ```
 
-Each row then holds `changedSince`, the number of rows after the cursor. Keep the cursor between turns, for example in the shared folder. When `truncated` is true, `--limit` dropped a row and the cursor did not move. Read again with a higher `--limit` or with `--attention`.
+Each row then holds `changedSince`, the number of rows after the cursor. Keep the cursor between turns, for example in the shared folder. When `truncated` is true, `--limit` dropped a row and the cursor did not move. The result then gives `nextOffset`. Read the next page with `--offset <nextOffset>` and the same `--since`. Move the cursor only after the last page.

@@ -181,6 +181,17 @@ describe('store unpack', () => {
     expect(fs.existsSync(path.join(target, PACK_MANIFEST))).toBe(false);
   });
 
+  /** Pack and unpack folders get the default folder mode, not the private mode of a temporary folder. */
+  it('PackAndUnpack_Folders_UseTheDefaultMode', () => {
+    const defaultMode = 0o777 & ~process.umask();
+    const pack = path.join(tempDir(), 'pack');
+    packStore(stateDirWith([['a', 1, A1]]), pack);
+    const target = path.join(tempDir(), 'next-state');
+    unpackStore(target, pack);
+    expect(fs.statSync(pack).mode & 0o777).toBe(defaultMode);
+    expect(fs.statSync(target).mode & 0o777).toBe(defaultMode);
+  });
+
   /** A pack that holds each local row and more rows replaces the local store. */
   it('UnpackStore_PackAheadOfLocal_Replaces', () => {
     const state = stateDirWith([['a', 1, A1]]);

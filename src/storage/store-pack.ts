@@ -135,6 +135,17 @@ function siblingTemp(target: string, label: string): string {
 }
 
 /**
+ * A new staging folder for `target`, inside a unique holder folder.
+ * The holder has mode 0700. The staging folder takes the default mode and the umask, so the swapped folder keeps the usual access.
+ */
+function stagingFolder(target: string): { readonly holder: string; readonly staged: string } {
+  const holder = siblingTemp(target, 'staging');
+  const staged = path.join(holder, 'folder');
+  fs.mkdirSync(staged);
+  return { holder, staged };
+}
+
+/**
  * Replaces the folder `target` with the folder `staged`. The earlier folder is removed only after the rename.
  * When the second rename fails, the earlier folder goes back to `target` before the error goes up.
  */
@@ -173,7 +184,7 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
       message: `The folder ${resolvedPack} holds files and is not an earlier pack. Name an empty folder, a new folder, or an earlier pack.` } };
   }
   fs.mkdirSync(path.dirname(resolvedPack), { recursive: true });
-  const staged = siblingTemp(resolvedPack, 'staging');
+  const { holder, staged } = stagingFolder(resolvedPack);
   try {
     const stagedDatabase = path.join(staged, STORE_DB_FILENAME);
     const db = new Database(databaseFile);
@@ -187,9 +198,8 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
     fs.writeFileSync(path.join(staged, PACK_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
     swapIn(staged, resolvedPack);
     return { success: true, data: { pack: resolvedPack, streams: Object.keys(manifest.heads).length, createdAt: manifest.createdAt } };
-  } catch (error) {
-    fs.rmSync(staged, { recursive: true, force: true });
-    throw error;
+  } finally {
+    fs.rmSync(holder, { recursive: true, force: true });
   }
 }
 
@@ -238,14 +248,13 @@ export function unpackStore(stateDir: string, packDir: string): StoreCommandResu
   }
   const resolvedState = path.resolve(stateDir);
   fs.mkdirSync(path.dirname(resolvedState), { recursive: true });
-  const staged = siblingTemp(resolvedState, 'staging');
+  const { holder, staged } = stagingFolder(resolvedState);
   try {
     fs.copyFileSync(packDatabase, path.join(staged, STORE_DB_FILENAME));
     copyFiles(packDir, staged);
     swapIn(staged, resolvedState);
-  } catch (error) {
-    fs.rmSync(staged, { recursive: true, force: true });
-    throw error;
+  } finally {
+    fs.rmSync(holder, { recursive: true, force: true });
   }
   return { success: true, data: { stateDir: resolvedState, streams: Object.keys(packHeads).length, packCreatedAt: manifest.createdAt } };
 }

@@ -164,6 +164,22 @@ describe('fleet fold', () => {
     expect(fixed).toMatchObject({ attention: 'done', unresolvedTasks: [] });
   });
 
+  /** A new capsule version counts only its own accepted tasks, and a completed transition makes the workflow done. */
+  it('FoldFleetRow_RePrepare_CountsOnlyTheNewCapsule', () => {
+    const prepared = (capsuleVersion: number, taskCount: number): FleetEventRow => ({
+      type: 'workflow.prepared', timestamp: '2026-12-08T10:00:00.000Z',
+      data: { workflowType: 'feature', capsuleVersion, taskCount },
+    });
+    const settled = (capsuleVersion: number, acceptedTasks: string[]): FleetEventRow => ({
+      type: 'execution.settled', timestamp: '2026-12-08T11:00:00.000Z',
+      data: { capsuleVersion, outcome: 'settled', acceptedTasks },
+    });
+    const rows = [prepared(1, 2), settled(1, ['T-1', 'T-2']), prepared(2, 3), settled(2, ['T-3'])];
+    expect(foldFleetRow('pay', 'store', rows)).toMatchObject({ attention: 'not-settled', capsuleVersion: 2, taskCount: 3 });
+    const transition: FleetEventRow = { type: 'workflow.transition', timestamp: '2026-12-08T12:00:00.000Z', data: { from: 'executing', to: 'completed' } };
+    expect(foldFleetRow('pay', 'store', [...rows, transition]).attention).toBe('done');
+  });
+
   /** The ranking puts the most urgent level first, then the newest activity. */
   it('RankFleetRows_OrdersByAttentionThenActivity', () => {
     const done = foldFleetRow('done', 'store', settledRows('done', 'settled'));
@@ -392,6 +408,17 @@ describe('fleet digest and card', () => {
     expect(limited).toMatchObject({ truncated: true, cursor: since });
     const whole = FleetDataSchema.parse((await handleFleet({ since }, ctx)).data);
     expect(whole).toMatchObject({ truncated: false, cursor: '2026-12-08T12:00:00.000Z' });
+  });
+
+  /** Offset reads the next page, and nextOffset names it until the last page. */
+  it('HandleFleet_Offset_ReadsTheNextPage', async () => {
+    const ctx = storeOf({ a: settledRows('a', 'settled'), b: settledRows('b', 'deviation-pending'), c: settledRows('c', 'rejected') });
+    const first = FleetDataSchema.parse((await handleFleet({ limit: 2 }, ctx)).data);
+    expect(first).toMatchObject({ truncated: true, nextOffset: 2 });
+    const second = FleetDataSchema.parse((await handleFleet({ limit: 2, offset: first.nextOffset }, ctx)).data);
+    expect(second.truncated).toBe(false);
+    expect(second.nextOffset).toBeUndefined();
+    expect([...first.rows, ...second.rows].map((row) => row.featureId).sort()).toEqual(['a', 'b', 'c']);
   });
 
   /** A path to one receipt file gives the card of that workflow. */
