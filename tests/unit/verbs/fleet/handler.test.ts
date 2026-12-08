@@ -533,6 +533,26 @@ describe('fleet digest and card', () => {
     expect(next.rows.map((row) => [row.featureId, row.attention])).toEqual([['c', 'decision']]);
   });
 
+  /** A receipt copied with an old modification time and old rows still counts as an arrival after the cursor. */
+  it('HandleFleet_CopyKeepsAnOldModificationTime_IsStillRead', async () => {
+    const keys = keyPair();
+    const dir = tempDir();
+    const old = new Date('2026-12-01T00:00:00.000Z');
+    const write = (featureId: string, outcome: string): void => {
+      const file = path.join(dir, `${featureId}.json`);
+      const rows = settledRows(featureId, outcome).map((row) => ({ ...row, timestamp: old.toISOString() }));
+      fs.writeFileSync(file, JSON.stringify(receiptOf(featureId, rows, keys.privateKeyPem, keys.publicKeyPem)));
+      fs.utimesSync(file, old, old);
+    };
+    write('a', 'settled');
+    const ctx = storeOf({});
+    const first = FleetDataSchema.parse((await handleFleet({ receipts: dir }, ctx)).data);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    write('c', 'deviation-pending');
+    const next = FleetDataSchema.parse((await handleFleet({ receipts: dir, since: first.cursor ?? undefined }, ctx)).data);
+    expect(next.rows.map((row) => row.featureId)).toEqual(['c']);
+  });
+
   /** A later page after a first-page receipt is written again is refused, and a new first page reads every workflow. */
   it('HandleFleet_OverwrittenReceiptBetweenPages_IsRefused', async () => {
     const keys = keyPair();

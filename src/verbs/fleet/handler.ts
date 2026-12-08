@@ -285,7 +285,10 @@ function fleetFoldOfReceipt(file: string, text: string, pinnedKeyPem: string | u
   };
 }
 
-/** The fold of one workflow with its rows. `arrived` is the change time of its receipt file, as whole milliseconds. */
+/**
+ * The fold of one workflow with its rows. `arrived` is the later of the modification time and the status change time of its receipt file, as whole milliseconds.
+ * A copy that keeps the modification time still gets a new status change time, so the copy counts as an arrival.
+ */
 interface FleetEntry {
   readonly fold: FleetFold;
   readonly rows: FleetEventRow[];
@@ -316,7 +319,7 @@ function receiptFilesOf(dir: string): string[] {
 }
 
 /**
- * A digest of the receipt files at `dir`: the name, the change time and the content digest of each.
+ * A digest of the receipt files at `dir`: the name, the modification time, the status change time and the content digest of each.
  * A file that is added, removed or written again changes the digest, also when its size and change time stay the same.
  * A change of the change time alone also changes the digest, because a later page leaves out a file that changed after `until`.
  * A file that cannot be read, or that is over the size limit, counts by its name and its size.
@@ -326,7 +329,7 @@ function receiptInventoryOf(dir: string): string {
     try {
       const stat = fs.statSync(file);
       if (!stat.isFile() || stat.size > MAX_RECEIPT_BYTES) return [path.basename(file), stat.size];
-      return [path.basename(file), Math.floor(stat.mtimeMs), createHash('sha256').update(fs.readFileSync(file)).digest('hex')];
+      return [path.basename(file), Math.floor(stat.mtimeMs), Math.floor(stat.ctimeMs), createHash('sha256').update(fs.readFileSync(file)).digest('hex')];
     } catch {
       return [path.basename(file)];
     }
@@ -351,7 +354,7 @@ function fleetFoldsOfFolder(dir: string, pinnedKeyPem: string | undefined, until
         skipped.push({ file, reason: 'not a regular file within the size limit' });
         continue;
       }
-      arrivedMs = Math.floor(stat.mtimeMs);
+      arrivedMs = Math.floor(Math.max(stat.mtimeMs, stat.ctimeMs));
       if (until !== undefined && arrivedMs > Date.parse(until)) continue;
       text = fs.readFileSync(file, 'utf8');
     } catch (error) {
