@@ -90,6 +90,14 @@ export interface FleetRow {
 interface FleetFold {
   readonly row: FleetRow;
   readonly decided: readonly DecidedDeviation[];
+  /** The design version number of the latest prepared row, or null when no row names one. */
+  readonly designVersion: number | null;
+}
+
+/** The number in a design version id such as `design-v2`, or null for another text. */
+function designVersionNumber(id: string | undefined): number | null {
+  const match = id === undefined ? null : /^design-v([1-9][0-9]*)$/u.exec(id);
+  return match?.[1] === undefined ? null : Number(match[1]);
 }
 
 /** The text value of a field, or undefined. */
@@ -228,7 +236,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
     lastActivity,
     openDecisions,
   };
-  return { row, decided: [...decided.values()] };
+  return { row, decided: [...decided.values()], designVersion: designVersionNumber(designVersion) };
 }
 
 /** Orders rows by attention level, then by the latest activity, newest first, then by feature id. */
@@ -274,6 +282,7 @@ function fleetFoldOfReceipt(file: string, text: string, pinnedKeyPem: string | u
   return {
     rows,
     fold: {
+      designVersion: folded.designVersion,
       decided: valid ? folded.decided : [],
       row: {
         ...folded.row,
@@ -424,6 +433,24 @@ function withFamily(rows: readonly FleetRow[], linksOf: ReadonlyMap<string, read
 }
 
 /**
+ * Keeps only the links of the design versions that the snapshot folds know.
+ * A later design revision adds links with a greater version. Thus each page of one `until` reads the same family and conflicts.
+ * A workflow with no fold in the snapshot loses all its links.
+ */
+function pinLinksToSnapshot(linksOf: Map<string, readonly TouchLink[]>, folds: readonly FleetEntry[]): void {
+  const versions = new Map(folds.map((entry) => [entry.fold.row.featureId, entry.fold.designVersion]));
+  for (const [streamId, links] of linksOf) {
+    if (!versions.has(streamId)) {
+      linksOf.delete(streamId);
+      continue;
+    }
+    const limit = versions.get(streamId);
+    if (limit === null || limit === undefined) continue;
+    linksOf.set(streamId, links.filter((link) => (taskOfReference(link.from)?.version ?? 0) <= limit));
+  }
+}
+
+/**
  * The fold of one workflow from only its rows at or before `until`. A row with no time stays.
  * A store workflow with no prepared row by then is left out. A receipt that does not verify stays unverified.
  */
@@ -438,6 +465,7 @@ function snapshotAt(entry: FleetEntry, until: string): FleetEntry | undefined {
     rows,
     ...(entry.arrived === undefined ? {} : { arrived: entry.arrived }),
     fold: {
+      designVersion: folded.designVersion,
       decided: unverified ? [] : folded.decided,
       row: { ...folded.row, attention: unverified ? 'unverified' : folded.row.attention, ...(original.receipt === undefined ? {} : { receipt: original.receipt }) },
     },
@@ -506,6 +534,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
     ({ folds, skipped } = fleetFoldsOfFolder(receipts, pinned, until));
   }
   if (until !== undefined) folds = folds.flatMap((entry) => snapshotAt(entry, until) ?? []);
+  if (until !== undefined && receipts === undefined) pinLinksToSnapshot(linksOf, folds);
   const newest = folds.flatMap((entry) => [entry.fold.row.lastActivity, entry.arrived ?? null]).filter((time): time is string => time !== null).sort().at(-1) ?? null;
   const all = folds;
   const allRows = folds.map((entry) => entry.fold.row);

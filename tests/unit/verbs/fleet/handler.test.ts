@@ -511,6 +511,31 @@ describe('fleet digest and card', () => {
     expect(next.rows.map((row) => [row.featureId, row.attention])).toEqual([['b', 'decision']]);
   });
 
+  /** A design revision between pages does not change the family or the conflicts of the next page. */
+  it('HandleFleet_DesignRevisionBetweenPages_KeepsTheLinksOfTheSnapshot', async () => {
+    const atVersion = (featureId: string): FleetEventRow[] => {
+      const rows = settledRows(featureId, 'deviation-pending');
+      const [prepared, ...rest] = rows;
+      return prepared === undefined ? rows : [{ ...prepared, data: { ...prepared.data, designVersion: 'design-v1' } }, ...rest];
+    };
+    const streams = { parent: atVersion('parent'), child: atVersion('child') };
+    const links: Record<string, { kind: string; from: string; to: string }[]> = {
+      parent: [{ kind: 'touches', from: 'parent#T-1@1', to: 'src/a.ts' }],
+      child: [{ kind: 'implements', from: 'child#T-1@1', to: 'parent#T-1@1' }, { kind: 'touches', from: 'child#T-1@1', to: 'src/a.ts' }],
+    };
+    const ctx = storeOf(streams, links);
+    const first = FleetDataSchema.parse((await handleFleet({ limit: 1, conflicts: true }, ctx)).data);
+    expect(first).toMatchObject({ truncated: true, nextOffset: 1 });
+    streams.child.push({ type: 'workflow.prepared', timestamp: '2026-12-08T12:00:00.000Z',
+      data: { workflowId: 'child', workflowType: 'feature', capsuleVersion: 2, designVersion: 'design-v2', taskCount: 1 } });
+    links.child?.push({ kind: 'touches', from: 'child#T-1@2', to: 'src/b.ts' });
+    const second = FleetDataSchema.parse((await handleFleet({ limit: 1, conflicts: true, offset: first.nextOffset, until: first.until }, ctx)).data);
+    const rows = [...first.rows, ...second.rows];
+    expect(rows.find((row) => row.featureId === 'child')).toMatchObject({ parents: ['parent'] });
+    expect(rows.find((row) => row.featureId === 'parent')).toMatchObject({ children: ['child'] });
+    expect(second.conflicts?.map((conflict) => conflict.file)).toContain('src/a.ts');
+  });
+
   /** A receipt file that arrives between pages, with older rows, does not move the order. The next read from the cursor returns it. */
   it('HandleFleet_LateReceiptBetweenPages_KeepsThePageOrder', async () => {
     const keys = keyPair();
