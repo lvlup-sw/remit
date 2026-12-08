@@ -333,6 +333,21 @@ describe('parentTask at prepare', () => {
     expect(JSON.stringify(child.error)).toContain('PARENT_TASK_NOT_LIVE');
   });
 
+  /** A retry of a recorded child prepare returns its receipt, also after a third workflow supersedes the parent task. */
+  it('ChildPrepareRetry_ParentSupersededAfterTheCommit_ReturnsTheReceipt', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const childText = recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]);
+    const child = await s.prepare(LATER, childText);
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const handoff = await s.prepare('third-flow', recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], supersedes: [`${EARLIER}#root`] })]));
+    expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+    const retry = await s.prepare(LATER, childText);
+    expect(retry.success, JSON.stringify(retry.error)).toBe(true);
+    expect(retry.data).toEqual(child.data);
+  });
+
   /** A parent of the same workflow, a parent that names no unit, and a parent that is not a task each refuse the prepare. */
   it('ChildPlan_NamesAnUnsoundParent_RefusesWithTheFinding', async () => {
     const s = await fixture();

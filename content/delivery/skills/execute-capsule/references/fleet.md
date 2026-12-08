@@ -107,7 +107,7 @@ remit fleet --receipts <shared folder>/receipts --trusted-key <shared folder>/tr
 - Save the public key of the first receipt to `trusted-key.pem`. A receipt that does not verify, or that another key signed, has the attention level `unverified`.
 - A row at the level `decision` holds each open deviation with its statement and its affected tasks. Show it as a decision card.
 - A row at the level `correction` has an outcome that does not verify or an unresolved task. Send it back to the record keeper.
-- A settled row with tasks that no batch accepted stays at the level `not-settled`. It is `done` only when every task is accepted.
+- A row is `done` only when settle moved the workflow to the phase `completed`. A capsule holds one batch, so a verified batch with work left stays at the level `not-settled`.
 - Quote the row: the workflow, the outcome, the accepted tasks and the Git revision of the receipt.
 - The record keeper runs `remit fleet` with no folder to read every workflow of its own store.
 - A coordinator with no shell reads the receipts as JSON and reports that it did not verify the signatures.

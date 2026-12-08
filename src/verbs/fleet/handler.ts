@@ -120,14 +120,14 @@ function unresolvedTaskIdsOf(data: Readonly<Record<string, unknown>> | undefined
 
 /**
  * The attention level of a folded workflow. A held batch or an open deviation is a decision.
- * A workflow is done when it reached the phase `completed`, or when every task of the newest capsule is accepted.
- * A settled slice with tasks left is not settled.
+ * A workflow is done only when settle moved it to the phase `completed`.
+ * A capsule holds one batch, not the whole plan. Thus a verified batch with no move to `completed` is not settled.
  */
-function attentionOf(lastOutcome: string | null, openDecisions: number, unresolvedTasks: number, tasksLeft: boolean, completed: boolean): Attention {
+function attentionOf(lastOutcome: string | null, openDecisions: number, unresolvedTasks: number, completed: boolean): Attention {
   if (openDecisions > 0 || lastOutcome === 'deviation-pending') return 'decision';
   if (lastOutcome === null) return 'not-settled';
   if (!settlementOutcomeVerifies(lastOutcome) || unresolvedTasks > 0) return 'correction';
-  return tasksLeft && !completed ? 'not-settled' : 'done';
+  return completed ? 'done' : 'not-settled';
 }
 
 /**
@@ -135,7 +135,7 @@ function attentionOf(lastOutcome: string | null, openDecisions: number, unresolv
  * The latest prepared capsule gives the type, the version and the task count.
  * Each verifying settlement adds its accepted tasks, and the latest settlement gives the outcome.
  * A settlement batch can name only some tasks. Thus an unresolved task stays unresolved until a later batch accepts it.
- * The count of tasks left reads only the settlements of the newest capsule, so a task id of an earlier capsule does not count.
+ * A new capsule version clears the move to `completed`, because it starts new work.
  */
 export function foldFleetRow(featureId: string, source: FleetRow['source'], rows: readonly FleetEventRow[]): FleetRow {
   return foldFleet(featureId, source, rows).row;
@@ -150,7 +150,6 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
   let lastActivity: string | null = null;
   const unresolved = new Set<string>();
   const accepted = new Set<string>();
-  const acceptedInCapsule = new Set<string>();
   let completed = false;
   const proposed = new Map<string, OpenDecision>();
   const decided = new Map<string, DecidedDeviation>();
@@ -160,7 +159,6 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
       workflowType = textOf(row.data, 'workflowType') ?? workflowType;
       const version: number | null = numberOf(row.data, 'capsuleVersion') ?? capsuleVersion;
       if (version !== capsuleVersion) {
-        acceptedInCapsule.clear();
         completed = false;
       }
       capsuleVersion = version;
@@ -171,7 +169,6 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
       if (lastOutcome !== null && settlementOutcomeVerifies(lastOutcome)) {
         for (const task of textsOf(row.data, 'acceptedTasks')) {
           accepted.add(task);
-          if ((numberOf(row.data, 'capsuleVersion') ?? capsuleVersion) === capsuleVersion) acceptedInCapsule.add(task);
           unresolved.delete(task);
         }
       }
@@ -208,7 +205,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
   const row: FleetRow = {
     featureId,
     source,
-    attention: attentionOf(lastOutcome, openDecisions.length, unresolved.size, acceptedInCapsule.size < taskCount, completed),
+    attention: attentionOf(lastOutcome, openDecisions.length, unresolved.size, completed),
     workflowType,
     capsuleVersion,
     taskCount,

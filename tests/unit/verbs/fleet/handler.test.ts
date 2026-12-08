@@ -27,7 +27,10 @@ import { computeRowHash, GENESIS_ROW_HASH } from '../../../../src/utils/row-hash
 
 const BUNDLE = 'c'.repeat(64);
 
-/** The rows of a workflow that prepared one capsule and settled it with the given outcome. */
+/** The move to the phase `completed` that settle writes after the last batch of a workflow. */
+const COMPLETED: FleetEventRow = { type: 'workflow.transition', timestamp: '2026-12-08T11:00:00.000Z', data: { from: 'review', to: 'completed' } };
+
+/** The rows of a workflow that prepared one capsule and settled it with the given outcome. A settled workflow then moves to `completed`. */
 function settledRows(featureId: string, outcome: string, extra: readonly FleetEventRow[] = []): FleetEventRow[] {
   return [
     {
@@ -45,6 +48,7 @@ function settledRows(featureId: string, outcome: string, extra: readonly FleetEv
         bundleRefs: [{ digest: { value: BUNDLE } }],
       },
     },
+    ...(outcome === 'settled' ? [COMPLETED] : []),
   ];
 }
 
@@ -149,7 +153,7 @@ describe('fleet fold', () => {
     expect(row.attention).toBe('correction');
   });
 
-  /** A settled slice with a task left is not settled, and a later batch that names other tasks keeps an earlier unresolved task. */
+  /** A settled batch is not done until the workflow moves to `completed`, and a later batch that names other tasks keeps an earlier unresolved task. */
   it('FoldFleetRow_PartialSliceAndLaterBatch_KeepWorkOpen', () => {
     const [prepared] = settledRows('pay', 'settled');
     if (prepared === undefined) throw new Error('rows need a prepared row');
@@ -160,8 +164,9 @@ describe('fleet fold', () => {
     expect(foldFleetRow('pay', 'store', [prepared, slice('settled', ['T-1'])]).attention).toBe('not-settled');
     const later = foldFleetRow('pay', 'store', [prepared, slice('corrective-capsule', [], [{ taskId: 'T-1', cause: 'gate-failed' }]), slice('settled', ['T-2'])]);
     expect(later).toMatchObject({ attention: 'correction', unresolvedTasks: ['T-1'] });
-    const fixed = foldFleetRow('pay', 'store', [prepared, slice('corrective-capsule', [], [{ taskId: 'T-1', cause: 'gate-failed' }]), slice('settled', ['T-1', 'T-2'])]);
-    expect(fixed).toMatchObject({ attention: 'done', unresolvedTasks: [] });
+    const fixed = [prepared, slice('corrective-capsule', [], [{ taskId: 'T-1', cause: 'gate-failed' }]), slice('settled', ['T-1', 'T-2'])];
+    expect(foldFleetRow('pay', 'store', fixed)).toMatchObject({ attention: 'not-settled', unresolvedTasks: [] });
+    expect(foldFleetRow('pay', 'store', [...fixed, COMPLETED])).toMatchObject({ attention: 'done', unresolvedTasks: [] });
   });
 
   /** A new capsule version counts only its own accepted tasks, and a completed transition makes the workflow done. */
