@@ -343,6 +343,19 @@ describe('fleet inbox', () => {
     expect(inbox).toHaveLength(1);
     expect(inbox[0]?.precedent).toMatchObject({ featureId: 'a', rationale: 'Three.' });
   });
+  /** An open deviation of a receipt that does not verify stays out of the inbox. */
+  it('HandleFleet_Inbox_LeavesOutUnverifiedReceipts', async () => {
+    const keys = keyPair();
+    const other = keyPair();
+    const dir = tempDir();
+    const rows = settledRows('a', 'deviation-pending', [proposal('d1', 'Retry limit?', ['T-1'])]);
+    fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify(receiptOf('a', rows, keys.privateKeyPem, keys.publicKeyPem)));
+    const trusted = path.join(tempDir(), 'trusted.pem');
+    fs.writeFileSync(trusted, other.publicKeyPem);
+    const data = FleetDataSchema.parse((await handleFleet({ receipts: dir, trustedKey: trusted, inbox: true }, storeOf({}))).data);
+    expect(data.rows.map((row) => row.attention)).toEqual(['unverified']);
+    expect(data.inbox).toEqual([]);
+  });
 });
 
 describe('fleet conflicts and family', () => {
@@ -379,6 +392,17 @@ describe('fleet conflicts and family', () => {
     expect(data.rows.find((row) => row.featureId === 'child')).toMatchObject({ parents: ['parent'], children: [] });
     expect(data.rows.find((row) => row.featureId === 'parent')).toMatchObject({ parents: [], children: ['child'] });
     expect(data.conflicts).toEqual([{ file: 'src/a.ts', tasks: [{ featureId: 'parent', taskId: 'T-1' }, { featureId: 'child', taskId: 'T-1' }] }]);
+  });
+
+  /** A parent that only an earlier design version of the child named is not a parent. */
+  it('HandleFleet_RevisedDesignDropsTheParent_HasNoFamily', async () => {
+    const ctx = storeOf(
+      { parent: settledRows('parent', 'settled').slice(0, 1), child: settledRows('child', 'settled').slice(0, 1) },
+      { child: [{ kind: 'implements', from: 'child#T-1@1', to: 'parent#T-1@1' }, { kind: 'touches', from: 'child#T-1@2', to: 'src/a.ts' }] },
+    );
+    const data = FleetDataSchema.parse((await handleFleet({}, ctx)).data);
+    expect(data.rows.find((row) => row.featureId === 'child')).toMatchObject({ parents: [], children: [] });
+    expect(data.rows.find((row) => row.featureId === 'parent')).toMatchObject({ parents: [], children: [] });
   });
 
   /** Two spellings of one path are one file. */

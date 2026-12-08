@@ -21,6 +21,7 @@ import {
   InboxItemSchema,
   conflictsOf,
   inboxOf,
+  taskOfReference,
   type DecidedDeviation,
   type OpenDecision,
   type TouchLink,
@@ -394,12 +395,18 @@ function featureOfReference(reference: string): string | undefined {
   return index > 0 ? reference.slice(0, index) : undefined;
 }
 
-/** Adds the parent and child workflows to each store row. A parent is a workflow that an `implements` link of the row names. */
+/**
+ * Adds the parent and child workflows to each store row. A parent is a workflow that an `implements` link of the row names.
+ * Only the links of the newest design version of the row count, so a parent that a revised design dropped does not stay.
+ */
 function withFamily(rows: readonly FleetRow[], linksOf: ReadonlyMap<string, readonly TouchLink[]>): FleetRow[] {
   const parents = new Map(rows.map((row) => [row.featureId, new Set<string>()]));
   const children = new Map(rows.map((row) => [row.featureId, new Set<string>()]));
   for (const row of rows) {
-    for (const link of linksOf.get(row.featureId) ?? []) {
+    const links = linksOf.get(row.featureId) ?? [];
+    const newest = Math.max(0, ...links.map((link) => taskOfReference(link.from)?.version ?? 0));
+    for (const link of links) {
+      if (taskOfReference(link.from)?.version !== newest) continue;
       const target = link.kind === 'implements' ? featureOfReference(link.to) : undefined;
       if (target === undefined || target === row.featureId) continue;
       parents.get(row.featureId)?.add(target);
@@ -505,7 +512,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
   const truncated = offset + limit < ranked.length;
   const cursor = truncated ? since ?? null : newest;
   const counts = Object.fromEntries(ATTENTION_LEVELS.map((level) => [level, rows.filter((row) => row.attention === level).length]));
-  const deviations: WorkflowDeviations[] = all.map((entry) => ({ featureId: entry.fold.row.featureId, open: entry.fold.row.openDecisions, decided: entry.fold.decided }));
+  const deviations: WorkflowDeviations[] = all.filter((entry) => entry.fold.row.attention !== 'unverified').map((entry) => ({ featureId: entry.fold.row.featureId, open: entry.fold.row.openDecisions, decided: entry.fold.decided }));
   const unfinished = allRows.filter((row) => row.attention !== 'done')
     .map((row) => ({ featureId: row.featureId, links: linksOf.get(row.featureId) ?? [], acceptedTasks: row.acceptedTasks }));
   return {

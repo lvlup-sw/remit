@@ -108,7 +108,7 @@ export interface FileConflict {
 }
 
 /** The task id and the design version of a task reference `<feature>#<id>@<version>`, or `undefined` for another form. */
-function taskOfReference(reference: string): { readonly id: string; readonly version: number } | undefined {
+export function taskOfReference(reference: string): { readonly id: string; readonly version: number } | undefined {
   const match = /#([^\s#@]+)@([1-9][0-9]*)$/u.exec(reference);
   return match?.[1] === undefined || match[2] === undefined ? undefined : { id: match[1], version: Number(match[2]) };
 }
