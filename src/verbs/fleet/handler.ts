@@ -332,6 +332,7 @@ export const FleetArgumentsSchema = z.object({
   since: z.string().datetime({ offset: true }).optional().describe('Return only the workflows with a row after this time. Pass the cursor of the last read.'),
   limit: z.number().int().min(1).max(500).optional(),
   offset: z.number().int().min(0).optional().describe('Skip this many ranked rows. Pass the nextOffset of the last read to get the next page.'),
+  until: z.string().datetime({ offset: true }).optional().describe('Fold only the rows at or before this time. Pass the until of the last read with each later page.'),
 }).strict();
 
 /** The part of the event store that the fleet read uses. `readDesignUnits` gives the stored links of one stream. */
@@ -364,6 +365,26 @@ function withFamily(rows: readonly FleetRow[], linksOf: ReadonlyMap<string, read
   return rows.map((row) => ({ ...row, parents: [...(parents.get(row.featureId) ?? [])].sort(), children: [...(children.get(row.featureId) ?? [])].sort() }));
 }
 
+/**
+ * The fold of one workflow from only its rows at or before `until`. A row with no time stays.
+ * A store workflow with no prepared row by then is left out. A receipt that does not verify stays unverified.
+ */
+function snapshotAt(entry: { fold: FleetFold; rows: FleetEventRow[] }, until: string): { fold: FleetFold; rows: FleetEventRow[] } | undefined {
+  const limit = Date.parse(until);
+  const rows = entry.rows.filter((row) => row.timestamp === undefined || Date.parse(row.timestamp) <= limit);
+  const { row: original } = entry.fold;
+  if (rows.length === 0 || (original.source === 'store' && !rows.some((row) => row.type === 'workflow.prepared'))) return undefined;
+  const folded = foldFleet(original.featureId, original.source, rows);
+  const unverified = original.attention === 'unverified';
+  return {
+    rows,
+    fold: {
+      decided: unverified ? [] : folded.decided,
+      row: { ...folded.row, attention: unverified ? 'unverified' : folded.row.attention, ...(original.receipt === undefined ? {} : { receipt: original.receipt }) },
+    },
+  };
+}
+
 /** The number of rows after `since`. A row with no time does not count. */
 function changedAfter(rows: readonly FleetEventRow[], since: string): number {
   const cursor = Date.parse(since);
@@ -373,13 +394,14 @@ function changedAfter(rows: readonly FleetEventRow[], since: string): number {
 /**
  * Runs `fleet`. With `receipts`, it reads that folder or file and opens no stream of the store.
  * `since` narrows only the rows. The inbox, the conflicts and the parent and child links always read every workflow.
- * When `limit` drops a row, the result gives `nextOffset`, and the cursor stays at the `since` of the call.
- * The caller reads each page with the same `since` and moves to the cursor only after the last page.
+ * When `limit` drops a row, the result gives `nextOffset` and `until`, and the cursor stays at the `since` of the call.
+ * Each later page passes the same `since` and that `until`, so a row that arrives between pages does not move the order.
+ * The caller moves to the cursor only after the last page. The next read then returns the rows that arrived.
  */
 export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreReader): Promise<ToolResult> {
   const parsed = FleetArgumentsSchema.safeParse(raw);
   if (!parsed.success) return { success: false, error: { code: 'INVALID_INPUT', message: parsed.error.message } };
-  const { receipts, trustedKey, attention, inbox, conflicts, since, limit = DEFAULT_LIMIT, offset = 0 } = parsed.data;
+  const { receipts, trustedKey, attention, inbox, conflicts, since, until, limit = DEFAULT_LIMIT, offset = 0 } = parsed.data;
   if (trustedKey !== undefined && receipts === undefined) {
     return { success: false, error: { code: 'INVALID_INPUT', message: 'trustedKey applies only with receipts.' } };
   }
@@ -412,6 +434,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
     }
     ({ folds, skipped } = fleetFoldsOfFolder(receipts, pinned));
   }
+  if (until !== undefined) folds = folds.flatMap((entry) => snapshotAt(entry, until) ?? []);
   const newest = folds.map((entry) => entry.fold.row.lastActivity).filter((time): time is string => time !== null).sort().at(-1) ?? null;
   const all = folds;
   const allRows = folds.map((entry) => entry.fold.row);
@@ -431,7 +454,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
   return {
     success: true,
     data: {
-      source: receipts === undefined ? 'store' : 'receipts', total: ranked.length, counts, cursor, truncated, ...(truncated ? { nextOffset: offset + limit } : {}), rows: ranked.slice(offset, offset + limit), skipped,
+      source: receipts === undefined ? 'store' : 'receipts', total: ranked.length, counts, cursor, truncated, ...(truncated ? { nextOffset: offset + limit, until: until ?? newest ?? undefined } : {}), rows: ranked.slice(offset, offset + limit), skipped,
       ...(inbox === true ? { inbox: inboxOf(deviations) } : {}),
       ...(conflicts === true ? { conflicts: conflictsOf(unfinished) } : {}),
     },
@@ -481,6 +504,7 @@ export const FleetDataSchema = z.object({
   cursor: z.string().nullable(),
   truncated: z.boolean(),
   nextOffset: z.number().optional(),
+  until: z.string().optional(),
   rows: z.array(FleetRowSchema),
   skipped: z.array(z.object({ file: z.string(), reason: z.string() }).strict()),
   inbox: z.array(InboxItemSchema).optional(),
