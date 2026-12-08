@@ -8,6 +8,7 @@
  * A receipt row is the workflow card: each fact on it comes from the signed receipt, and the reader verifies it again.
  */
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
@@ -135,7 +136,8 @@ function attentionOf(lastOutcome: string | null, openDecisions: number, unresolv
  * The latest prepared capsule gives the type, the version and the task count.
  * Each verifying settlement adds its accepted tasks, and the latest settlement gives the outcome.
  * A settlement batch can name only some tasks. Thus an unresolved task stays unresolved until a later batch accepts it.
- * A new capsule version clears the move to `completed`, because it starts new work.
+ * A new capsule version clears the move to `completed` and the unresolved tasks, because it starts new work.
+ * The settlement of the new capsule then names its own unresolved tasks.
  */
 export function foldFleetRow(featureId: string, source: FleetRow['source'], rows: readonly FleetEventRow[]): FleetRow {
   return foldFleet(featureId, source, rows).row;
@@ -160,6 +162,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
       const version: number | null = numberOf(row.data, 'capsuleVersion') ?? capsuleVersion;
       if (version !== capsuleVersion) {
         completed = false;
+        unresolved.clear();
       }
       capsuleVersion = version;
       taskCount = numberOf(row.data, 'taskCount') ?? taskCount;
@@ -295,6 +298,29 @@ export function fleetRowsOfFolder(dir: string, pinnedKeyPem: string | undefined)
   return { rows: folds.map((entry) => entry.fold.row), skipped };
 }
 
+/** The `*.json` files directly in the folder `dir`, sorted by name. A path to one file gives only that file. */
+function receiptFilesOf(dir: string): string[] {
+  return fs.statSync(dir).isDirectory()
+    ? fs.readdirSync(dir).filter((entry) => entry.endsWith('.json')).sort().map((name) => path.join(dir, name))
+    : [dir];
+}
+
+/**
+ * A digest of the receipt files at `dir`: the name, the size and the change time of each.
+ * A file that is added, removed or written again changes the digest. A file that cannot be read counts by its name.
+ */
+function receiptInventoryOf(dir: string): string {
+  const facts = receiptFilesOf(dir).map((file) => {
+    try {
+      const stat = fs.statSync(file);
+      return [path.basename(file), stat.size, Math.floor(stat.mtimeMs)];
+    } catch {
+      return [path.basename(file)];
+    }
+  });
+  return createHash('sha256').update(JSON.stringify(facts)).digest('hex');
+}
+
 /**
  * The folds of the receipts at `dir`, a folder or one file, with the rows of each.
  * With `until`, a file that changed after that time is left out, so later pages read the same files.
@@ -302,9 +328,7 @@ export function fleetRowsOfFolder(dir: string, pinnedKeyPem: string | undefined)
 function fleetFoldsOfFolder(dir: string, pinnedKeyPem: string | undefined, until?: string): { folds: FleetEntry[]; skipped: SkippedFile[] } {
   const best = new Map<string, { entry: FleetEntry; head: number }>();
   const skipped: SkippedFile[] = [];
-  const files = fs.statSync(dir).isDirectory()
-    ? fs.readdirSync(dir).filter((entry) => entry.endsWith('.json')).sort().map((name) => path.join(dir, name))
-    : [dir];
+  const files = receiptFilesOf(dir);
   for (const file of files) {
     let text: string;
     let arrivedMs: number;
@@ -344,6 +368,7 @@ export const FleetArgumentsSchema = z.object({
   limit: z.number().int().min(1).max(500).optional(),
   offset: z.number().int().min(0).optional().describe('Skip this many ranked rows. Pass the nextOffset of the last read to get the next page.'),
   until: z.string().datetime({ offset: true }).optional().describe('Fold only the rows at or before this time. Pass the until of the last read with each later page.'),
+  inventory: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('The digest of the receipt files at the first page. Pass the inventory of the last read with each later page of a receipts read.'),
 }).strict();
 
 /** The part of the event store that the fleet read uses. `readDesignUnits` gives the stored links of one stream. */
@@ -414,11 +439,12 @@ function changedAfter(entry: FleetEntry, since: string): number {
  * When `limit` drops a row, the result gives `nextOffset` and `until`, and the cursor stays at the `since` of the call.
  * Each later page passes the same `since` and that `until`, so a row that arrives between pages does not move the order.
  * The caller moves to the cursor only after the last page. The next read then returns the rows that arrived.
+ * A receipts read also gives `inventory`. A later page with a changed set of receipt files is refused, and the caller starts again.
  */
 export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreReader): Promise<ToolResult> {
   const parsed = FleetArgumentsSchema.safeParse(raw);
   if (!parsed.success) return { success: false, error: { code: 'INVALID_INPUT', message: parsed.error.message } };
-  const { receipts, trustedKey, attention, inbox, conflicts, since, until, limit = DEFAULT_LIMIT, offset = 0 } = parsed.data;
+  const { receipts, trustedKey, attention, inbox, conflicts, since, until, inventory, limit = DEFAULT_LIMIT, offset = 0 } = parsed.data;
   if (trustedKey !== undefined && receipts === undefined) {
     return { success: false, error: { code: 'INVALID_INPUT', message: 'trustedKey applies only with receipts.' } };
   }
@@ -428,6 +454,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
   let folds: FleetEntry[] = [];
   let skipped: SkippedFile[] = [];
   const linksOf = new Map<string, readonly TouchLink[]>();
+  let currentInventory: string | undefined;
   if (receipts === undefined) {
     for (const streamId of ctx.eventStore.listStreams()) {
       const events = await ctx.eventStore.query(streamId);
@@ -448,6 +475,11 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
       } catch {
         return { success: false, error: { code: 'INVALID_INPUT', message: `The trusted key file ${trustedKey} cannot be read.` } };
       }
+    }
+    currentInventory = receiptInventoryOf(receipts);
+    if (inventory !== undefined && currentInventory !== inventory) {
+      return { success: false, error: { code: 'PAGES_CHANGED',
+        message: 'A receipt file was added, removed or written again after the first page. Read again from the first page, with no offset, until or inventory.' } };
     }
     ({ folds, skipped } = fleetFoldsOfFolder(receipts, pinned, until));
   }
@@ -471,7 +503,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
   return {
     success: true,
     data: {
-      source: receipts === undefined ? 'store' : 'receipts', total: ranked.length, counts, cursor, truncated, ...(truncated ? { nextOffset: offset + limit, until: until ?? newest ?? undefined } : {}), rows: ranked.slice(offset, offset + limit), skipped,
+      source: receipts === undefined ? 'store' : 'receipts', total: ranked.length, counts, cursor, truncated, ...(truncated ? { nextOffset: offset + limit, until: until ?? newest ?? undefined, ...(currentInventory === undefined ? {} : { inventory: currentInventory }) } : {}), rows: ranked.slice(offset, offset + limit), skipped,
       ...(inbox === true ? { inbox: inboxOf(deviations) } : {}),
       ...(conflicts === true ? { conflicts: conflictsOf(unfinished) } : {}),
     },
@@ -522,6 +554,7 @@ export const FleetDataSchema = z.object({
   truncated: z.boolean(),
   nextOffset: z.number().optional(),
   until: z.string().optional(),
+  inventory: z.string().optional(),
   rows: z.array(FleetRowSchema),
   skipped: z.array(z.object({ file: z.string(), reason: z.string() }).strict()),
   inbox: z.array(InboxItemSchema).optional(),

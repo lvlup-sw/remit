@@ -185,6 +185,19 @@ describe('fleet fold', () => {
     expect(foldFleetRow('pay', 'store', [...rows, transition]).attention).toBe('done');
   });
 
+  /** A new capsule version clears the unresolved tasks of the earlier capsule, so a removed task does not hold the workflow. */
+  it('FoldFleetRow_RePrepare_ClearsEarlierUnresolvedTasks', () => {
+    const rows: FleetEventRow[] = [
+      { type: 'workflow.prepared', timestamp: '2026-12-08T10:00:00.000Z', data: { workflowType: 'feature', capsuleVersion: 1, taskCount: 2 } },
+      { type: 'execution.settled', timestamp: '2026-12-08T11:00:00.000Z',
+        data: { capsuleVersion: 1, outcome: 'corrective-capsule', acceptedTasks: ['T-1'], unresolvedTasks: [{ taskId: 'T-2', cause: 'gate-failed' }] } },
+      { type: 'workflow.prepared', timestamp: '2026-12-08T12:00:00.000Z', data: { workflowType: 'feature', capsuleVersion: 2, taskCount: 1 } },
+      { type: 'execution.settled', timestamp: '2026-12-08T13:00:00.000Z', data: { capsuleVersion: 2, outcome: 'settled', acceptedTasks: ['T-3'] } },
+      COMPLETED,
+    ];
+    expect(foldFleetRow('pay', 'store', rows)).toMatchObject({ attention: 'done', unresolvedTasks: [] });
+  });
+
   /** The ranking puts the most urgent level first, then the newest activity. */
   it('RankFleetRows_OrdersByAttentionThenActivity', () => {
     const done = foldFleetRow('done', 'store', settledRows('done', 'settled'));
@@ -463,6 +476,28 @@ describe('fleet digest and card', () => {
     expect(second).toMatchObject({ truncated: false, cursor: '2026-12-08T12:00:00.000Z' });
     const next = FleetDataSchema.parse((await handleFleet({ receipts: dir, since: second.cursor ?? undefined }, ctx)).data);
     expect(next.rows.map((row) => [row.featureId, row.attention])).toEqual([['c', 'decision']]);
+  });
+
+  /** A later page after a first-page receipt is written again is refused, and a new first page reads every workflow. */
+  it('HandleFleet_OverwrittenReceiptBetweenPages_IsRefused', async () => {
+    const keys = keyPair();
+    const dir = tempDir();
+    const write = (featureId: string, outcome: string, mtime: string): void => {
+      const file = path.join(dir, `${featureId}.json`);
+      fs.writeFileSync(file, JSON.stringify(receiptOf(featureId, settledRows(featureId, outcome), keys.privateKeyPem, keys.publicKeyPem)));
+      fs.utimesSync(file, new Date(mtime), new Date(mtime));
+    };
+    write('a', 'settled', '2026-12-08T12:00:00.000Z');
+    write('b', 'settled', '2026-12-08T12:00:00.000Z');
+    const ctx = storeOf({});
+    const first = FleetDataSchema.parse((await handleFleet({ receipts: dir, limit: 1 }, ctx)).data);
+    expect(first.rows.map((row) => row.featureId)).toEqual(['a']);
+    expect(first.inventory).toMatch(/^[0-9a-f]{64}$/);
+    write('a', 'rejected', '2026-12-08T13:00:00.000Z');
+    const second = await handleFleet({ receipts: dir, limit: 1, offset: first.nextOffset, until: first.until, inventory: first.inventory }, ctx);
+    expect(second).toMatchObject({ success: false, error: { code: 'PAGES_CHANGED' } });
+    const again = FleetDataSchema.parse((await handleFleet({ receipts: dir }, ctx)).data);
+    expect(again.rows.map((row) => [row.featureId, row.attention])).toEqual([['a', 'correction'], ['b', 'done']]);
   });
 
   /** A path to one receipt file gives the card of that workflow. */
