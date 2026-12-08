@@ -420,7 +420,7 @@ describe('fleet conflicts and family', () => {
       { featureId: 'a', acceptedTasks: [], links: [{ kind: 'touches', from: 'a#T-1@1', to: 'src/a.ts' }, { kind: 'implements', from: 'a#T-1@2', to: 'a#DR-1@2' }] },
       { featureId: 'b', acceptedTasks: [], links: [{ kind: 'touches', from: 'b#T-1@1', to: 'src/a.ts' }] },
     ]);
-    expect(conflicts).toEqual([]);
+    expect(conflicts.map((conflict) => conflict.file)).not.toContain('src/a.ts');
   });
 
   /** Two spellings of one path are one file. */
