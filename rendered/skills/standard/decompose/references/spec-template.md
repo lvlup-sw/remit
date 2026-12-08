@@ -151,3 +151,7 @@ A unit of an earlier workflow that this change replaces gets a `supersedes` refe
 | A decision | Add `"supersedes": ["billing#D-2"]` to the decision entry. |
 
 The approval digest covers each reference. Prepare marks each unit that a reference names as superseded, so a later current read does not return it.
+
+## Parent task
+
+A child workflow implements one task of another workflow and leaves that task live. Each task of the child plan names the parent task in `parentTask`, with the exact design version: `"parentTask": "billing#T-03@2"`. The version has at most nine digits. Prepare refuses a parent of the same workflow, a parent that names no unit or no task, and a parent that is not live. The parent task keeps its state, and the decisions that reach it also reach the child task. Use `supersedes` in place of `parentTask` only when the child takes over the whole task.

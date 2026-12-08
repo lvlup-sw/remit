@@ -16,6 +16,10 @@ Between the two calls, the work uses the tools of the harness: subagents, git, t
 | `remit capsule --stream-id <id> --capsule-version <n>` | Read a page of a capsule whose prepare receipt was capped |
 | `remit describe -f <featureId>` | Read one workflow: its phase, tasks, artifacts and recent events |
 | `remit export -f <featureId>` | Write a diagnostic bundle of one workflow |
+| `remit receipt -f <featureId> --file <path>` | Write the signed receipt of the latest settlement |
+| `remit verify-receipt <file> [--trusted-key <pem>]` | Check a receipt file with no store access |
+| `remit fleet` | List every workflow, the one that needs a person first. Add `--inbox`, `--conflicts`, `--since <cursor>` or `--receipts <dir>` |
+| `remit store pack <dir>` / `remit store unpack <dir>` | Hand the state directory to the next session through a shared folder |
 | `remit doctor` | Check the install, the config and the runtime |
 | `remit onboard` | Install the skills, rules and hooks for this runtime |
 | `remit feedback` | Send feedback to the local event store |
@@ -29,7 +33,7 @@ Add `--json` to get the full result envelope. The exit code is `0` for success, 
 1. **Workflow state.** Only `prepare` and `settle` write it. Never edit a state file by hand, and never write a workflow fact with another tool.
 2. **The phase.** Settlement moves the phase in its commit. There is no phase verb.
 3. **PRs, CI and reviews.** Remit reads no PR, CI or review state, and it does no VCS write. Read and write them with your own tools.
-4. **Workers.** A worker prompt holds no Remit call. Only the coordinator calls `remit prepare` and `remit settle`.
+4. **Workers.** A worker prompt holds no Remit call. Only the coordinator calls `remit prepare` and `remit settle`. For agent threads in separate containers, follow the fleet page of `execute-capsule`.
 5. **Retries.** A retry of the same settle request with the same `batchId` returns the recorded verdict and appends nothing. A correction takes a new `batchId`.
 
 > Additional tool guidance (Serena, GitHub MCP, Context7) comes from optional companions. Install: `npx create-remit`
