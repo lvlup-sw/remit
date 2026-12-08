@@ -148,20 +148,23 @@ function stagingFolder(target: string): { readonly holder: string; readonly stag
 /**
  * Replaces the folder `target` with the folder `staged`. The earlier folder is removed only after the rename.
  * When the second rename fails, the earlier folder goes back to `target` before the error goes up.
+ * The holder folder is removed also when the first rename fails.
  */
 function swapIn(staged: string, target: string): void {
   const holder = siblingTemp(target, 'previous');
   const previous = path.join(holder, 'state');
-  const moved = fs.existsSync(target);
-  if (moved) fs.renameSync(target, previous);
   try {
-    fs.renameSync(staged, target);
-  } catch (error) {
-    if (moved) fs.renameSync(previous, target);
+    const moved = fs.existsSync(target);
+    if (moved) fs.renameSync(target, previous);
+    try {
+      fs.renameSync(staged, target);
+    } catch (error) {
+      if (moved) fs.renameSync(previous, target);
+      throw error;
+    }
+  } finally {
     fs.rmSync(holder, { recursive: true, force: true });
-    throw error;
   }
-  fs.rmSync(holder, { recursive: true, force: true });
 }
 
 /** The result of a pack or an unpack. */

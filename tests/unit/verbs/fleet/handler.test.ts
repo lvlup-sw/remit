@@ -443,6 +443,28 @@ describe('fleet digest and card', () => {
     expect(next.rows.map((row) => [row.featureId, row.attention])).toEqual([['b', 'decision']]);
   });
 
+  /** A receipt file that arrives between pages, with older rows, does not move the order. The next read from the cursor returns it. */
+  it('HandleFleet_LateReceiptBetweenPages_KeepsThePageOrder', async () => {
+    const keys = keyPair();
+    const dir = tempDir();
+    const write = (featureId: string, outcome: string, mtime: string): void => {
+      const file = path.join(dir, `${featureId}.json`);
+      fs.writeFileSync(file, JSON.stringify(receiptOf(featureId, settledRows(featureId, outcome), keys.privateKeyPem, keys.publicKeyPem)));
+      fs.utimesSync(file, new Date(mtime), new Date(mtime));
+    };
+    write('a', 'settled', '2026-12-08T12:00:00.000Z');
+    write('b', 'settled', '2026-12-08T12:00:00.000Z');
+    const ctx = storeOf({});
+    const first = FleetDataSchema.parse((await handleFleet({ receipts: dir, limit: 1 }, ctx)).data);
+    expect(first).toMatchObject({ truncated: true, nextOffset: 1, until: '2026-12-08T12:00:00.000Z' });
+    write('c', 'deviation-pending', '2026-12-08T13:00:00.000Z');
+    const second = FleetDataSchema.parse((await handleFleet({ receipts: dir, limit: 1, offset: first.nextOffset, until: first.until }, ctx)).data);
+    expect([...first.rows, ...second.rows].map((row) => row.featureId)).toEqual(['a', 'b']);
+    expect(second).toMatchObject({ truncated: false, cursor: '2026-12-08T12:00:00.000Z' });
+    const next = FleetDataSchema.parse((await handleFleet({ receipts: dir, since: second.cursor ?? undefined }, ctx)).data);
+    expect(next.rows.map((row) => [row.featureId, row.attention])).toEqual([['c', 'decision']]);
+  });
+
   /** A path to one receipt file gives the card of that workflow. */
   it('HandleFleet_OneReceiptFile_GivesItsCard', async () => {
     const keys = keyPair();

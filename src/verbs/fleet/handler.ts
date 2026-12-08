@@ -235,7 +235,7 @@ export function fleetRowOfReceipt(file: string, text: string, pinnedKeyPem: stri
 }
 
 /** Reads one receipt file into its fold, with the length of its text. */
-function fleetFoldOfReceipt(file: string, text: string, pinnedKeyPem: string | undefined): { fold: FleetFold; rows: FleetEventRow[] } | undefined {
+function fleetFoldOfReceipt(file: string, text: string, pinnedKeyPem: string | undefined): FleetEntry | undefined {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -272,6 +272,13 @@ function fleetFoldOfReceipt(file: string, text: string, pinnedKeyPem: string | u
   };
 }
 
+/** The fold of one workflow with its rows. `arrived` is the change time of its receipt file, as whole milliseconds. */
+interface FleetEntry {
+  readonly fold: FleetFold;
+  readonly rows: FleetEventRow[];
+  readonly arrived?: string;
+}
+
 /** One file of the folder that the read skipped, and the reason. */
 interface SkippedFile {
   readonly file: string;
@@ -288,31 +295,38 @@ export function fleetRowsOfFolder(dir: string, pinnedKeyPem: string | undefined)
   return { rows: folds.map((entry) => entry.fold.row), skipped };
 }
 
-/** The folds of the receipts at `dir`, a folder or one file, with the rows of each. */
-function fleetFoldsOfFolder(dir: string, pinnedKeyPem: string | undefined): { folds: { fold: FleetFold; rows: FleetEventRow[] }[]; skipped: SkippedFile[] } {
-  const best = new Map<string, { entry: { fold: FleetFold; rows: FleetEventRow[] }; head: number }>();
+/**
+ * The folds of the receipts at `dir`, a folder or one file, with the rows of each.
+ * With `until`, a file that changed after that time is left out, so later pages read the same files.
+ */
+function fleetFoldsOfFolder(dir: string, pinnedKeyPem: string | undefined, until?: string): { folds: FleetEntry[]; skipped: SkippedFile[] } {
+  const best = new Map<string, { entry: FleetEntry; head: number }>();
   const skipped: SkippedFile[] = [];
   const files = fs.statSync(dir).isDirectory()
     ? fs.readdirSync(dir).filter((entry) => entry.endsWith('.json')).sort().map((name) => path.join(dir, name))
     : [dir];
   for (const file of files) {
     let text: string;
+    let arrivedMs: number;
     try {
       const stat = fs.statSync(file);
       if (!stat.isFile() || stat.size > MAX_RECEIPT_BYTES) {
         skipped.push({ file, reason: 'not a regular file within the size limit' });
         continue;
       }
+      arrivedMs = Math.floor(stat.mtimeMs);
+      if (until !== undefined && arrivedMs > Date.parse(until)) continue;
       text = fs.readFileSync(file, 'utf8');
     } catch (error) {
       skipped.push({ file, reason: `cannot be read: ${error instanceof Error ? error.message : String(error)}` });
       continue;
     }
-    const entry = fleetFoldOfReceipt(file, text, pinnedKeyPem);
-    if (entry === undefined) {
+    const folded = fleetFoldOfReceipt(file, text, pinnedKeyPem);
+    if (folded === undefined) {
       skipped.push({ file, reason: 'not a Remit receipt' });
       continue;
     }
+    const entry: FleetEntry = { ...folded, arrived: new Date(arrivedMs).toISOString() };
     const head = entry.fold.row.receipt?.head.sequence ?? 0;
     const earlier = best.get(entry.fold.row.featureId);
     if (earlier === undefined || head > earlier.head) best.set(entry.fold.row.featureId, { entry, head });
@@ -366,7 +380,7 @@ function withFamily(rows: readonly FleetRow[], linksOf: ReadonlyMap<string, read
  * The fold of one workflow from only its rows at or before `until`. A row with no time stays.
  * A store workflow with no prepared row by then is left out. A receipt that does not verify stays unverified.
  */
-function snapshotAt(entry: { fold: FleetFold; rows: FleetEventRow[] }, until: string): { fold: FleetFold; rows: FleetEventRow[] } | undefined {
+function snapshotAt(entry: FleetEntry, until: string): FleetEntry | undefined {
   const limit = Date.parse(until);
   const rows = entry.rows.filter((row) => row.timestamp === undefined || Date.parse(row.timestamp) <= limit);
   const { row: original } = entry.fold;
@@ -375,6 +389,7 @@ function snapshotAt(entry: { fold: FleetFold; rows: FleetEventRow[] }, until: st
   const unverified = original.attention === 'unverified';
   return {
     rows,
+    ...(entry.arrived === undefined ? {} : { arrived: entry.arrived }),
     fold: {
       decided: unverified ? [] : folded.decided,
       row: { ...folded.row, attention: unverified ? 'unverified' : folded.row.attention, ...(original.receipt === undefined ? {} : { receipt: original.receipt }) },
@@ -382,10 +397,14 @@ function snapshotAt(entry: { fold: FleetFold; rows: FleetEventRow[] }, until: st
   };
 }
 
-/** The number of rows after `since`. A row with no time does not count. */
-function changedAfter(rows: readonly FleetEventRow[], since: string): number {
+/**
+ * The number of rows after `since`. A row with no time does not count.
+ * A receipt file that arrived after `since` counts as at least one changed row, also when its rows are older.
+ */
+function changedAfter(entry: FleetEntry, since: string): number {
   const cursor = Date.parse(since);
-  return rows.filter((row) => row.timestamp !== undefined && Date.parse(row.timestamp) > cursor).length;
+  const count = entry.rows.filter((row) => row.timestamp !== undefined && Date.parse(row.timestamp) > cursor).length;
+  return count === 0 && entry.arrived !== undefined && Date.parse(entry.arrived) > cursor ? 1 : count;
 }
 
 /**
@@ -406,7 +425,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
   if (conflicts === true && receipts !== undefined) {
     return { success: false, error: { code: 'INVALID_INPUT', message: 'conflicts reads the task files of the store, and a receipt holds none. Leave out receipts.' } };
   }
-  let folds: { fold: FleetFold; rows: FleetEventRow[] }[] = [];
+  let folds: FleetEntry[] = [];
   let skipped: SkippedFile[] = [];
   const linksOf = new Map<string, readonly TouchLink[]>();
   if (receipts === undefined) {
@@ -430,17 +449,17 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
         return { success: false, error: { code: 'INVALID_INPUT', message: `The trusted key file ${trustedKey} cannot be read.` } };
       }
     }
-    ({ folds, skipped } = fleetFoldsOfFolder(receipts, pinned));
+    ({ folds, skipped } = fleetFoldsOfFolder(receipts, pinned, until));
   }
   if (until !== undefined) folds = folds.flatMap((entry) => snapshotAt(entry, until) ?? []);
-  const newest = folds.map((entry) => entry.fold.row.lastActivity).filter((time): time is string => time !== null).sort().at(-1) ?? null;
+  const newest = folds.flatMap((entry) => [entry.fold.row.lastActivity, entry.arrived ?? null]).filter((time): time is string => time !== null).sort().at(-1) ?? null;
   const all = folds;
   const allRows = folds.map((entry) => entry.fold.row);
   const linked = new Map((receipts === undefined ? withFamily(allRows, linksOf) : allRows).map((row) => [row.featureId, row]));
-  if (since !== undefined) folds = folds.filter((entry) => changedAfter(entry.rows, since) > 0);
+  if (since !== undefined) folds = folds.filter((entry) => changedAfter(entry, since) > 0);
   const rows = folds.map((entry) => {
     const row = linked.get(entry.fold.row.featureId) ?? entry.fold.row;
-    return since === undefined ? row : { ...row, changedSince: changedAfter(entry.rows, since) };
+    return since === undefined ? row : { ...row, changedSince: changedAfter(entry, since) };
   });
   const ranked = rankFleetRows(rows).filter((row) => attention === undefined || row.attention === attention);
   const truncated = offset + limit < ranked.length;

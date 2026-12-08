@@ -161,6 +161,19 @@ describe('store unpack', () => {
     expect(fs.readdirSync(path.dirname(state)).filter((name) => name !== 'state')).toEqual([]);
   });
 
+  /** When the first rename fails, for example on a mount point, the store stays and no holder folder is left. */
+  it('UnpackStore_FirstRenameFails_LeavesNoHolder', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const pack = path.join(tempDir(), 'pack');
+    packStore(state, pack);
+    vi.mocked(fs.renameSync).mockImplementation(() => {
+      throw new Error('EBUSY');
+    });
+    expect(() => unpackStore(state, pack)).toThrow('EBUSY');
+    expect(fs.existsSync(path.join(state, STORE_DB_FILENAME))).toBe(true);
+    expect(fs.readdirSync(path.dirname(state)).filter((name) => name !== 'state')).toEqual([]);
+  });
+
   /** A pack inside the state directory, or a pack that holds it, is refused. The swap then removes neither. */
   it('UnpackStore_PackOverlapsTheStateDirectory_IsRefused', () => {
     const state = stateDirWith([['a', 1, A1]]);
