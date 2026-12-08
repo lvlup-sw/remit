@@ -53,7 +53,7 @@ describe('generated projection containment — real tree', () => {
       expect(byKind(kind).length, `no ${kind} projections enumerated`).toBeGreaterThan(0);
     }
     expect(Object.fromEntries(PROJECTION_KINDS.map(kind => [kind, byKind(kind).length]))).toEqual({
-      skill: 19, alias: 1, agent: 4, binding: 1, manifest: 1, instruction: 1, runtime: 6,
+      skill: 20, alias: 1, agent: 4, binding: 1, manifest: 1, instruction: 1, runtime: 6,
     });
     expect(new Set(projections.map((p) => p.id)).size).toBe(projections.length);
   });
