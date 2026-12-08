@@ -211,6 +211,15 @@ describe('fleet fold', () => {
     expect(foldFleetRow('pay', 'store', [...sameDesign, settled(2, ['T-2']), prepared(3, '2')]).acceptedTasks).toEqual([]);
   });
 
+  /** A new capsule after an outcome that does not verify is not settled. The row still shows the last outcome. */
+  it('FoldFleetRow_NewCapsuleAfterRejection_IsNotSettled', () => {
+    const rows: FleetEventRow[] = [
+      ...settledRows('pay', 'rejected'),
+      { type: 'workflow.prepared', timestamp: '2026-12-08T12:00:00.000Z', data: { workflowType: 'feature', capsuleVersion: 2, taskCount: 2 } },
+    ];
+    expect(foldFleetRow('pay', 'store', rows)).toMatchObject({ attention: 'not-settled', lastOutcome: 'rejected', capsuleVersion: 2 });
+  });
+
   /** The ranking puts the most urgent level first, then the newest activity. */
   it('RankFleetRows_OrdersByAttentionThenActivity', () => {
     const done = foldFleetRow('done', 'store', settledRows('done', 'settled'));

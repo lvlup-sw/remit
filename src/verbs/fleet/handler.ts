@@ -138,7 +138,7 @@ function attentionOf(lastOutcome: string | null, openDecisions: number, unresolv
  * Each verifying settlement adds its accepted tasks, and the latest settlement gives the outcome.
  * A settlement batch can name only some tasks. Thus an unresolved task stays unresolved until a later batch accepts it.
  *
- * A new capsule version clears the move to `completed` and the unresolved tasks, because it starts new work.
+ * A new capsule version clears the move to `completed`, the outcome for the attention level and the unresolved tasks, because it starts new work.
  * The settlement of the new capsule then names its own unresolved tasks.
  * A new design version also clears the accepted tasks, because the revised design can change each task.
  */
@@ -156,6 +156,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
   const unresolved = new Set<string>();
   const accepted = new Set<string>();
   let completed = false;
+  let capsuleOutcome: string | null = null;
   let designVersion: string | undefined;
   const proposed = new Map<string, OpenDecision>();
   const decided = new Map<string, DecidedDeviation>();
@@ -166,6 +167,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
       const version: number | null = numberOf(row.data, 'capsuleVersion') ?? capsuleVersion;
       if (version !== capsuleVersion) {
         completed = false;
+        capsuleOutcome = null;
         unresolved.clear();
       }
       capsuleVersion = version;
@@ -175,6 +177,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
       taskCount = numberOf(row.data, 'taskCount') ?? taskCount;
     } else if (row.type === 'execution.settled') {
       lastOutcome = textOf(row.data, 'outcome') ?? lastOutcome;
+      capsuleOutcome = textOf(row.data, 'outcome') ?? capsuleOutcome;
       for (const task of unresolvedTaskIdsOf(row.data)) unresolved.add(task);
       if (lastOutcome !== null && settlementOutcomeVerifies(lastOutcome)) {
         for (const task of textsOf(row.data, 'acceptedTasks')) {
@@ -215,7 +218,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
   const row: FleetRow = {
     featureId,
     source,
-    attention: attentionOf(lastOutcome, openDecisions.length, unresolved.size, completed),
+    attention: attentionOf(capsuleOutcome, openDecisions.length, unresolved.size, completed),
     workflowType,
     capsuleVersion,
     taskCount,
