@@ -43,7 +43,7 @@ export function summarizeFleet(data: unknown): Record<string, unknown> {
     const omittedAny = omittedLists + trimmedItems > 0;
     return {
       summary: `The page was over its token budget, so it shows ${shown.length} of the ${parsed.rows.length} rows that it read. `
-        + (more ? `Read the next page with ${next}, the same --since and a smaller --limit.` : 'No row is left.')
+        + (more ? `Read the next page with ${next} and a smaller --limit. Keep every other flag of this call the same, such as --since, --attention, --inbox, --conflicts, --receipts and --trusted-key.` : 'No row is left.')
         + (omittedLists > 0 ? ` It also leaves out ${omittedLists} inbox or conflict items. Answer the items shown first. A decided item leaves the inbox, so the next read shows the rest.` : '')
         + (trimmedItems > 0 ? ` The row shows only its first decisions and tasks and leaves out ${trimmedItems}. Read the workflow card for the rest.` : ''),
       counts: {
