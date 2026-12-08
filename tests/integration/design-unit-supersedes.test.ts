@@ -1,6 +1,7 @@
 /**
  * Prepare checks each `supersedes` value of a plan against the unit store and marks each named unit of an earlier workflow as superseded.
  * It also checks each `parentTask` value, which links a task of a child workflow to a live task of another workflow.
+ * The fleet read of these workflows stays within its token budget through dispatch.
  * @oracle-sources: ../../src/projections/views/design-units/store.ts, literal authored plans and their expected states
  */
 import { createHash } from 'node:crypto';
@@ -10,7 +11,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deriveLocalOperatorIdentity, snapshotCallerAuthorization } from '../../src/dispatch/caller-identity.js';
 import { mintDispatchContext, runWithDispatchContext } from '../../src/dispatch/dispatch-context.js';
 import { envelopeWrap } from '../../src/envelope-wrap.js';
+import { estimateOutputTokens } from '../../src/dispatch/core/economy.js';
+import { dispatch } from '../../src/dispatch/core/dispatch.js';
 import { EventStore } from '../../src/events/store.js';
+import { ECONOMY_META_DEGRADED } from '../../src/format.js';
+import { FLEET_ECONOMY_BUDGET_TOKENS } from '../../src/verbs/fleet/economy.js';
 import { handleDesign } from '../../src/projections/views/design-units/read.js';
 import { DesignOutputSchema, type DesignUnitVersion } from '../../src/projections/views/design-units/read-schema.js';
 import {
@@ -416,5 +421,27 @@ describe('parentTask at prepare', () => {
       expect(child.error?.code).toBe('PLAN_UNSOUND');
       expect(JSON.stringify(child.error)).toContain(code);
     }
+  });
+});
+
+describe('fleet through dispatch', () => {
+  /** One open decision with a very long statement is cut, so the dispatched fleet page stays within its budget. */
+  it('FleetDispatch_OneVeryLongDecision_StaysInTheBudget', async () => {
+    const s = await fixture();
+    expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
+    await s.events.append(EARLIER, { type: 'deviation.proposed', data: {
+      operationId: 'op-1', workflowId: EARLIER, capsuleVersion: 1, batchId: 'b1', deviationId: 'd1',
+      deviationKind: 'missing-context', statement: `A long question. ${'detail '.repeat(3000)}`, affectedTasks: ['root'],
+    } });
+    const result = await dispatch('remit', { action: 'fleet' }, { ...s.ctx, callerIdentity: deriveLocalOperatorIdentity(s.ctx.stateDir),
+      capabilityResolver: createInMemoryResolver(['fs:read']) });
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    expect(result._meta ?? {}).not.toHaveProperty(ECONOMY_META_DEGRADED);
+    expect(estimateOutputTokens(result.data)).toBeLessThanOrEqual(FLEET_ECONOMY_BUDGET_TOKENS);
+    const firstPage: unknown = Reflect.get(Object(result.data), 'firstPage');
+    const decisions: unknown = Reflect.get(Object(Array.isArray(firstPage) ? firstPage[0] : undefined), 'openDecisions');
+    const statement: unknown = Reflect.get(Object(Array.isArray(decisions) ? decisions[0] : undefined), 'statement');
+    expect(String(statement).endsWith(' [cut]')).toBe(true);
+    expect(Reflect.get(Object(Reflect.get(Object(result.data), 'omitted')), 'cutStatements')).toBe(1);
   });
 });
