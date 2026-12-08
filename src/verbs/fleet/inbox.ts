@@ -116,6 +116,7 @@ export function taskOfReference(reference: string): { readonly id: string; reado
 /**
  * Finds the file conflicts between unfinished workflows.
  * Only the newest design version of each workflow counts, and an accepted task does not count.
+ * The newest version comes from every link of the workflow, so a revised design that touches no file leaves no old file in the check.
  * Two spellings of one path, such as `src/./a.ts` and `src/a.ts`, are one file.
  */
 export function conflictsOf(workflows: readonly { readonly featureId: string; readonly links: readonly TouchLink[]; readonly acceptedTasks: readonly string[] }[]): FileConflict[] {
@@ -124,7 +125,7 @@ export function conflictsOf(workflows: readonly { readonly featureId: string; re
     const touches = workflow.links.filter(link => link.kind === 'touches')
       .map(link => ({ file: path.posix.normalize(link.to), task: taskOfReference(link.from) }))
       .filter((entry): entry is { file: string; task: { id: string; version: number } } => entry.task !== undefined);
-    const newest = Math.max(0, ...touches.map(entry => entry.task.version));
+    const newest = Math.max(0, ...workflow.links.map(link => taskOfReference(link.from)?.version ?? 0));
     const accepted = new Set(workflow.acceptedTasks);
     for (const entry of touches) {
       if (entry.task.version !== newest || accepted.has(entry.task.id)) continue;

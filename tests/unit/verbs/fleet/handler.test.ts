@@ -414,6 +414,15 @@ describe('fleet conflicts and family', () => {
     expect(data.rows.find((row) => row.featureId === 'parent')).toMatchObject({ parents: [], children: [] });
   });
 
+  /** A revised design whose tasks touch no file leaves the files of the earlier version out of the check. */
+  it('ConflictsOf_NewestVersionTouchesNoFile_HasNoConflict', () => {
+    const conflicts = conflictsOf([
+      { featureId: 'a', acceptedTasks: [], links: [{ kind: 'touches', from: 'a#T-1@1', to: 'src/a.ts' }, { kind: 'implements', from: 'a#T-1@2', to: 'a#DR-1@2' }] },
+      { featureId: 'b', acceptedTasks: [], links: [{ kind: 'touches', from: 'b#T-1@1', to: 'src/a.ts' }] },
+    ]);
+    expect(conflicts).toEqual([]);
+  });
+
   /** Two spellings of one path are one file. */
   it('ConflictsOf_EquivalentPathSpellings_AreOneFile', () => {
     const conflicts = conflictsOf([
