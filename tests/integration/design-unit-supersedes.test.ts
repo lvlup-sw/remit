@@ -21,6 +21,8 @@ import {
 } from '../../src/projections/views/design-units/store.js';
 import { EMPTY_DESIGN_UNIT_ROWS } from '../../src/storage/sqlite/design-unit-rows.js';
 import { handlePrepare, type PrepareDeps } from '../../src/verbs/prepare/handler.js';
+import { handleOrchestrate } from '../../src/verbs/composite.js';
+import { FleetDataSchema } from '../../src/verbs/fleet/handler.js';
 import { createInMemoryResolver } from '../../src/workflow/capabilities/resolver.js';
 import type { DesignTask } from '../../src/workflow/design-record/schema.js';
 import { makeTempDir, rmrfAsync } from '../../tools/test-helpers/temp-dir.js';
@@ -354,6 +356,21 @@ describe('parentTask at prepare', () => {
     expect(reads).toBeGreaterThan(1);
     expect(child.error).toMatchObject({ code: 'PLAN_UNSOUND', message: expect.stringContaining('parent task') });
     expect((await s.events.query(LATER)).filter(row => row.type === 'workflow.prepared')).toEqual([]);
+  });
+
+  /** A fleet dispatch folds a stream with pending design units first, so the child row names its parent. */
+  it('FleetDispatch_PendingDesignUnits_FoldsThemAndNamesTheParent', async () => {
+    const s = await fixture();
+    expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    s.events.replaceDesignUnits(LATER, EMPTY_DESIGN_UNIT_ROWS);
+    expect(s.events.pendingDesignUnitStreams()).toContain(LATER);
+    const result = await handleOrchestrate({ action: 'fleet' }, s.ctx);
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    const rows = FleetDataSchema.parse(result.data).rows;
+    expect(rows.find(row => row.featureId === LATER)).toMatchObject({ parents: [EARLIER] });
+    expect(rows.find(row => row.featureId === EARLIER)).toMatchObject({ children: [LATER] });
   });
 
   /** A parent that this workflow already superseded is not live, so prepare refuses it. */

@@ -3,6 +3,7 @@ import { ExportOutputSchema } from '../../../projections/views/lifecycle/export.
 import { ReceiptOutputSchema } from '../../../verbs/receipt/handler.js';
 import { FindArgumentsSchema, FindOutputSchema } from '../../../projections/views/lifecycle/find.js';
 import { FleetArgumentsSchema, FleetOutputSchema } from '../../../verbs/fleet/handler.js';
+import { summarizeFleet } from '../../../verbs/fleet/economy.js';
 import {
   DESIGN_ECONOMY_BUDGET_TOKENS,
   DesignArgumentsSchema,
@@ -229,6 +230,7 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
       ],
     },
     outputSchema: withCappedShape(FleetOutputSchema),
+    economy: { summarize: summarizeFleet },
     annotations: READ_ONLY_LOCAL,
   },
   /** The read of the design units that prepare wrote. A unit is a requirement, a task, a decision or a section of the design. */

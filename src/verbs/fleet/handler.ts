@@ -522,6 +522,7 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
     success: true,
     data: {
       source: receipts === undefined ? 'store' : 'receipts', total: ranked.length, counts, cursor, truncated, ...(truncated ? { nextOffset: offset + limit, until: until ?? newest ?? undefined, ...(currentInventory === undefined ? {} : { inventory: currentInventory }) } : {}), rows: ranked.slice(offset, offset + limit), skipped,
+      page: { offset, since: since ?? null, asOf: until ?? newest, ...(currentInventory === undefined ? {} : { inventory: currentInventory }) },
       ...(inbox === true ? { inbox: inboxOf(deviations) } : {}),
       ...(conflicts === true ? { conflicts: conflictsOf(unfinished) } : {}),
     },
@@ -577,6 +578,12 @@ export const FleetDataSchema = z.object({
   skipped: z.array(z.object({ file: z.string(), reason: z.string() }).strict()),
   inbox: z.array(InboxItemSchema).optional(),
   conflicts: z.array(FileConflictSchema).optional(),
+  page: z.object({
+    offset: z.number(),
+    since: z.string().nullable(),
+    asOf: z.string().nullable(),
+    inventory: z.string().optional(),
+  }).strict().optional().describe('The request facts that a capped response needs to give the next page'),
 }).strict();
 
 /** `fleet` success in its envelope. */

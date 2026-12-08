@@ -2010,6 +2010,7 @@ describe('registry economy budgets', () => {
         'remit.analyze_design',
         'remit.describe',
         'remit.design',
+        'remit.fleet',
         'remit.prepare',
         'remit.propose_decision',
         'remit.read_prepared_capsule',
