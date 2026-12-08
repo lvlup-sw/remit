@@ -198,6 +198,19 @@ describe('fleet fold', () => {
     expect(foldFleetRow('pay', 'store', rows)).toMatchObject({ attention: 'done', unresolvedTasks: [] });
   });
 
+  /** A next batch of the same design keeps the accepted tasks. A new design version clears them, so their files count for conflicts again. */
+  it('FoldFleetRow_NewDesignVersion_ClearsAcceptedTasks', () => {
+    const prepared = (capsuleVersion: number, designVersion: string): FleetEventRow => ({
+      type: 'workflow.prepared', timestamp: '2026-12-08T10:00:00.000Z', data: { workflowType: 'feature', capsuleVersion, designVersion, taskCount: 1 },
+    });
+    const settled = (capsuleVersion: number, acceptedTasks: string[]): FleetEventRow => ({
+      type: 'execution.settled', timestamp: '2026-12-08T11:00:00.000Z', data: { capsuleVersion, outcome: 'settled', acceptedTasks },
+    });
+    const sameDesign = [prepared(1, '1'), settled(1, ['T-1']), prepared(2, '1')];
+    expect(foldFleetRow('pay', 'store', sameDesign).acceptedTasks).toEqual(['T-1']);
+    expect(foldFleetRow('pay', 'store', [...sameDesign, settled(2, ['T-2']), prepared(3, '2')]).acceptedTasks).toEqual([]);
+  });
+
   /** The ranking puts the most urgent level first, then the newest activity. */
   it('RankFleetRows_OrdersByAttentionThenActivity', () => {
     const done = foldFleetRow('done', 'store', settledRows('done', 'settled'));

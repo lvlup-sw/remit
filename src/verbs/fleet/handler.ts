@@ -139,6 +139,7 @@ function attentionOf(lastOutcome: string | null, openDecisions: number, unresolv
  *
  * A new capsule version clears the move to `completed` and the unresolved tasks, because it starts new work.
  * The settlement of the new capsule then names its own unresolved tasks.
+ * A new design version also clears the accepted tasks, because the revised design can change each task.
  */
 export function foldFleetRow(featureId: string, source: FleetRow['source'], rows: readonly FleetEventRow[]): FleetRow {
   return foldFleet(featureId, source, rows).row;
@@ -154,6 +155,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
   const unresolved = new Set<string>();
   const accepted = new Set<string>();
   let completed = false;
+  let designVersion: string | undefined;
   const proposed = new Map<string, OpenDecision>();
   const decided = new Map<string, DecidedDeviation>();
   for (const row of rows) {
@@ -166,6 +168,9 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
         unresolved.clear();
       }
       capsuleVersion = version;
+      const design = textOf(row.data, 'designVersion');
+      if (design !== undefined && designVersion !== undefined && design !== designVersion) accepted.clear();
+      designVersion = design ?? designVersion;
       taskCount = numberOf(row.data, 'taskCount') ?? taskCount;
     } else if (row.type === 'execution.settled') {
       lastOutcome = textOf(row.data, 'outcome') ?? lastOutcome;

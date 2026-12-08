@@ -135,7 +135,7 @@ Before a brief, the record keeper checks that two unfinished workflows do not ch
 remit fleet --conflicts --json
 ```
 
-Each conflict names the file and the task of each workflow. Only the newest design version of each workflow counts, and an accepted task does not count. Order the tasks with `blockedBy` in one workflow, or settle one workflow first. The check reads the task files of the store, so it refuses with `--receipts`.
+Each conflict names the file and the task of each workflow. Only the newest design version of each workflow counts, and a task accepted under that design version does not count. Order the tasks with `blockedBy` in one workflow, or settle one workflow first. The check reads the task files of the store, so it refuses with `--receipts`.
 
 ### Read only what changed
 
