@@ -72,6 +72,26 @@ describe('store pack', () => {
     const state = stateDirWith([['a', 1, A1]]);
     expect(packStore(state, path.join(state, 'pack'))).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
   });
+
+  /** A folder that holds the state directory is refused, and the state directory stays. */
+  it('PackStore_AncestorOfTheStateDirectory_IsRefusedAndKeepsTheStore', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    expect(packStore(state, path.dirname(state))).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+    expect(fs.existsSync(path.join(state, STORE_DB_FILENAME))).toBe(true);
+  });
+
+  /** A folder with files that is not an earlier pack is refused and keeps its files. An earlier pack is replaced. */
+  it('PackStore_FolderThatIsNotAPack_IsRefused_AndAnEarlierPackIsReplaced', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const other = path.join(tempDir(), 'notes');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'keep.txt'), 'keep');
+    expect(packStore(state, other)).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+    expect(fs.readFileSync(path.join(other, 'keep.txt'), 'utf8')).toBe('keep');
+    const pack = path.join(tempDir(), 'pack');
+    expect(packStore(state, pack)).toMatchObject({ success: true });
+    expect(packStore(state, pack)).toMatchObject({ success: true });
+  });
 });
 
 describe('store unpack', () => {

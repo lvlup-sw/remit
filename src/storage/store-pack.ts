@@ -102,6 +102,12 @@ function copyFiles(from: string, to: string): void {
   }
 }
 
+/** True when `dir` is an empty folder or a folder that holds a pack manifest. Pack replaces only such a folder. */
+function replaceablePack(dir: string): boolean {
+  if (!fs.statSync(dir).isDirectory()) return false;
+  return fs.readdirSync(dir).length === 0 || fs.existsSync(path.join(dir, PACK_MANIFEST));
+}
+
 /** Replaces the folder `target` with the folder `staged`. The earlier folder is removed only after the rename. */
 function swapIn(staged: string, target: string): void {
   const previous = `${target}.previous-${process.pid}`;
@@ -122,8 +128,15 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
     return { success: false, error: { code: 'NO_STORE', message: `The state directory ${stateDir} holds no store.` } };
   }
   const resolvedPack = path.resolve(packDir);
-  if (resolvedPack === path.resolve(stateDir) || resolvedPack.startsWith(`${path.resolve(stateDir)}${path.sep}`)) {
-    return { success: false, error: { code: 'INVALID_INPUT', message: 'The pack folder must be outside the state directory.' } };
+  const resolvedState = path.resolve(stateDir);
+  const overlaps = resolvedPack === resolvedState || resolvedPack.startsWith(`${resolvedState}${path.sep}`)
+    || resolvedState.startsWith(`${resolvedPack}${path.sep}`) || resolvedPack === path.parse(resolvedPack).root;
+  if (overlaps) {
+    return { success: false, error: { code: 'INVALID_INPUT', message: 'The pack folder must be outside the state directory and must not contain it.' } };
+  }
+  if (fs.existsSync(resolvedPack) && !replaceablePack(resolvedPack)) {
+    return { success: false, error: { code: 'INVALID_INPUT',
+      message: `The folder ${resolvedPack} holds files and is not an earlier pack. Name an empty folder, a new folder, or an earlier pack.` } };
   }
   const staged = `${resolvedPack}.staging-${process.pid}`;
   fs.rmSync(staged, { recursive: true, force: true });
