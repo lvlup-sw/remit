@@ -57,7 +57,7 @@ describe('listSchemas', () => {
     expect(actionNames).toEqual([
       'doctor', 'onboard', 'prepare', 'read_prepared_capsule', 'settle',
       'validate_plan', 'verify_claim', 'analyze_design', 'propose_decision',
-      'feedback', 'inspect', 'export', 'receipt', 'find', 'design', 'describe',
+      'feedback', 'inspect', 'export', 'receipt', 'find', 'fleet', 'design', 'describe',
     ]);
 
     for (const tool of schemas) {

@@ -193,7 +193,7 @@ function decisionsOf(store: DesignUnitStore, unit: DesignUnitV1): DesignUnitV1[]
 function contextOfTasks(store: DesignUnitStore, tasks: readonly DesignUnitV1[]): DesignUnitV1[] {
   const byReference = new Map(store.units.map(unit => [unit.reference, unit]));
   const requirements = tasks.flatMap(task => linkedFrom(store, 'implements', task.reference))
-    .map(reference => byReference.get(reference)).filter((unit): unit is DesignUnitV1 => unit !== undefined);
+    .map(reference => byReference.get(reference)).filter((unit): unit is DesignUnitV1 => unit !== undefined && unit.kind !== 'task');
   const decisions = tasks.flatMap(task => decisionsOf(store, task));
   return [...tasks, ...requirements, ...decisions];
 }
@@ -324,14 +324,39 @@ function selectUnits(ids: readonly string[], eventStore: EventStore): Selection 
   return { read: 'unit', as: 'units', units: distinct(units), missing, emptyMessage: 'The store holds no unit that these references name.' };
 }
 
-/** The context of one task: the newest design version of the task, its requirements and its decisions. */
+/**
+ * The decisions of each parent task of `task` in another workflow, and of the parents of those parents.
+ * A decision that applies to a parent task, or to a requirement that it implements, reaches the child.
+ * A parent task itself is not in the list. A task that the walk already read is not read again, so a cycle ends.
+ */
+function parentDecisionsOf(store: DesignUnitStore, task: DesignUnitV1, cache: StoreCache): DesignUnitV1[] {
+  const seen = new Set<string>([task.reference]);
+  const decisions: DesignUnitV1[] = [];
+  const queue: { store: DesignUnitStore; task: DesignUnitV1 }[] = [{ store, task }];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const reference of linkedFrom(next.store, 'implements', next.task.reference)) {
+      const hash = reference.indexOf('#');
+      const parentFeature = hash > 0 ? reference.slice(0, hash) : undefined;
+      if (parentFeature === undefined || parentFeature === next.task.feature || seen.has(reference)) continue;
+      const parentStore = cache.of(parentFeature);
+      const parent = parentStore.units.find(unit => unit.reference === reference && unit.kind === 'task');
+      if (parent === undefined) continue;
+      seen.add(reference);
+      decisions.push(...decisionsOf(parentStore, parent));
+      queue.push({ store: parentStore, task: parent });
+    }
+  }
+  return decisions;
+}
+
+/** The context of one task: the newest design version of the task, its requirements, its decisions and the decisions of its parent tasks. */
 function selectTask(feature: string, taskId: string, cache: StoreCache): Selection {
   const store = cache.of(feature);
   let task: DesignUnitV1 | undefined;
   for (const unit of store.units) {
     if (unit.kind === 'task' && unit.id === taskId && (task === undefined || unit.designVersion > task.designVersion)) task = unit;
   }
-  return { read: 'context', as: 'units', units: task === undefined ? [] : contextOfTasks(store, [task]),
+  return { read: 'context', as: 'units', units: task === undefined ? [] : distinct([...contextOfTasks(store, [task]), ...parentDecisionsOf(store, task, cache)]),
     emptyMessage: `The workflow '${feature}' holds no task '${taskId}'.` };
 }
 

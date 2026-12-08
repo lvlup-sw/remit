@@ -171,7 +171,7 @@ export function buildCli(ctx: DispatchContext, options?: BuildCliOptions): Comma
     .version(packageVersion)
     .enablePositionalOptions()
     .option('--json', 'List commands and options as JSON')
-    .addHelpText('after', '\n  skills list | get    Read the skills built in to this release.\n  testgen get          Install the optional Testgen helper.\n  verify-receipt <file> [--trusted-key <pem>]   Check a receipt file with no store access.');
+    .addHelpText('after', '\n  skills list | get    Read the skills built in to this release.\n  testgen get          Install the optional Testgen helper.\n  verify-receipt <file> [--trusted-key <pem>]   Check a receipt file with no store access.\n  store pack | unpack <dir>   Hand the state directory to the next session.');
 
   const cliRegistry = options?.registry ?? getFullRegistry();
   const cliActions = cliRegistry.flatMap((tool) => tool.actions);

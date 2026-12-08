@@ -45,6 +45,11 @@ export function planSupersedesUnits(snapshot: DesignRecordSnapshot): boolean {
   return supersedingEntries(snapshot).length > 0;
 }
 
+/** Each `supersedes` value of the plan, from its requirements, tasks and decisions. */
+export function supersededReferences(snapshot: DesignRecordSnapshot): string[] {
+  return supersedingEntries(snapshot).flatMap(entry => entry.references);
+}
+
 /** Each other workflow that a `supersedes` value of the plan of `streamId` names. */
 export function supersededFeatures(snapshot: DesignRecordSnapshot, streamId: string): string[] {
   const features = supersedingEntries(snapshot).flatMap(entry => entry.references)
@@ -81,7 +86,7 @@ function notLiveText(
 }
 
 /** The text of a fold position that is not complete. It names the capsule version of the first row that the fold did not read, and the reason. */
-function incompleteText(position: DesignUnitFoldPosition): string {
+export function incompleteText(position: DesignUnitFoldPosition): string {
   const row = position.capsuleVersion === undefined ? 'a prepared row' : `capsule v${position.capsuleVersion}`;
   return `${row} cannot be read (${position.reason ?? 'no reason recorded'})`;
 }

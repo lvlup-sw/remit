@@ -43,7 +43,7 @@ export const TOOL_REGISTRY: readonly BuiltinCompositeTool[] = [
     description: 'Prepare a design capsule, settle the work, and read the local record',
     actions: ACTION_REGISTRY,
     slimDescription:
-      'Verbs: doctor, onboard, prepare, read_prepared_capsule, settle, validate_plan, verify_claim, analyze_design, propose_decision, feedback, inspect, export, receipt, find, design, describe',
+      'Verbs: doctor, onboard, prepare, read_prepared_capsule, settle, validate_plan, verify_claim, analyze_design, propose_decision, feedback, inspect, export, receipt, find, fleet, design, describe',
   },
 ];
 

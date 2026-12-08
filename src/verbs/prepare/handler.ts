@@ -93,6 +93,7 @@ import {
 } from './prepare-scope.js';
 import { capsuleOfRecord, commitPreparedCapsule, preparedRecordOf, type PreparedCommit } from './prepared-record.js';
 import { backfillDesignUnitsOf, DesignUnitApprovalError, UnresolvedSupersedesError } from '../../projections/views/design-units/store.js';
+import { parentFeatures, parentTaskFindings, planNamesParentTasks } from '../../projections/views/design-units/parent-task.js';
 import { planSupersedesUnits, supersededFeatures, supersedesFindings } from '../../projections/views/design-units/supersedes.js';
 import { PreparedCapsuleReceiptData } from './schemas.js';
 import { resolveTaskStanding } from '../settle/task-standing.js';
@@ -821,6 +822,7 @@ function parseOverlayVersion(rawVersion: number | string | undefined, fallback: 
 /**
  * Compile from the first stream read. An empty stream supplies only checked bootstrap facts.
  * An empty stream with no bootstrap request refuses, because the typed-plan bootstrap is the only start of a workflow.
+ * A parent task that is not live refuses only a new prepare. A retry of a recorded prepare returns its receipt.
  */
 async function prepareFromSnapshot(
   intent: CompileIntent | undefined,
@@ -960,6 +962,16 @@ async function prepareFromSnapshot(
         : notLive
           ? 'A supersedes value of the plan names a unit that is revised or superseded. Each finding names the unit, its state and the unit that replaced it.'
           : 'A supersedes value of the plan names no unit of an earlier workflow.' });
+    }
+  }
+  let parentRefusal: ToolResult | undefined;
+  if (planNamesParentTasks(snapshot)) {
+    await backfillDesignUnitsOf(ctx.eventStore, parentFeatures(snapshot, streamId), deps.bundleStore);
+    const findings = parentTaskFindings(snapshot, streamId, feature => ctx.eventStore.readDesignUnits(feature),
+      reference => ctx.eventStore.readDesignUnitStatesOf(reference), feature => ctx.eventStore.readDesignUnitFoldPosition(feature));
+    if (findings.length > 0) {
+      parentRefusal = refused({ code: 'PLAN_UNSOUND', planFindings: findings,
+        message: 'A parentTask value of the plan names no live task of another workflow. Each finding names the task and the reason.' });
     }
   }
   const compilerVersion = PREPARE_COMPILER_VERSION;
@@ -1335,6 +1347,7 @@ async function prepareFromSnapshot(
       return claim.streamId === streamId && claim.requestDigest === requestDigest
         && matchesReceipt(claim.result, streamId, operationId) ? receiptResult(claim.result) : claimMismatch();
     }
+    if (parentRefusal !== undefined) return parentRefusal;
 
     if (approvedIntent === undefined || snapshot === undefined) {
       return refused({

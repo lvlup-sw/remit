@@ -2,6 +2,7 @@
  * The design units of one prepared bundle, in the shapes of the Strategos unit contract.
  * Each requirement, task, decision and headed section of the stored design record is one unit.
  * A reference is `<feature>#<id>@<design version>`. The digest of a unit is the digest of its text.
+ * A task with a `parentTask` gets an `implements` link to that exact task of another workflow.
  * A bundle with no typed design record, or with a design version of another form, has no units.
  */
 import {
@@ -82,6 +83,7 @@ export function designUnitsOfBundle(feature: string, bundle: PreparedBundleV1): 
     const touches = [...new Set([...task.files, ...task.testFiles].map(normalPath))];
     units.push(DesignUnitV1Schema.parse({ kind: 'task', ...base(task.id, task.title, taskText(task.instructions, task.acceptance)), touches }));
     for (const requirement of task.implements) links.push(DesignUnitLinkV1Schema.parse({ kind: 'implements', from: ref(task.id), to: ref(requirement) }));
+    if (task.parentTask !== undefined) links.push(DesignUnitLinkV1Schema.parse({ kind: 'implements', from: ref(task.id), to: task.parentTask }));
     for (const file of touches) links.push(DesignUnitLinkV1Schema.parse({ kind: 'touches', from: ref(task.id), to: file }));
   }
   for (const decision of snapshot.decisions ?? []) {

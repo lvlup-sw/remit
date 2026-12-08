@@ -2,6 +2,8 @@ import { withCappedShape } from '../../../output-schema-declaration.js';
 import { ExportOutputSchema } from '../../../projections/views/lifecycle/export.js';
 import { ReceiptOutputSchema } from '../../../verbs/receipt/handler.js';
 import { FindArgumentsSchema, FindOutputSchema } from '../../../projections/views/lifecycle/find.js';
+import { FleetArgumentsSchema, FleetOutputSchema } from '../../../verbs/fleet/handler.js';
+import { FLEET_ECONOMY_BUDGET_TOKENS, summarizeFleet } from '../../../verbs/fleet/economy.js';
 import {
   DESIGN_ECONOMY_BUDGET_TOKENS,
   DesignArgumentsSchema,
@@ -74,6 +76,12 @@ const RECEIPT_CONTRACT = {
   executionAuthority: { kind: 'local' },
   replay: { kind: 'safe-repeat' },
   emissions: none('receipt appends no event, so its head is the stream head that it read'),
+} satisfies ActionContract;
+
+/** The fleet read reads the receipt files of a folder, so it needs a file read. It writes nothing. */
+const FLEET_CONTRACT = {
+  ...READ_ONLY_VIEW_CONTRACT,
+  needs: declared('fs:read'),
 } satisfies ActionContract;
 
 const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
@@ -194,6 +202,37 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
     outputSchema: withCappedShape(FindOutputSchema),
     annotations: READ_ONLY_LOCAL,
   },
+  /** One ranked row for each workflow, from the local store or from a folder of receipts. */
+  {
+    name: 'fleet',
+    description:
+      'List one row for each workflow, the one that needs a person first. A row holds the attention level ' +
+      '(unverified, decision, correction, not-settled or done), the workflow type, the capsule version, the accepted and ' +
+      'unresolved tasks, the last settle outcome, the latest activity and each proposed deviation with no decision. ' +
+      'With no argument, it reads every local workflow. Pass receipts with a folder to read the receipt files in it, ' +
+      'for workflows that ran in other containers. A receipt that does not verify is unverified. Pass trustedKey with a ' +
+      'public key file to also require that key. A receipt row is the workflow card, with the key id and the chain head. ' +
+      'Pass attention to return only the rows at that level. Pass inbox for one item for each open question across ' +
+      'workflows, with a precedent when a decided deviation asked the same. Pass conflicts for each file that tasks of two ' +
+      'unfinished workflows touch. Pass since with the cursor of the last read for only the changed workflows. A store row ' +
+      'names its parent and child workflows. It appends no event.',
+    schema: FleetArgumentsSchema,
+    phases: ALL_PHASES,
+    roles: ROLE_ANY,
+    cli: {
+      topLevel: 'fleet',
+      examples: [
+        'remit fleet',
+        'remit fleet --attention decision',
+        'remit fleet --receipts ./receipts --trusted-key ./trusted-key.pem',
+        'remit fleet --inbox --conflicts',
+        'remit fleet --since 2026-12-08T10:00:00.000Z',
+      ],
+    },
+    outputSchema: withCappedShape(FleetOutputSchema),
+    economy: { budgetTokens: FLEET_ECONOMY_BUDGET_TOKENS, summarize: summarizeFleet },
+    annotations: READ_ONLY_LOCAL,
+  },
   /** The read of the design units that prepare wrote. A unit is a requirement, a task, a decision or a section of the design. */
   {
     name: 'design',
@@ -242,7 +281,10 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
 export const lifecycleViewActions: readonly BuiltinToolAction[] = LIFECYCLE_VIEW_DECLARATIONS.map((action) =>
   withActionContract(
     action,
-    action.name === 'export' ? EXPORT_VIEW_CONTRACT : action.name === 'receipt' ? RECEIPT_CONTRACT : READ_ONLY_VIEW_CONTRACT,
+    action.name === 'export' ? EXPORT_VIEW_CONTRACT
+      : action.name === 'receipt' ? RECEIPT_CONTRACT
+      : action.name === 'fleet' ? FLEET_CONTRACT
+      : READ_ONLY_VIEW_CONTRACT,
     { annotations: action.annotations },
   ),
 );

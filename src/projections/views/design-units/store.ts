@@ -191,6 +191,7 @@ function resolvedSupersedes(built: PreparedDesignUnits, resolve: ((reference: st
  * With no `ownState`, such a unit has the initial state before the row, because the resolution gives only an approved unit.
  *
  * A live prepare refuses reuse of a reference for new text. Replay keeps the text of the original approval.
+ * A live prepare also refuses a parent task of another workflow that is already terminal at the commit.
  */
 export function foldPreparedUnits(
   current: DesignUnitRowSet, trigger: CommittedRow, built: PreparedDesignUnits,
@@ -205,6 +206,12 @@ export function foldPreparedUnits(
         if (isTerminalState(terminal(reference)) || isTerminalState(ownState?.(reference))) {
           throw new DesignUnitApprovalError(`The supersedes target ${reference} is already terminal. Name a live unit.`);
         }
+      }
+    }
+    for (const link of built.links) {
+      if (link.kind !== 'implements' || parseUnitReference(link.to)?.feature === parseUnitReference(link.from)?.feature) continue;
+      if (isTerminalState(terminal(link.to)) || isTerminalState(ownState?.(link.to))) {
+        throw new DesignUnitApprovalError(`The parent task ${link.to} is already terminal. Name a live task.`);
       }
     }
   }

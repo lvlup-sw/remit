@@ -13,6 +13,8 @@ import { getActions, INTERNAL_STEPS, type ToolAction } from '../registry.js';
 import { handleFeedback } from '../workflow/feedback.js';
 import { handleViewExport } from '../projections/views/lifecycle/export.js';
 import { handleReceipt } from './receipt/handler.js';
+import { backfillDesignUnits } from '../projections/views/design-units/store.js';
+import { handleFleet } from './fleet/handler.js';
 import { handleFind } from '../projections/views/lifecycle/find.js';
 import { handleDesign } from '../projections/views/design-units/read.js';
 import { handleViewInspect } from '../projections/views/lifecycle/inspect.js';
@@ -352,6 +354,18 @@ export async function handleOrchestrate(
 
   if (action === 'find') {
     return envelopeWrap(await handleFind(rest, ctx), startedAt);
+  }
+
+  if (action === 'fleet') {
+    if (rest['receipts'] === undefined) {
+      try {
+        for (const feature of ctx.eventStore.pendingDesignUnitStreams()) await backfillDesignUnits(ctx.eventStore, feature);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return envelopeWrap({ success: false, error: { code: 'CUSTODY_CORRUPT', message: `The design units cannot be folded from custody: ${message}` } }, startedAt);
+      }
+    }
+    return envelopeWrap(await handleFleet(rest, ctx), startedAt);
   }
 
   if (action === 'doctor') {

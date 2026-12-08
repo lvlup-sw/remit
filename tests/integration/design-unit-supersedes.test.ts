@@ -1,5 +1,7 @@
 /**
  * Prepare checks each `supersedes` value of a plan against the unit store and marks each named unit of an earlier workflow as superseded.
+ * It also checks each `parentTask` value, which links a task of a child workflow to a live task of another workflow.
+ * The fleet read of these workflows stays within its token budget through dispatch.
  * @oracle-sources: ../../src/projections/views/design-units/store.ts, literal authored plans and their expected states
  */
 import { createHash } from 'node:crypto';
@@ -9,7 +11,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deriveLocalOperatorIdentity, snapshotCallerAuthorization } from '../../src/dispatch/caller-identity.js';
 import { mintDispatchContext, runWithDispatchContext } from '../../src/dispatch/dispatch-context.js';
 import { envelopeWrap } from '../../src/envelope-wrap.js';
+import { estimateOutputTokens } from '../../src/dispatch/core/economy.js';
+import { dispatch } from '../../src/dispatch/core/dispatch.js';
 import { EventStore } from '../../src/events/store.js';
+import { ECONOMY_META_DEGRADED } from '../../src/format.js';
+import { FLEET_ECONOMY_BUDGET_TOKENS } from '../../src/verbs/fleet/economy.js';
 import { handleDesign } from '../../src/projections/views/design-units/read.js';
 import { DesignOutputSchema, type DesignUnitVersion } from '../../src/projections/views/design-units/read-schema.js';
 import {
@@ -20,6 +26,8 @@ import {
 } from '../../src/projections/views/design-units/store.js';
 import { EMPTY_DESIGN_UNIT_ROWS } from '../../src/storage/sqlite/design-unit-rows.js';
 import { handlePrepare, type PrepareDeps } from '../../src/verbs/prepare/handler.js';
+import { handleOrchestrate } from '../../src/verbs/composite.js';
+import { FleetDataSchema } from '../../src/verbs/fleet/handler.js';
 import { createInMemoryResolver } from '../../src/workflow/capabilities/resolver.js';
 import type { DesignTask } from '../../src/workflow/design-record/schema.js';
 import { makeTempDir, rmrfAsync } from '../../tools/test-helpers/temp-dir.js';
@@ -287,5 +295,153 @@ describe('supersedes at prepare', () => {
     expect(later.error?.message).toContain(`${EARLIER}#DR-1`);
     expect((await s.events.query(LATER)).filter(row => row.type === 'workflow.prepared')).toEqual([]);
     expect(read(LATER)).toEqual(EMPTY_DESIGN_UNIT_ROWS);
+  });
+});
+
+describe('parentTask at prepare', () => {
+  /** A child plan names an exact task of another workflow. The child stream gets an `implements` link, and the parent task stays approved. */
+  it('ChildPlan_NamesALiveParentTask_LinksItAndKeepsTheParentState', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const store = readDesignUnitStore(s.events, LATER);
+    expect(store.links.filter(link => link.kind === 'implements' && link.from === `${LATER}#root@1`).map(link => link.to))
+      .toEqual([`${LATER}#DR-1@1`, `${LATER}#DR-2@1`, `${EARLIER}#root@1`]);
+    expect(readDesignUnit(s.events, `${EARLIER}#root`)?.states.map(state => state.state)).toEqual(['approved']);
+    expect(s.events.readDesignUnitLinksTo('implements', [`${EARLIER}#root@1`]).map(link => link.from)).toEqual([`${LATER}#root@1`]);
+  });
+
+  /** A decision that applies to the parent task reaches the child task context. The parent task itself is not in it. */
+  it('ChildTaskContext_HoldsTheDecisionsOfItsParentTask', async () => {
+    const s = await fixture();
+    const decision = { id: 'D-1', question: 'Which store?', default: 'SQLite.', status: 'approved', appliesTo: ['root'], round: 1 };
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS, [decision]));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const result = await handleDesign({ featureId: LATER, taskId: 'root' }, s.ctx);
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    const references = (result.data as { units: { reference: string }[] }).units.map(unit => unit.reference);
+    expect(references).toContain(`${EARLIER}#D-1@1`);
+    expect(references).not.toContain(`${EARLIER}#root@1`);
+  });
+
+  /** A decision that reaches a parent task also reaches the child of the child, across three workflows. */
+  it('GrandchildTaskContext_HoldsTheDecisionsOfEachAncestorTask', async () => {
+    const s = await fixture();
+    const decision = { id: 'D-1', question: 'Which store?', default: 'SQLite.', status: 'approved', appliesTo: ['root'], round: 1 };
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS, [decision]));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const grandchild = await s.prepare('third-flow', recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${LATER}#root@1` })]));
+    expect(grandchild.success, JSON.stringify(grandchild.error)).toBe(true);
+    const result = await handleDesign({ featureId: 'third-flow', taskId: 'root' }, s.ctx);
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    const references = (result.data as { units: { reference: string }[] }).units.map(unit => unit.reference);
+    expect(references).toContain(`${EARLIER}#D-1@1`);
+    expect(references).not.toContain(`${LATER}#root@1`);
+  });
+
+  /** A parent that another workflow supersedes after the check makes the commit refuse, and the commit writes nothing. */
+  it('ParentSupersededAfterTheCheck_RefusesTheCommit', async () => {
+    const s = await fixture();
+    expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
+    const handoff = await s.prepare('third-flow', recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], supersedes: [`${EARLIER}#root`] })]));
+    expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+    const read = s.events.readDesignUnitStatesOf.bind(s.events);
+    let reads = 0;
+    vi.spyOn(s.events, 'readDesignUnitStatesOf').mockImplementation((reference) => {
+      reads += 1;
+      return reads === 1 ? [] : read(reference);
+    });
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(reads).toBeGreaterThan(1);
+    expect(child.error).toMatchObject({ code: 'PLAN_UNSOUND', message: expect.stringContaining('parent task') });
+    expect((await s.events.query(LATER)).filter(row => row.type === 'workflow.prepared')).toEqual([]);
+  });
+
+  /** A fleet dispatch folds a stream with pending design units first, so the child row names its parent. */
+  it('FleetDispatch_PendingDesignUnits_FoldsThemAndNamesTheParent', async () => {
+    const s = await fixture();
+    expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    s.events.replaceDesignUnits(LATER, EMPTY_DESIGN_UNIT_ROWS);
+    expect(s.events.pendingDesignUnitStreams()).toContain(LATER);
+    const result = await handleOrchestrate({ action: 'fleet' }, s.ctx);
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    const rows = FleetDataSchema.parse(result.data).rows;
+    expect(rows.find(row => row.featureId === LATER)).toMatchObject({ parents: [EARLIER] });
+    expect(rows.find(row => row.featureId === EARLIER)).toMatchObject({ children: [LATER] });
+  });
+
+  /** A parent that this workflow already superseded is not live, so prepare refuses it. */
+  it('ChildPlan_NamesAParentItSuperseded_IsRefused', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const handoff = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], supersedes: [`${EARLIER}#root`] })]));
+    expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+    const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]));
+    expect(child.success).toBe(false);
+    expect(JSON.stringify(child.error)).toContain('PARENT_TASK_NOT_LIVE');
+  });
+
+  /** A retry of a recorded child prepare returns its receipt, also after a third workflow supersedes the parent task. */
+  it('ChildPrepareRetry_ParentSupersededAfterTheCommit_ReturnsTheReceipt', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const childText = recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: `${EARLIER}#root@1` })]);
+    const child = await s.prepare(LATER, childText);
+    expect(child.success, JSON.stringify(child.error)).toBe(true);
+    const handoff = await s.prepare('third-flow', recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], supersedes: [`${EARLIER}#root`] })]));
+    expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+    const retry = await s.prepare(LATER, childText);
+    expect(retry.success, JSON.stringify(retry.error)).toBe(true);
+    expect(retry.data).toEqual(child.data);
+  });
+
+  /** A parent of the same workflow, a parent that names no unit, and a parent that is not a task each refuse the prepare. */
+  it('ChildPlan_NamesAnUnsoundParent_RefusesWithTheFinding', async () => {
+    const s = await fixture();
+    const first = await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS));
+    expect(first.success, JSON.stringify(first.error)).toBe(true);
+    const cases: [string, string][] = [
+      [`${LATER}#root@1`, 'PARENT_TASK_OWN_WORKFLOW'],
+      [`${EARLIER}#missing@1`, 'UNKNOWN_PARENT_TASK'],
+      [`${EARLIER}#DR-1@1`, 'PARENT_TASK_NOT_A_TASK'],
+    ];
+    for (const [parent, code] of cases) {
+      const child = await s.prepare(LATER, recordOf(['DR-1', 'DR-2'], [task('root', { implements: ['DR-1', 'DR-2'], parentTask: parent })]));
+      expect(child.success).toBe(false);
+      expect(child.error?.code).toBe('PLAN_UNSOUND');
+      expect(JSON.stringify(child.error)).toContain(code);
+    }
+  });
+});
+
+describe('fleet through dispatch', () => {
+  /** One open decision with a very long statement is cut, so the dispatched fleet page stays within its budget. */
+  it('FleetDispatch_OneVeryLongDecision_StaysInTheBudget', async () => {
+    const s = await fixture();
+    expect((await s.prepare(EARLIER, recordOf(['DR-1', 'DR-2'], TASKS))).success).toBe(true);
+    await s.events.append(EARLIER, { type: 'deviation.proposed', data: {
+      operationId: 'op-1', workflowId: EARLIER, capsuleVersion: 1, batchId: 'b1', deviationId: 'd1',
+      deviationKind: 'missing-context', statement: `A long question. ${'detail '.repeat(3000)}`, affectedTasks: ['root'],
+    } });
+    const result = await dispatch('remit', { action: 'fleet' }, { ...s.ctx, callerIdentity: deriveLocalOperatorIdentity(s.ctx.stateDir),
+      capabilityResolver: createInMemoryResolver(['fs:read']) });
+    expect(result.success, JSON.stringify(result.error)).toBe(true);
+    expect(result._meta ?? {}).not.toHaveProperty(ECONOMY_META_DEGRADED);
+    expect(estimateOutputTokens(result.data)).toBeLessThanOrEqual(FLEET_ECONOMY_BUDGET_TOKENS);
+    const firstPage: unknown = Reflect.get(Object(result.data), 'firstPage');
+    const decisions: unknown = Reflect.get(Object(Array.isArray(firstPage) ? firstPage[0] : undefined), 'openDecisions');
+    const statement: unknown = Reflect.get(Object(Array.isArray(decisions) ? decisions[0] : undefined), 'statement');
+    expect(String(statement).endsWith(' [cut]')).toBe(true);
+    expect(Reflect.get(Object(Reflect.get(Object(result.data), 'omitted')), 'cutStatements')).toBe(1);
   });
 });

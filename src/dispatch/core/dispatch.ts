@@ -248,6 +248,7 @@ export const READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'export',
   'receipt',
   'find',
+  'fleet',
   'design',
   'validate_plan',
   'verify_claim',
