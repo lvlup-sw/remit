@@ -418,7 +418,9 @@ describe('fleet digest and card', () => {
     const second = FleetDataSchema.parse((await handleFleet({ limit: 2, offset: first.nextOffset }, ctx)).data);
     expect(second.truncated).toBe(false);
     expect(second.nextOffset).toBeUndefined();
-    expect([...first.rows, ...second.rows].map((row) => row.featureId).sort()).toEqual(['a', 'b', 'c']);
+    const featureIds = [...first.rows, ...second.rows].map((row) => row.featureId);
+    expect(featureIds).toHaveLength(3);
+    expect(featureIds).toEqual(expect.arrayContaining(['a', 'b', 'c']));
   });
 
   /** A path to one receipt file gives the card of that workflow. */
