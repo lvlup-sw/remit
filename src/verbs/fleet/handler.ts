@@ -136,6 +136,7 @@ function attentionOf(lastOutcome: string | null, openDecisions: number, unresolv
  * The latest prepared capsule gives the type, the version and the task count.
  * Each verifying settlement adds its accepted tasks, and the latest settlement gives the outcome.
  * A settlement batch can name only some tasks. Thus an unresolved task stays unresolved until a later batch accepts it.
+ *
  * A new capsule version clears the move to `completed` and the unresolved tasks, because it starts new work.
  * The settlement of the new capsule then names its own unresolved tasks.
  */
