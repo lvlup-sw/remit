@@ -66,4 +66,14 @@ describe('parentTask reference', () => {
       expect(parentTaskFindings(withSupersedes, 'later', () => rows).map(finding => finding.code)).toEqual(['PARENT_TASK_SUPERSEDED_BY_PLAN']);
     }
   });
+
+  /** A supersedes value with no version that resolves to a newer version leaves an older live parent valid. */
+  it('ParentTaskFindings_SupersedesResolvesToANewerVersion_KeepsTheParent', () => {
+    const rows = { ...EMPTY_DESIGN_UNIT_ROWS, units: [PARENT_ROW, { ...PARENT_ROW, reference: 'earlier#root@2', designVersion: 2 }] };
+    const snapshot = snapshotWith('earlier#root@1');
+    const withSupersedes = { ...snapshot, tasks: snapshot.tasks.map(entry => ({ ...entry, supersedes: ['earlier#root'] })) };
+    expect(parentTaskFindings(withSupersedes, 'later', () => rows)).toEqual([]);
+    const exact = { ...snapshot, tasks: snapshot.tasks.map(entry => ({ ...entry, supersedes: ['earlier#root@1'] })) };
+    expect(parentTaskFindings(exact, 'later', () => rows).map(finding => finding.code)).toEqual(['PARENT_TASK_SUPERSEDED_BY_PLAN']);
+  });
 });

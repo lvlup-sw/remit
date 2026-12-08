@@ -5,7 +5,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { estimateOutputTokens } from '../../../../src/dispatch/core/economy.js';
 import { enforceResponseEconomy } from '../../../../src/dispatch/core/response-economy.js';
+import { FLEET_ECONOMY_BUDGET_TOKENS } from '../../../../src/verbs/fleet/economy.js';
 import { CappedDataSchema } from '../../../../src/output-schema-declaration.js';
 import { FleetDataSchema, handleFleet, type FleetEventRow } from '../../../../src/verbs/fleet/handler.js';
 
@@ -49,5 +51,28 @@ describe('fleet economy', () => {
     expect(seen).toHaveLength(60);
     expect(new Set(seen).size).toBe(60);
     expect(cursor).toBe('2026-12-08T10:59:00.000Z');
+  });
+
+  /** A page with a large inbox stays within the budget, and the summary names how many items it left out. */
+  it('CappedFleetPage_LargeInbox_StaysInTheBudgetAndCountsTheOmittedItems', async () => {
+    const streams = new Map(Array.from({ length: 30 }, (_, index) => [`w${index}`, [
+      ...preparedRows(`w${index}`, index),
+      { type: 'deviation.proposed', timestamp: '2026-12-08T11:00:00.000Z',
+        data: { batchId: 'b1', deviationId: `d${index}`, deviationKind: 'missing-context', statement: `Question ${index}: ${'detail '.repeat(40)}`, affectedTasks: ['T-1'] } },
+    ]]));
+    const ctx = {
+      eventStore: {
+        listStreams: () => [...streams.keys()],
+        query: (streamId: string) => Promise.resolve((streams.get(streamId) ?? []).map((row) => ({ type: row.type, data: row.data, timestamp: row.timestamp ?? '' }))),
+        readDesignUnits: () => ({ links: [] }),
+      },
+    };
+    const dispatched = enforceResponseEconomy(await handleFleet({ inbox: true }, ctx), 'fleet', 'fleet');
+    const data = CappedDataSchema.parse(dispatched.data);
+    expect(estimateOutputTokens(data)).toBeLessThanOrEqual(FLEET_ECONOMY_BUDGET_TOKENS);
+    expect(data.counts.inbox).toBe(30);
+    const omitted = Reflect.get(data, 'omitted');
+    expect(Reflect.get(Object(omitted), 'inbox')).toBeGreaterThan(0);
+    expect(Reflect.get(data, 'nextOffset')).toBe(data.firstPage.length);
   });
 });

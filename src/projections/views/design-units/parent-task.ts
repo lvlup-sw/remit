@@ -4,14 +4,15 @@
  * A value of the same workflow is a finding. A value that names no unit, no task, or a terminal task is also a finding.
  *
  * A parent in a stream whose store is not complete gets its own finding with the reason, because a terminal state can be missing.
- * A parent that a `supersedes` value of the same plan names is a finding, because the commit then ends the parent.
+ * A parent that a `supersedes` value of the same plan resolves to is a finding, because the commit then ends the parent.
+ * A `supersedes` value with no version resolves to the newest design version, so an older live version can stay a parent.
  * A terminal state that this workflow recorded counts too.
  * The check does not change the state of the parent. The contract lifecycle owns each state.
  */
 import type { DesignRecordSnapshot } from '../../../workflow/design-record/schema.js';
 import type { PlanFinding } from '../../../workflow/design-record/validate.js';
 import type { DesignUnitFoldPosition } from '../../../storage/sqlite/design-unit-rows.js';
-import { parseUnitReference, terminalStateOf, type DesignUnitRowsOf, type DesignUnitStatesOf } from './store.js';
+import { parseUnitReference, resolveUnitReference, terminalStateOf, type DesignUnitRowsOf, type DesignUnitStatesOf } from './store.js';
 import { incompleteText, supersededReferences } from './supersedes.js';
 
 /** Each task of the plan that names a parent task, with that value. */
@@ -40,8 +41,7 @@ export function parentTaskFindings(
   foldOf?: (feature: string) => DesignUnitFoldPosition | undefined,
 ): PlanFinding[] {
   const findings: PlanFinding[] = [];
-  const superseded = new Set(supersededReferences(snapshot).map(reference => parseUnitReference(reference))
-    .flatMap(parts => parts === undefined ? [] : [`${parts.feature}#${parts.id}`]));
+  const superseded = new Set(supersededReferences(snapshot).map(reference => resolveUnitReference(rowsOf, reference) ?? reference));
   for (const { task, parent } of parentEntries(snapshot)) {
     const named = { taskIds: [task.id], requirementIds: [] };
     const feature = parseUnitReference(parent)?.feature;
@@ -55,8 +55,7 @@ export function parentTaskFindings(
         message: `Task ${task.id} names ${parent} as its parent, a unit of the same workflow. Use blockedBy for an order inside one workflow.` });
       continue;
     }
-    const parts = parseUnitReference(parent);
-    if (parts !== undefined && superseded.has(`${parts.feature}#${parts.id}`)) {
+    if (superseded.has(parent)) {
       findings.push({ code: 'PARENT_TASK_SUPERSEDED_BY_PLAN', ...named, span: task.span,
         message: `Task ${task.id} names ${parent} as its parent, but a supersedes value of this plan names the same task. A parent stays live. Remove one of the two values.` });
       continue;
