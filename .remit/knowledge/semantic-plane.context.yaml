@@ -1473,6 +1473,19 @@ decisions:
       Conformance reads the matching JSON from @lvlup-sw/bifrost-contracts/design-units/.
     status: "Built on design-units/g-checks."
 
+  - date: "2026-12-08"
+    source: "Reed approved the coordinator record model design doc (project thread 'Design Remit's coordinator record model', 2026-12-08)"
+    decision: >-
+      A fleet of agent threads uses the coordinator and worker model of the plane with no new verb, artifact, store or link kind.
+      One record keeper owns the store and the integration checkout. It prepares the coordinator workflow, records each fork with propose-decision, verifies each returned claim with verify-claim, lands the head and settles with settle --tasks.
+      A thread that builds one task slice is a worker. It runs no prepare and no settle, and its record is the state and result rows of its task unit in the coordinator workflow.
+      A thread that owns a design of its own prepares its own workflow in the store of the record keeper, and its plan names the parent task unit in supersedes.
+      An unrelated thread prepares a root oneshot workflow in its own container and links to the fleet only by file precedent.
+      The referee is settle and the card is the signed receipt. The proposed signed workflow card is not built.
+      Records move through a shared folder of claim files and receipts. Exactly one session writes the store at a time, and it copies the whole state directory to the shared folder after each write and restores it at start.
+      A live store on a shared mount across containers is not supported, because the store runs in WAL mode, which needs shared memory on one host.
+    status: "Accepted. The procedure is content only: content/delivery/skills/execute-capsule/references/fleet.md. No src/ change."
+
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:
