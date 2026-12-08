@@ -95,6 +95,15 @@ describe('store pack', () => {
 });
 
 describe('store unpack', () => {
+  /** A pack inside the state directory, or a pack that holds it, is refused. The swap then removes neither. */
+  it('UnpackStore_PackOverlapsTheStateDirectory_IsRefused', () => {
+    const state = stateDirWith([['a', 1, A1]]);
+    const inside = path.join(state, 'pack');
+    expect(unpackStore(state, inside)).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+    expect(unpackStore(state, path.dirname(state))).toMatchObject({ success: false, error: { code: 'INVALID_INPUT' } });
+    expect(fs.existsSync(path.join(state, STORE_DB_FILENAME))).toBe(true);
+  });
+
   /** An unpack into an empty state directory restores the rows and the files. */
   it('UnpackStore_IntoEmptyState_RestoresTheStore', () => {
     const pack = path.join(tempDir(), 'pack');

@@ -343,7 +343,10 @@ function changedAfter(rows: readonly FleetEventRow[], since: string): number {
   return rows.filter((row) => row.timestamp !== undefined && Date.parse(row.timestamp) > cursor).length;
 }
 
-/** Runs `fleet`. With `receipts`, it reads that folder or file and opens no stream of the store. */
+/**
+ * Runs `fleet`. With `receipts`, it reads that folder or file and opens no stream of the store.
+ * `since` narrows only the rows. The inbox and the conflicts always read every workflow.
+ */
 export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreReader): Promise<ToolResult> {
   const parsed = FleetArgumentsSchema.safeParse(raw);
   if (!parsed.success) return { success: false, error: { code: 'INVALID_INPUT', message: parsed.error.message } };
@@ -381,13 +384,14 @@ export async function handleFleet(raw: Record<string, unknown>, ctx: FleetStoreR
     ({ folds, skipped } = fleetFoldsOfFolder(receipts, pinned));
   }
   const cursor = folds.map((entry) => entry.fold.row.lastActivity).filter((time): time is string => time !== null).sort().at(-1) ?? null;
+  const all = folds;
   if (since !== undefined) folds = folds.filter((entry) => changedAfter(entry.rows, since) > 0);
   const base = folds.map((entry) => since === undefined ? entry.fold.row : { ...entry.fold.row, changedSince: changedAfter(entry.rows, since) });
   const rows = receipts === undefined ? withFamily(base, linksOf) : base;
   const ranked = rankFleetRows(rows).filter((row) => attention === undefined || row.attention === attention);
   const counts = Object.fromEntries(ATTENTION_LEVELS.map((level) => [level, rows.filter((row) => row.attention === level).length]));
-  const deviations: WorkflowDeviations[] = folds.map((entry) => ({ featureId: entry.fold.row.featureId, open: entry.fold.row.openDecisions, decided: entry.fold.decided }));
-  const unfinished = rows.filter((row) => row.attention !== 'done')
+  const deviations: WorkflowDeviations[] = all.map((entry) => ({ featureId: entry.fold.row.featureId, open: entry.fold.row.openDecisions, decided: entry.fold.decided }));
+  const unfinished = all.map((entry) => entry.fold.row).filter((row) => row.attention !== 'done')
     .map((row) => ({ featureId: row.featureId, links: linksOf.get(row.featureId) ?? [], acceptedTasks: row.acceptedTasks }));
   return {
     success: true,

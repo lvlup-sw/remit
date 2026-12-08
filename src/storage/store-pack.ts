@@ -102,6 +102,13 @@ function copyFiles(from: string, to: string): void {
   }
 }
 
+/** True when one folder is the other, holds the other, or is a file system root. A swap of one then removes the other. */
+function foldersOverlap(packDir: string, stateDir: string): boolean {
+  const pack = path.resolve(packDir);
+  const state = path.resolve(stateDir);
+  return pack === state || pack.startsWith(`${state}${path.sep}`) || state.startsWith(`${pack}${path.sep}`) || pack === path.parse(pack).root;
+}
+
 /** True when `dir` is an empty folder or a folder that holds a pack manifest. Pack replaces only such a folder. */
 function replaceablePack(dir: string): boolean {
   if (!fs.statSync(dir).isDirectory()) return false;
@@ -128,10 +135,7 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
     return { success: false, error: { code: 'NO_STORE', message: `The state directory ${stateDir} holds no store.` } };
   }
   const resolvedPack = path.resolve(packDir);
-  const resolvedState = path.resolve(stateDir);
-  const overlaps = resolvedPack === resolvedState || resolvedPack.startsWith(`${resolvedState}${path.sep}`)
-    || resolvedState.startsWith(`${resolvedPack}${path.sep}`) || resolvedPack === path.parse(resolvedPack).root;
-  if (overlaps) {
+  if (foldersOverlap(resolvedPack, stateDir)) {
     return { success: false, error: { code: 'INVALID_INPUT', message: 'The pack folder must be outside the state directory and must not contain it.' } };
   }
   if (fs.existsSync(resolvedPack) && !replaceablePack(resolvedPack)) {
@@ -166,6 +170,9 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
  * It refuses with `UNPACK_WOULD_DROP_ROWS` when a local stream has a row that the pack does not hold with the same row hash.
  */
 export function unpackStore(stateDir: string, packDir: string): StoreCommandResult {
+  if (foldersOverlap(packDir, stateDir)) {
+    return { success: false, error: { code: 'INVALID_INPUT', message: 'The pack folder must be outside the state directory and must not contain it.' } };
+  }
   const manifestFile = path.join(packDir, PACK_MANIFEST);
   const packDatabase = path.join(packDir, STORE_DB_FILENAME);
   if (!fs.existsSync(manifestFile) || !fs.existsSync(packDatabase)) {

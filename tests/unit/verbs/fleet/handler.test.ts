@@ -335,6 +335,17 @@ describe('fleet digest and card', () => {
     expect(data.rows.map((row) => [row.featureId, row.changedSince])).toEqual([['busy', 1]]);
   });
 
+  /** With since, the inbox still holds the open question of a workflow that did not change. */
+  it('HandleFleet_SinceWithInbox_KeepsQuestionsOfUnchangedWorkflows', async () => {
+    const ctx = storeOf({
+      quiet: settledRows('quiet', 'settled', [proposal('d1', 'Empty input?', ['T-2'])]),
+      busy: [...settledRows('busy', 'settled'), { type: 'diagnostic.executed', timestamp: '2026-12-08T12:00:00.000Z', data: {} }],
+    });
+    const data = FleetDataSchema.parse((await handleFleet({ since: '2026-12-08T11:30:00.000Z', inbox: true }, ctx)).data);
+    expect(data.rows.map((row) => row.featureId)).toEqual(['busy']);
+    expect(data.inbox?.map((item) => item.occurrences.map((entry) => entry.featureId))).toEqual([['quiet']]);
+  });
+
   /** A path to one receipt file gives the card of that workflow. */
   it('HandleFleet_OneReceiptFile_GivesItsCard', async () => {
     const keys = keyPair();
