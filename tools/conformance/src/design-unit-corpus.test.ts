@@ -3,7 +3,7 @@
  * Each example must parse with the schema of the package that the index names, and the parse must keep each field.
  * The design unit store must write each example as rows and read it back unchanged.
  * Each case must parse only when the index marks it valid, and the store must refuse each unit or result case that the package refuses.
- * @oracle-sources: ../../../node_modules/@lvlup-sw/bifrost-contracts/dist/design-units/index.json, its examples and cases
+ * @oracle-sources: ../../../node_modules/@lvlup-sw/bifrost-contracts/dist/platform/design-units/index.json, its examples and cases
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
