@@ -40,6 +40,13 @@ if [[ ! -d "$MARKETPLACE_DIR" ]]; then
   exit 2
 fi
 
+# The organization catalog pins each git-subdir source to a full commit as well as a tag.
+# The release tag must exist in this checkout, so run the sync after the tag is pushed.
+SHA=$(git -C "$REPO_ROOT" rev-parse --verify --quiet "refs/tags/v${VERSION}^{commit}") || {
+  echo "Error: tag v${VERSION} not found in ${REPO_ROOT}. Fetch the release tag first." >&2
+  exit 2
+}
+
 cd "$MARKETPLACE_DIR"
 # Validate both descriptors before changing either catalog. Other plugins can
 # have different source types or additional pins.
@@ -48,7 +55,7 @@ for catalog in "${CATALOGS[@]}"; do
     [.plugins[] | select(.name == "remit")] |
     length == 1 and (.[0].source | (.source == "url" or .source == "git-subdir") and
       .url == "https://github.com/lvlup-sw/remit.git" and
-      (.ref | type == "string") and (has("sha") | not))
+      (.ref | type == "string"))
   ' "$catalog" >/dev/null; then
     echo "Expected one release-tagged Remit Git or git-subdir source in $catalog" >&2
     exit 1
@@ -58,11 +65,9 @@ done
 if [[ "$CHECK_MODE" == "true" ]]; then
   ERRORS=0
   for catalog in "${CATALOGS[@]}"; do
-    if ! jq -e --arg v "$VERSION" --arg path "$catalog" '
+    if ! jq -e --arg v "$VERSION" --arg sha "$SHA" --arg path "$catalog" '
       .plugins[] | select(.name == "remit") |
-      .source.ref == ("v" + $v) and
-        (.source | (.source == "url" and (keys | sort) == ["ref", "source", "url"]) or
-          . == {source: "git-subdir", url: .url, path: (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end), ref: .ref}) and
+      .source == {source: "git-subdir", url: "https://github.com/lvlup-sw/remit.git", path: "./plugin", ref: ("v" + $v), sha: $sha} and
         ($path != ".claude-plugin/marketplace.json" or .version == $v)
     ' "$catalog" >/dev/null; then
       echo "DRIFT: $catalog does not pin remit v$VERSION" >&2
@@ -107,11 +112,11 @@ echo "Syncing marketplace to remit v${VERSION}..."
 
 for catalog in "${CATALOGS[@]}"; do
   scratch=$(mktemp "${catalog}.XXXXXX")
-  jq --arg v "$VERSION" --arg path "$catalog" '
+  jq --arg v "$VERSION" --arg sha "$SHA" --arg path "$catalog" '
     (.plugins[] | select(.name == "remit")) |=
       (.source = {
         source: "git-subdir", url: "https://github.com/lvlup-sw/remit.git",
-        path: (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end), ref: ("v" + $v)
+        path: "./plugin", ref: ("v" + $v), sha: $sha
       } |
        if $path == ".claude-plugin/marketplace.json" then .version = $v else . end)
   ' "$catalog" > "$scratch"
