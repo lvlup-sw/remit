@@ -66,6 +66,8 @@
       { "id": "coverage-ratchet-self-test", "run": "bash tests/scripts/check-coverage-ratchet.test.sh", "paths": ["tools/audit/gates/check-coverage-ratchet.mjs"] },
       { "id": "validate-plugin-self-test", "run": "bash tests/scripts/validate-plugin.test.sh", "paths": ["tools/audit/gates/validate-plugin.sh"] },
       { "id": "npm-ci-retry-self-test", "run": "bash tests/scripts/npm-ci-retry.test.sh", "paths": ["tools/release/npm-ci-retry.sh"] },
+      { "id": "sync-versions-self-test", "run": "bash tests/scripts/sync-versions.test.sh", "paths": ["tools/release/sync-versions.sh"] },
+      { "id": "sync-marketplace-self-test", "run": "bash tests/scripts/sync-marketplace.test.sh", "paths": ["tools/release/sync-marketplace.sh"] },
       { "id": "lint-envelopes-self-test", "run": "bash tests/scripts/lint-envelopes.test.sh", "paths": ["tools/audit/gates/lint-envelopes.mjs", "tools/eslint-rules/**", "eslint.config.js"] },
       { "id": "lint-comments-self-test", "run": "bash tests/scripts/lint-comments.test.sh", "paths": ["tools/audit/gates/lint-comments.mjs", "tools/audit/comment-quality/**", "tools/eslint-rules/**", ".remit/comment-policy.json", "eslint.config.js"] },
       { "id": "eslint-windows-self-test", "run": "bash tests/scripts/check-eslint-windows.test.sh", "paths": ["eslint.config.js", "tools/eslint-rules/**"] },
