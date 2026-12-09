@@ -114,4 +114,21 @@ describe('fleet economy', () => {
     expect(Reflect.get(data, 'conflicts')).not.toHaveLength(0);
     expect(Reflect.get(Object(Reflect.get(data, 'omitted')), 'conflicts')).toBeGreaterThan(0);
   });
+
+  /** A parent with many child workflows is cut to its first children, so the page stays within the budget. */
+  it('CappedFleetPage_ParentWithManyChildren_StaysInTheBudget', async () => {
+    const children = Array.from({ length: 600 }, (_, index) => `child-workflow-${String(index).padStart(5, '0')}`);
+    const streams = new Map([['parent', [{ type: 'workflow.prepared', timestamp: '2026-12-08T11:00:00.000Z', data: { workflowId: 'parent', workflowType: 'feature', capsuleVersion: 1, taskCount: 3 } }]], ...children.map((id, index): [string, FleetEventRow[]] => [id, preparedRows(id, index % 60)])]);
+    const ctx = {
+      eventStore: {
+        listStreams: () => [...streams.keys()],
+        query: (streamId: string) => Promise.resolve((streams.get(streamId) ?? []).map((row) => ({ type: row.type, data: row.data, timestamp: row.timestamp ?? '' }))),
+        readDesignUnits: (streamId: string) => ({ links: streamId === 'parent' ? [] : [{ kind: 'implements', from: `${streamId}#T-1@1`, to: 'parent#T-1@1' }] }),
+      },
+    };
+    const data = CappedDataSchema.parse(enforceResponseEconomy(await handleFleet({}, ctx), 'fleet', 'fleet').data);
+    expect(estimateOutputTokens(data)).toBeLessThanOrEqual(FLEET_ECONOMY_BUDGET_TOKENS);
+    expect(Reflect.get(Object(data.firstPage[0]), 'featureId')).toBe('parent');
+    expect(Reflect.get(Object(Reflect.get(data, 'omitted')), 'rowItems')).toBeGreaterThan(0);
+  });
 });
