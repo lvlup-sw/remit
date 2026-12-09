@@ -56,7 +56,11 @@ function json(value: unknown): string {
 
 /** The Claude Code manifest of the package. Each agent path names the copy in `agents/` of the package. */
 function claudeManifest(): string {
-  const manifest = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8')) as Record<string, unknown>;
+  const parsed: unknown = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'));
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('.claude-plugin/plugin.json does not hold a JSON object');
+  }
+  const manifest: Record<string, unknown> = { ...parsed };
   const agents = Array.isArray(manifest.agents) ? manifest.agents.filter((entry): entry is string => typeof entry === 'string') : [];
   return json({ ...manifest, agents: agents.map((entry) => `./agents/${entry.split('/').at(-1) ?? entry}`) });
 }

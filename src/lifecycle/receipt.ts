@@ -255,7 +255,7 @@ const USAGE = 'Usage: remit verify-receipt <file> [--trusted-key <public-key.pem
  * The descriptor of `remit verify-receipt` for `describe` and the `--json` command list.
  * The command runs before the registry and opens no store, so it is not a registry verb.
  */
-export const VERIFY_RECEIPT_COMMAND = {
+export const VERIFY_RECEIPT_COMMAND = Object.freeze({
   name: 'verify-receipt',
   description: 'Check a receipt file with no store access. It exits 0 when every check passes, 1 when a check fails, and 2 for a usage error.',
   usage: USAGE.trim(),
@@ -266,7 +266,7 @@ export const VERIFY_RECEIPT_COMMAND = {
     json: z.boolean().optional().describe('Print the verdict as JSON.'),
   }).strict(),
   outputSchema: ReceiptVerificationSchema.extend({ file: z.string() }),
-} as const;
+});
 
 /**
  * Runs `remit verify-receipt`. It reads the receipt file and an optional trusted public key, and opens no store.
