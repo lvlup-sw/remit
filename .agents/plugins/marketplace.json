@@ -7,9 +7,10 @@
     {
       "name": "remit",
       "source": {
-        "source": "url",
+        "source": "git-subdir",
         "url": "https://github.com/lvlup-sw/remit.git",
-        "ref": "v3.0.2"
+        "path": "./plugin",
+        "ref": "v3.0.3"
       },
       "policy": {
         "installation": "AVAILABLE",

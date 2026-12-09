@@ -11,12 +11,13 @@
     {
       "name": "remit",
       "source": {
-        "source": "url",
+        "source": "git-subdir",
         "url": "https://github.com/lvlup-sw/remit.git",
-        "ref": "v3.0.2"
+        "path": "plugin",
+        "ref": "v3.0.3"
       },
       "description": "Verify agent implementations against an approved design with prepare and settle.",
-      "version": "3.0.2",
+      "version": "3.0.3",
       "author": {
         "name": "LevelUp Software",
         "email": "oss@lvlup.software"
