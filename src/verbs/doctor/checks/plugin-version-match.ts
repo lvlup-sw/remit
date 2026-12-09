@@ -21,8 +21,8 @@ export const pluginVersionMatch: CheckFn = async (probes, _signal) => {
     return {
       ...base,
       status: 'Warning',
-      message: `Installed plugin v${installed}; unable to determine running plugin version`,
-      fix: 'Ensure repository package.json is readable, then rerun remit doctor',
+      message: `Installed plugin v${installed}; unable to determine the running CLI version`,
+      fix: 'Run remit --version. If it prints unknown, reinstall the remit binary, then rerun remit doctor',
       durationMs: Date.now() - start,
     };
   }

@@ -2,9 +2,22 @@ import { zodToJsonSchema } from '../../utils/json-schema.js';
 import { getActions } from '../../registry.js';
 import { serializeEventCatalog } from '../../events/schemas.js';
 import type { EventCatalog } from '../../events/schemas.js';
+import { VERIFY_RECEIPT_COMMAND } from '../../lifecycle/receipt.js';
 
-/** Accepts a verb name and returns its input and output schemas. */
+/**
+ * Accepts a verb name and returns its input and output schemas.
+ * The store-free `verify-receipt` command is not a registry verb, so its result also holds `storeFree` and its usage line.
+ */
 export function resolveCliActionSchemas(ref: string) {
+  if (ref === VERIFY_RECEIPT_COMMAND.name) {
+    return {
+      actionId: VERIFY_RECEIPT_COMMAND.name,
+      storeFree: VERIFY_RECEIPT_COMMAND.storeFree,
+      usage: VERIFY_RECEIPT_COMMAND.usage,
+      inputSchema: zodToJsonSchema(VERIFY_RECEIPT_COMMAND.inputSchema),
+      outputSchema: zodToJsonSchema(VERIFY_RECEIPT_COMMAND.outputSchema),
+    };
+  }
   const action = getActions().find((entry) => entry.name === ref);
   if (action === undefined) {
     throw new Error(`Unknown verb "${ref}". Run remit --json to list commands.`);

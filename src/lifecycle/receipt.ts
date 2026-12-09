@@ -82,22 +82,26 @@ export function receiptKeyId(publicKeyPem: string): string {
   return createHash('sha256').update(der).digest('hex');
 }
 
-/** One named check of the verifier. */
-export interface ReceiptCheck {
-  readonly name: string;
-  readonly passed: boolean;
-  readonly detail: string;
-}
+/** One check of the verifier: its name, whether it passed, and a detail. */
+export const ReceiptCheckSchema = z.object({
+  name: z.string(),
+  passed: z.boolean(),
+  detail: z.string(),
+}).strict();
+
+export type ReceiptCheck = z.infer<typeof ReceiptCheckSchema>;
 
 /** The verdict of the verifier. `trust` names the root that the signature chains to. */
-export interface ReceiptVerification {
-  readonly valid: boolean;
-  readonly trust: 'pinned-key' | 'embedded-key-only' | 'none';
-  readonly keyId?: string;
-  readonly laterRows: number;
-  readonly laterSettlements: number;
-  readonly checks: readonly ReceiptCheck[];
-}
+export const ReceiptVerificationSchema = z.object({
+  valid: z.boolean(),
+  trust: z.enum(['pinned-key', 'embedded-key-only', 'none']),
+  keyId: z.string().optional(),
+  laterRows: z.number().int(),
+  laterSettlements: z.number().int(),
+  checks: z.array(ReceiptCheckSchema),
+}).strict();
+
+export type ReceiptVerification = z.infer<typeof ReceiptVerificationSchema>;
 
 /** Recomputes every row hash. It returns the first sequence that does not match, or undefined. */
 export function firstChainBreak(chain: readonly ReceiptChainRow[]): number | undefined {
@@ -246,6 +250,23 @@ export const RECEIPT_INVALID_EXIT_CODE = 1;
 export const RECEIPT_USAGE_EXIT_CODE = 2;
 
 const USAGE = 'Usage: remit verify-receipt <file> [--trusted-key <public-key.pem>] [--json]\n';
+
+/**
+ * The descriptor of `remit verify-receipt` for `describe` and the `--json` command list.
+ * The command runs before the registry and opens no store, so it is not a registry verb.
+ */
+export const VERIFY_RECEIPT_COMMAND = {
+  name: 'verify-receipt',
+  description: 'Check a receipt file with no store access. It exits 0 when every check passes, 1 when a check fails, and 2 for a usage error.',
+  usage: USAGE.trim(),
+  storeFree: true,
+  inputSchema: z.object({
+    file: z.string().min(1).describe('The path of the receipt file. It is the first positional argument.'),
+    trustedKey: z.string().min(1).optional().describe('The path of a trusted public key in PEM form. The flag is --trusted-key.'),
+    json: z.boolean().optional().describe('Print the verdict as JSON.'),
+  }).strict(),
+  outputSchema: ReceiptVerificationSchema.extend({ file: z.string() }),
+} as const;
 
 /**
  * Runs `remit verify-receipt`. It reads the receipt file and an optional trusted public key, and opens no store.
