@@ -17,6 +17,7 @@
     "rendered",
     "binding",
     ".claude-plugin",
+    "!.claude-plugin/marketplace.json",
     ".codex-plugin",
     "plugin.json",
     "skills",
