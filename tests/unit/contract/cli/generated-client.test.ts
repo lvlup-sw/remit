@@ -1,6 +1,8 @@
 /**
  * The CLI client addresses a verb by name and calls the action request in process.
  * An unknown name returns UNKNOWN_ACTION and reads no contract file.
+ * The test imports the verb table before the filesystem spy starts, as a packaged binary does.
+ * Thus the ESM loader of Node does not read node_modules/ during the spy.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs';
@@ -8,7 +10,6 @@ import fs from 'node:fs';
 import { getActions } from '../../../../src/registry.js';
 import { contractActionIds, invokeContractAction } from '../../../../src/contract/cli/generated-client.js';
 import type { DispatchContext } from '../../../../src/dispatch/core/dispatch.js';
-// Preload the verb table (like a packaged binary) so Node's ESM loader does not read node_modules/ during the fs spy.
 import '../../../../src/verbs/composite.js';
 
 function enoent(path: unknown): Error {
