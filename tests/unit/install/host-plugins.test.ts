@@ -3,14 +3,15 @@ import { installHostPlugins } from '../../../src/install/host-plugins.js';
 
 type Host = 'claude' | 'codex';
 
-function hosts(options: { codexFails?: boolean; foreignCatalog?: boolean; initiallyDisabled?: boolean; blocksEnable?: boolean } = {}) {
+function hosts(options: { codexFails?: boolean; foreignCatalog?: boolean; organizationCatalog?: boolean; noCatalog?: boolean; initiallyDisabled?: boolean; blocksEnable?: boolean } = {}) {
   const installed = new Set<Host>();
   const disabled = new Set<Host>(options.initiallyDisabled ? ['claude', 'codex'] : []);
   for (const host of disabled) installed.add(host);
   const run = vi.fn((host: Host, args: string[]) => {
     const verb = args.join(' ');
     if (verb === 'plugin marketplace list --json') {
-      const items = [{name: 'lvlup-sw', repo: options.foreignCatalog ? 'example/collision' : 'lvlup-sw/.github'}];
+      const repo = options.foreignCatalog ? 'example/collision' : options.organizationCatalog ? 'lvlup-sw/.github' : 'lvlup-sw/remit';
+      const items = options.noCatalog ? [] : [{name: 'lvlup-sw', repo}];
       return JSON.stringify(host === 'claude' ? items : {marketplaces: items});
     }
     if (verb === 'plugin list --json') {
@@ -62,6 +63,21 @@ describe('remit plugin install', () => {
     opts.codexFails = false;
     expect(await installHostPlugins(['install', '--targets', 'auto'], run)).toBe(0);
     expect(run.mock.calls.filter(([host, args]) => host === 'claude' && args[1] === 'install')).toHaveLength(1);
+  });
+
+  it('adds the public catalog in the Remit repository when no lvlup-sw catalog exists', async () => {
+    const {run, installed} = hosts({noCatalog: true});
+    expect(await installHostPlugins(['install', '--targets', 'claude-code,codex'], run)).toBe(0);
+    expect(run).toHaveBeenCalledWith('claude', ['plugin', 'marketplace', 'add', 'lvlup-sw/remit']);
+    expect(run).toHaveBeenCalledWith('codex', ['plugin', 'marketplace', 'add', 'lvlup-sw/remit']);
+    expect([...installed]).toEqual(['claude', 'codex']);
+  });
+
+  it('keeps an existing organization catalog and adds no second catalog', async () => {
+    const {run, installed} = hosts({organizationCatalog: true});
+    expect(await installHostPlugins(['install', '--targets', 'claude-code,codex'], run)).toBe(0);
+    expect(run.mock.calls.filter(([, args]) => args[2] === 'add')).toEqual([]);
+    expect([...installed]).toEqual(['claude', 'codex']);
   });
 
   it('refuses a same-name foreign marketplace', async () => {

@@ -1,0 +1,21 @@
+{
+  "name": "lvlup-sw",
+  "interface": {
+    "displayName": "LevelUp Software"
+  },
+  "plugins": [
+    {
+      "name": "remit",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/lvlup-sw/remit.git",
+        "ref": "v3.0.2"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

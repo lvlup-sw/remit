@@ -10,12 +10,16 @@ printf '%s\n' '{"version":"0.0.0","metadata":{"compat":{"minBinaryVersion":"0.0.
 printf '%s\n' '{"version":"0.0.0"}' > "$fixture/portable-plugin.json"
 
 cp "$fixture/portable-plugin.json" "$fixture/codex-plugin.json"
+printf '%s\n' '{"plugins":[{"name":"other","source":{"ref":"v1.0.0"},"version":"1.0.0"},{"name":"remit","source":{"source":"url","ref":"v0.0.0"},"version":"0.0.0"}]}' > "$fixture/claude-catalog.json"
+printf '%s\n' '{"plugins":[{"name":"remit","source":{"source":"url","ref":"v0.0.0"}}]}' > "$fixture/codex-catalog.json"
 
 args=(
   --codex-plugin-json "$fixture/codex-plugin.json"
   --package-json "$fixture/package.json"
   --plugin-json "$fixture/plugin.json"
   --portable-plugin-json "$fixture/portable-plugin.json"
+  --claude-catalog-json "$fixture/claude-catalog.json"
+  --codex-catalog-json "$fixture/codex-catalog.json"
 )
 
 if "$repo_root/tools/release/sync-versions.sh" "${args[@]}" --check; then
@@ -28,3 +32,5 @@ jq -e '.version == "9.8.7" and .metadata.compat.minBinaryVersion == "9.8.7"' "$f
 for name in portable-plugin codex-plugin; do
   jq -e '.version == "9.8.7"' "$fixture/$name.json" > /dev/null
 done
+jq -e '.plugins[1].source.ref == "v9.8.7" and .plugins[1].version == "9.8.7" and .plugins[0].source.ref == "v1.0.0"' "$fixture/claude-catalog.json" > /dev/null
+jq -e '.plugins[0].source.ref == "v9.8.7" and (.plugins[0] | has("version") | not)' "$fixture/codex-catalog.json" > /dev/null

@@ -8,6 +8,8 @@
 #     .claude-plugin/plugin.json   .version
 #                                  .metadata.compat.minBinaryVersion
 #     plugin.json                  .version (Agent Plugins manifest)
+#     .claude-plugin/marketplace.json  remit .source.ref and .version
+#     .agents/plugins/marketplace.json remit .source.ref
 #
 # Modes:
 #   default            patch every sink
@@ -33,6 +35,8 @@ PLUGIN_JSON="${REPO_ROOT}/.claude-plugin/plugin.json"
 PACKAGE_JSON="${REPO_ROOT}/package.json"
 PORTABLE_PLUGIN_JSON="${REPO_ROOT}/plugin.json"
 CODEX_PLUGIN_JSON="${REPO_ROOT}/.codex-plugin/plugin.json"
+CLAUDE_CATALOG_JSON="${REPO_ROOT}/.claude-plugin/marketplace.json"
+CODEX_CATALOG_JSON="${REPO_ROOT}/.agents/plugins/marketplace.json"
 CHECK_MODE=false
 
 require_arg() {
@@ -50,6 +54,8 @@ while [[ $# -gt 0 ]]; do
     --package-json)  require_arg "$1" "${2:-}"; PACKAGE_JSON="$2"; shift 2 ;;
     --codex-plugin-json) require_arg "$1" "${2:-}"; CODEX_PLUGIN_JSON="$2"; shift 2 ;;
     --portable-plugin-json)   require_arg "$1" "${2:-}"; PORTABLE_PLUGIN_JSON="$2"; shift 2 ;;
+    --claude-catalog-json) require_arg "$1" "${2:-}"; CLAUDE_CATALOG_JSON="$2"; shift 2 ;;
+    --codex-catalog-json)  require_arg "$1" "${2:-}"; CODEX_CATALOG_JSON="$2"; shift 2 ;;
     --check) CHECK_MODE=true; shift ;;
     --help)
       cat <<HELP
@@ -63,6 +69,8 @@ Options:
   --package-json   PATH    Override the source-of-truth package.json
   --codex-plugin-json PATH       Override the Codex plugin manifest
   --portable-plugin-json PATH    Override the root Agent Plugins manifest
+  --claude-catalog-json PATH     Override the Claude Code plugin catalog
+  --codex-catalog-json PATH      Override the Codex plugin catalog
   --check                  Verify all sinks; exit 1 on drift, do not modify.
   --help                   Show this message.
 
@@ -103,6 +111,17 @@ if [[ "$CHECK_MODE" == "true" ]]; then
     fi
   done
 
+  for file in "$CLAUDE_CATALOG_JSON" "$CODEX_CATALOG_JSON"; do
+    if ! jq -e --arg v "$VERSION" --arg claude "$CLAUDE_CATALOG_JSON" --arg path "$file" '
+      [.plugins[] | select(.name == "remit")] | length == 1 and
+        (.[0].source.ref == ("v" + $v)) and
+        ($path != $claude or .[0].version == $v)
+    ' "$file" > /dev/null; then
+      echo "MISMATCH: $file does not pin remit v$VERSION" >&2
+      ERRORS=$((ERRORS + 1))
+    fi
+  done
+
   if [[ $ERRORS -gt 0 ]]; then
     echo "Version check failed: ${ERRORS} mismatch(es)" >&2
     exit 1
@@ -131,7 +150,18 @@ for file in "$PORTABLE_PLUGIN_JSON" "$CODEX_PLUGIN_JSON"; do
   mv "${file}.tmp" "$file"
 done
 
+jq --arg v "$VERSION" '
+  (.plugins[] | select(.name == "remit")) |= (.source.ref = ("v" + $v) | .version = $v)
+' "$CLAUDE_CATALOG_JSON" > "${CLAUDE_CATALOG_JSON}.tmp"
+mv "${CLAUDE_CATALOG_JSON}.tmp" "$CLAUDE_CATALOG_JSON"
+jq --arg v "$VERSION" '
+  (.plugins[] | select(.name == "remit")) |= (.source.ref = ("v" + $v))
+' "$CODEX_CATALOG_JSON" > "${CODEX_CATALOG_JSON}.tmp"
+mv "${CODEX_CATALOG_JSON}.tmp" "$CODEX_CATALOG_JSON"
+
 echo "Synced version ${VERSION} to:"
 echo "  - ${PLUGIN_JSON#${REPO_ROOT}/} (.version, .metadata.compat.minBinaryVersion)"
 echo "  - ${PORTABLE_PLUGIN_JSON#${REPO_ROOT}/} (.version)"
 echo "  - ${CODEX_PLUGIN_JSON#${REPO_ROOT}/} (.version)"
+echo "  - ${CLAUDE_CATALOG_JSON#${REPO_ROOT}/} (remit .source.ref, .version)"
+echo "  - ${CODEX_CATALOG_JSON#${REPO_ROOT}/} (remit .source.ref)"

@@ -6,7 +6,13 @@ import { z } from 'zod';
 type Host = 'claude' | 'codex';
 type RunHost = (host: Host, args: string[]) => Promise<string> | string;
 const catalog = 'lvlup-sw';
-const source = 'lvlup-sw/.github';
+/** The public catalog in the Remit repository. Each release commit pins the plugin to its own tag. */
+const source = 'lvlup-sw/remit';
+/**
+ * The catalog repositories that can own the `lvlup-sw` name. Members of the organization can have
+ * the private organization catalog under that name. The installer keeps it and does not add a second one.
+ */
+const acceptedSources = [source, 'lvlup-sw/.github'];
 const plugin = 'remit@lvlup-sw';
 const usage = 'Usage: remit plugin install --targets auto|none|codex,claude-code,claude-desktop';
 const marketplace = z.object({
@@ -38,7 +44,9 @@ async function ensureCatalog(host: Host, run: RunHost): Promise<void> {
   const existing = list.find(item => item.name === catalog);
   if (existing) {
     const origin = existing.repo ?? existing.marketplaceSource?.source ?? existing.source;
-    if (![source, `https://github.com/${source}`, `https://github.com/${source}.git`, `git@github.com:${source}.git`].includes(origin ?? '')) {
+    const origins = acceptedSources.flatMap(repo =>
+      [repo, `https://github.com/${repo}`, `https://github.com/${repo}.git`, `git@github.com:${repo}.git`]);
+    if (!origins.includes(origin ?? '')) {
       throw new Error(`The configured ${catalog} marketplace has a different source. Review it in ${host}.`);
     }
     return;

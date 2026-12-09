@@ -4,6 +4,11 @@ All notable changes to Remit are documented in this file. Organized by semver re
 
 ## [Unreleased]
 
+### Plugin catalog
+
+- The Remit repository now holds the public plugin catalog for Claude Code (`.claude-plugin/marketplace.json`) and Codex (`.agents/plugins/marketplace.json`). Each release commit pins the plugin to its own tag.
+- The installers and `remit plugin install` add the `lvlup-sw` catalog from `lvlup-sw/remit`, not from the private `lvlup-sw/.github`. Before, a user outside the organization could not add the catalog, so the plugin step failed. An existing `lvlup-sw` catalog from `lvlup-sw/.github` stays in use.
+
 ### v3.0.0 — Design-intent verification (SOTA pipeline)
 
 - **`analyze-design` + contrastive fork triage:** Inspects source files, existing tests, mockups, and prior settled decisions before build, surfacing only high-leverage behavioral forks as Option A / Option B trade-offs.

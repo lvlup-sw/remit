@@ -20,7 +20,7 @@ npm run build
 bash tests/scripts/sync-versions.test.sh
 ```
 
-Review the version changes in both host manifests, the root manifests and the lockfile. Merge the tested candidate through the normal review process. Record its commit and the signed fresh-install and upgrade results before cutover.
+Review the version changes in both host manifests, the root manifests, both public plugin catalogs and the lockfile. Merge the tested candidate through the normal review process. Record its commit and the signed fresh-install and upgrade results before cutover.
 
 ## Publish the tested commit
 
@@ -38,19 +38,23 @@ Follow the tag's [Release workflow](../../.github/workflows/release.yml). It sig
 
 Codex and Claude install `remit@lvlup-sw` from the release Git tag. Verify that the published tag resolves to the tested commit. Preserve the existing `remit@lvlup-sw` catalog entry through v3.x.
 
-Use an up-to-date clone of `lvlup-sw/.github` at `~/.claude/plugins/marketplaces/lvlup-sw`. Run the sync from the release checkout. The first command commits both catalog changes locally for review.
+The public catalogs are `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` in this repository. `npm run version:sync` pins them to `v${VERSION}` in the release commit, so they go live on `main` with the tag. `remit plugin install` adds this catalog for users who do not have an `lvlup-sw` catalog.
+
+Organization members can keep the private `lvlup-sw/.github` catalog under the same name. Update it after the tag resolves. Use an up-to-date clone of `lvlup-sw/.github` at `~/.claude/plugins/marketplaces/lvlup-sw`. Run the sync from the release checkout. The first command commits both catalog changes locally for review.
 
 ```bash
 bash tools/release/sync-marketplace.sh --no-push
 bash tools/release/sync-marketplace.sh --check
 ```
 
-Publish that catalog commit through the organization's normal review process. Verify the release ref in both published descriptors.
+Publish that catalog commit through the organization's normal review process. Verify the release ref in the public and organization descriptors.
 
 ```bash
-for catalog in .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
-  gh api "repos/lvlup-sw/.github/contents/$catalog" --jq .content |
-    base64 -d | jq -e --arg ref "v${VERSION}" '.plugins[] | select(.name == "remit") | .source.ref == $ref' || exit 1
+for repo in lvlup-sw/remit lvlup-sw/.github; do
+  for catalog in .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
+    gh api "repos/$repo/contents/$catalog" --jq .content |
+      base64 -d | jq -e --arg ref "v${VERSION}" '.plugins[] | select(.name == "remit") | .source.ref == $ref' || exit 1
+  done
 done
 ```
 
