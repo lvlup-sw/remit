@@ -1,20 +1,17 @@
 # Keeps the pinned @lvlup-sw/bifrost-contracts in step with every Bifrost contracts release.
 #
-# Bifrost publishes the contracts package; exarchos consumes it and pins one exact version.
-# When npm's `latest` moves past the pin, this workflow opens one PR that moves the pin and the
+# Bifrost publishes the contracts package; remit consumes it and pins one exact version.
+# When a release moves past the pin, this workflow opens one PR that moves the pin and the
 # lockfile together. Typecheck and tests run on that PR like on any other.
 #
-# Triggers:
-# - schedule: every 15 minutes, so a release is picked up without any cross-repository credential.
-# - repository_dispatch `bifrost-contracts-released` with `client_payload.version`: lets the Bifrost
-#   release open the PR at once, from any credential that can dispatch to this repository.
-# - workflow_dispatch: run now, optionally with an exact version.
+# Triggers (event-driven only; nothing polls, see lvlup-sw/bifrost#498):
+# - repository_dispatch `bifrost-contracts-released` with `client_payload.version`: sent by the
+#   Bifrost contracts publish workflow once both registries accept the release.
+# - workflow_dispatch: run now, optionally with an exact version. Empty means the npm latest tag.
 
 name: Bifrost contracts
 
 on:
-  schedule:
-    - cron: '*/15 * * * *'
   repository_dispatch:
     types: [bifrost-contracts-released]
   workflow_dispatch:
