@@ -61,6 +61,8 @@ if [[ "$CHECK_MODE" == "true" ]]; then
     if ! jq -e --arg v "$VERSION" --arg path "$catalog" '
       .plugins[] | select(.name == "remit") |
       .source.ref == ("v" + $v) and (.source | has("version") | not) and
+        (.source.source != "git-subdir" or
+          .source.path == (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end)) and
         ($path != ".claude-plugin/marketplace.json" or .version == $v)
     ' "$catalog" >/dev/null; then
       echo "DRIFT: $catalog does not pin remit v$VERSION" >&2

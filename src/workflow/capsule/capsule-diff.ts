@@ -75,6 +75,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The value as a record, or an empty record. */
+function asRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
 /** The id of an item, or undefined when the item has no identifying field. */
 function itemKey(item: unknown): string | undefined {
   if (!isRecord(item)) return typeof item === 'string' ? item : undefined;
@@ -94,11 +99,9 @@ function segment(key: string): string {
 /**
  * Replaces each array whose items all have unique keys by an object keyed by those keys.
  * An array of unique strings becomes a set keyed by each string.
- * An empty array becomes an empty object, so a list that loses its last item reports each item as removed.
  */
 function keyed(value: unknown): unknown {
   if (Array.isArray(value)) {
-    if (value.length === 0) return {};
     const entries: [string, unknown][] = [];
     for (const item of value) {
       const key = itemKey(item);
@@ -110,6 +113,24 @@ function keyed(value: unknown): unknown {
   }
   if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, keyed(child)]));
   return value;
+}
+
+/**
+ * Gives an empty array the form of the other side. An empty array against a keyed object becomes an empty object.
+ * Thus a list that loses its last item reports each item as removed. An empty array against an array stays an array.
+ */
+function alignEmpty(before: unknown, after: unknown): [unknown, unknown] {
+  if (Array.isArray(before) && before.length === 0 && isRecord(after)) return [{}, after];
+  if (Array.isArray(after) && after.length === 0 && isRecord(before)) return [before, {}];
+  if (isRecord(before) && isRecord(after)) {
+    const left: Record<string, unknown> = { ...before };
+    const right: Record<string, unknown> = { ...after };
+    for (const key of Object.keys(before)) {
+      if (key in after) [left[key], right[key]] = alignEmpty(before[key], after[key]);
+    }
+    return [left, right];
+  }
+  return [before, after];
 }
 
 /** The task that a path of one section belongs to, or undefined for a shared path. */
@@ -150,8 +171,7 @@ function collapse(path: readonly string[], present: unknown): string[] {
 function sectionEntries(
   section: CapsuleDiffSection, before: unknown, after: unknown, taskIds: ReadonlySet<string>, scope: CapsuleDiffScope,
 ): CapsuleDiffEntry[] {
-  const a = keyed(before);
-  const b = keyed(after);
+  const [a, b] = alignEmpty(keyed(before), keyed(after));
   const delta = diffStates(a ?? {}, b ?? {});
   const entries = new Map<string, CapsuleDiffEntry>();
   const add = (kind: CapsuleDiffEntry['kind'], parts: string[], from?: unknown, to?: unknown): void => {
@@ -226,7 +246,10 @@ function droppedCheck(
     return taskStillPresent(parts[1]) ? `an acceptance check of task ${parts[1]}` : undefined;
   }
   if (section === 'graph' && parts[0] === 'stages' && parts[1] !== undefined) {
-    if (parts[2] === 'reviewContext' && (parts[3] === 'invariantIds' || parts[3] === 'auditInvariantIds') && parts[4] !== undefined && departed.has(parts[4])) return undefined;
+    if (parts[2] === 'reviewContext' && (parts[3] === 'invariantIds' || parts[3] === 'auditInvariantIds')) {
+      const removedIds = parts[4] !== undefined ? [parts[4]] : Object.keys(asRecord(resolve(keyed(before), parts)));
+      if (removedIds.length > 0 && removedIds.every((id) => departed.has(id))) return undefined;
+    }
     const kind = resolve(keyed(before), [...parts.slice(0, 2), 'kind']);
     if (kind === 'verify' || kind === 'critic') return `the ${kind} stage ${parts[1]}`;
   }

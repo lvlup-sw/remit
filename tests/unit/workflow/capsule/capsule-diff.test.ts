@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { diffCapsules, type CapsuleDiffScope } from '../../../../src/workflow/capsule/capsule-diff.js';
 import type { RemitCapsuleV1 } from '../../../../src/contract/capsule/remit-capsule.js';
-import { baseValidCapsule } from '../../../helpers/capsule/remit-capsule-fixtures.js';
+import { baseValidCapsule, profiledValidCapsule } from '../../../helpers/capsule/remit-capsule-fixtures.js';
 
 const ALL_COVERED: CapsuleDiffScope = {
   coveredTasks: new Set(['task-compile', 'task-verify', 'task-middle']),
@@ -127,4 +127,44 @@ describe('capsule diff', () => {
     const diff = diffCapsules(withRule('blocking'), after, ALL_COVERED);
     expect(diff.flags).toEqual([expect.objectContaining({ code: 'CHECK_DROPPED', message: 'The revision drops invariant rule SDLC-3.' })]);
   });
+
+  /** A boundary check list that becomes empty reports a dropped boundary check. Its items have no key, so the list stays an array. */
+  it('BoundaryChecksEmptied_IsADroppedCheck', () => {
+    const before = profiledValidCapsule();
+    const profile = before.settlementContract.verificationProfile;
+    if (profile === undefined || profile.boundaryChecks.length === 0) throw new Error('The fixture has no boundary check');
+    const after = profiledValidCapsule();
+    after.settlementContract.verificationProfile = { ...profile, boundaryChecks: [] };
+    const diff = diffCapsules(before, after, ALL_COVERED);
+    expect(diff.flags.map((flag) => flag.code)).toContain('CHECK_DROPPED');
+  });
+
+  /** A critic stage that loses its whole audit id list to a removed task raises no flag. A list with a remaining rule id still does. */
+  it('AuditIdListOmitted_FollowsTheDepartedRules', () => {
+    const rule = (id: string, paths: readonly string[], taskId?: string) => ({
+      id, summary: id, paths: [...paths], effect: 'blocking' as const, ...(taskId === undefined ? {} : { taskId }),
+      source: { kind: 'design' as const, reference: 'design.md', digest: 'a'.repeat(64) }, enforcement: { mode: 'audit' as const, rubric: 'r' },
+    });
+    const shape = (middle: boolean, audit: readonly string[] | undefined, ids: readonly string[]): RemitCapsuleV1 => {
+      const capsule = middle ? threeTasks() : baseValidCapsule();
+      capsule.graph.tasks = capsule.graph.tasks.map((task) => task.taskId === 'task-middle'
+        ? { ...task, taskContext: { files: ['src/gen/a.ts'], testFiles: [] } } as unknown as typeof task : task);
+      capsule.settlementContract.invariantPolicy = {
+        evaluator: 'invariant-diff-v1', scoped: true,
+        rules: [rule('A-1', ['src/gen/a.ts'], 'task-middle'), rule('S-1', [])].filter((entry) => ids.includes(entry.id)),
+      };
+      capsule.graph.stages = [{
+        kind: 'critic', stageId: 'critic', stepId: 'critic',
+        reviewContext: {
+          acceptance: { rule: 'compute-verdict-v1', maxHigh: 0, blockOnReason: true }, invariantIds: [...ids], resultContractRef: 'critic-result-v1',
+          ...(audit === undefined ? {} : { auditInvariantIds: [...audit] }),
+        },
+      }] as unknown as typeof capsule.graph.stages;
+      return capsule;
+    };
+    expect(diffCapsules(shape(true, ['A-1'], ['A-1', 'S-1']), shape(false, undefined, ['S-1']), ALL_COVERED).flags).toEqual([]);
+    const kept = diffCapsules(shape(true, ['A-1', 'S-1'], ['A-1', 'S-1']), shape(false, undefined, ['S-1']), ALL_COVERED);
+    expect(kept.flags.map((flag) => flag.message)).toContain('The revision drops the critic stage critic.');
+  });
 });
+

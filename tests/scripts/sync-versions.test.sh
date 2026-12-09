@@ -34,3 +34,10 @@ for name in portable-plugin codex-plugin; do
 done
 jq -e '.plugins[1].source == {source:"git-subdir",url:"https://github.com/lvlup-sw/remit.git",path:"plugin",ref:"v9.8.7"} and .plugins[1].version == "9.8.7" and .plugins[0].source.ref == "v1.0.0"' "$fixture/claude-catalog.json" > /dev/null
 jq -e '.plugins[0].source == {source:"git-subdir",url:"https://github.com/lvlup-sw/remit.git",path:"./plugin",ref:"v9.8.7"} and (.plugins[0] | has("version") | not)' "$fixture/codex-catalog.json" > /dev/null
+# A git-subdir source that names another directory fails check mode.
+jq '.plugins[1].source.path = "./missing"' "$fixture/claude-catalog.json" > "$fixture/drift.json"
+cp "$fixture/drift.json" "$fixture/claude-catalog.json"
+if "$repo_root/tools/release/sync-versions.sh" "${args[@]}" --check; then
+  echo "Version check accepted a git-subdir source with another path" >&2
+  exit 1
+fi

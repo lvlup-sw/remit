@@ -115,6 +115,9 @@ if [[ "$CHECK_MODE" == "true" ]]; then
     if ! jq -e --arg v "$VERSION" --arg claude "$CLAUDE_CATALOG_JSON" --arg path "$file" '
       [.plugins[] | select(.name == "remit")] | length == 1 and
         (.[0].source.ref == ("v" + $v)) and
+        (.[0].source | .url == "https://github.com/lvlup-sw/remit.git" and
+          ((.source == "url" and (keys | sort) == ["ref", "source", "url"]) or
+           . == {source: "git-subdir", url: .url, path: (if $path == $claude then "plugin" else "./plugin" end), ref: .ref})) and
         ($path != $claude or .[0].version == $v)
     ' "$file" > /dev/null; then
       echo "MISMATCH: $file does not pin remit v$VERSION" >&2

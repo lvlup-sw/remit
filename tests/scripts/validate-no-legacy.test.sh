@@ -272,6 +272,10 @@ test_release_catalog_sync() (
   jq '.plugins[1].source.ref = "v0"' "$codex" > "$fixture/drift.json"
   cp "$fixture/drift.json" "$codex"
   if sync_catalogs --check; then exit 1; fi
+  # A git-subdir source that names another directory must fail check mode.
+  jq '.plugins[1].source.ref = ("v" + $v) | .plugins[1].source.path = "./missing"' --arg v "$version" "$codex" > "$fixture/drift.json"
+  cp "$fixture/drift.json" "$codex"
+  if sync_catalogs --check; then exit 1; fi
 )
 test_release_catalog_sync
 pass "ReleaseCatalogSync_BothHostsUseTheReleaseTag"
