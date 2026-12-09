@@ -113,3 +113,6 @@ docs/specs
 # the leftover would then read as an untracked source file to every later
 # `git status` check — including the ones other gates make.
 .tmp-primary-owner-census-*.mts
+
+# tools/local-ci/local.sh step artifacts
+ci-out/
