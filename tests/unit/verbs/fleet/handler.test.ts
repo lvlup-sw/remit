@@ -536,24 +536,31 @@ describe('fleet digest and card', () => {
     expect(second.conflicts?.map((conflict) => conflict.file)).toContain('src/a.ts');
   });
 
-  /** A receipt file that arrives between pages, with older rows, does not move the order. The next read from the cursor returns it. */
+  /**
+   * A receipt file that arrives between pages, with older rows, does not move the order. The next read from the cursor returns it.
+   * The arrival time is the later of the modification time and the change time, and the change time is the time of the write.
+   * Thus the modification times are in the future, so the test does not depend on the time of the run.
+   */
   it('HandleFleet_LateReceiptBetweenPages_KeepsThePageOrder', async () => {
     const keys = keyPair();
     const dir = tempDir();
+    const base = Math.ceil(Date.now() / 1000) * 1000 + 3_600_000;
+    const pinned = new Date(base).toISOString();
+    const late = new Date(base + 3_600_000).toISOString();
     const write = (featureId: string, outcome: string, mtime: string): void => {
       const file = path.join(dir, `${featureId}.json`);
       fs.writeFileSync(file, JSON.stringify(receiptOf(featureId, settledRows(featureId, outcome), keys.privateKeyPem, keys.publicKeyPem)));
       fs.utimesSync(file, new Date(mtime), new Date(mtime));
     };
-    write('a', 'settled', '2026-12-08T12:00:00.000Z');
-    write('b', 'settled', '2026-12-08T12:00:00.000Z');
+    write('a', 'settled', pinned);
+    write('b', 'settled', pinned);
     const ctx = storeOf({});
     const first = FleetDataSchema.parse((await handleFleet({ receipts: dir, limit: 1 }, ctx)).data);
-    expect(first).toMatchObject({ truncated: true, nextOffset: 1, until: '2026-12-08T12:00:00.000Z' });
-    write('c', 'deviation-pending', '2026-12-08T13:00:00.000Z');
+    expect(first).toMatchObject({ truncated: true, nextOffset: 1, until: pinned });
+    write('c', 'deviation-pending', late);
     const second = FleetDataSchema.parse((await handleFleet({ receipts: dir, limit: 1, offset: first.nextOffset, until: first.until }, ctx)).data);
     expect([...first.rows, ...second.rows].map((row) => row.featureId)).toEqual(['a', 'b']);
-    expect(second).toMatchObject({ truncated: false, cursor: '2026-12-08T12:00:00.000Z' });
+    expect(second).toMatchObject({ truncated: false, cursor: pinned });
     const next = FleetDataSchema.parse((await handleFleet({ receipts: dir, since: second.cursor ?? undefined }, ctx)).data);
     expect(next.rows.map((row) => [row.featureId, row.attention])).toEqual([['c', 'decision']]);
   });
