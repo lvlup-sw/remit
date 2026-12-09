@@ -32,6 +32,7 @@ import { foldAttribution } from '../../attribution.js';
 import { BOUND_KNOWLEDGE_NOTICE } from '../../../utils/bound-knowledge-notice.js';
 import { EnvelopeSchema } from '../../../contract/schemas/envelope.js';
 import { atomicReplace } from '../../../utils/atomic-write.js';
+import { loadPreparedCustody, selectPreparedAuthority } from '../../../workflow/capsule/prepared-custody.js';
 
 /** Bundle manifest version — bumps if the entry layout changes. */
 const EXPORT_FORMAT_VERSION = 1;
@@ -343,6 +344,20 @@ function findDanglingIntent(events: readonly WorkflowEvent[]): DanglingIntent | 
 }
 
 /**
+ * The directory that artifact references resolve against: the checkout that the latest prepared capsule pins.
+ * A workflow with no readable prepared capsule uses `fallback`. Thus the bundle does not depend on the shell directory of the call.
+ */
+async function artifactBaseDir(featureId: string, events: readonly WorkflowEvent[], store: RunBundleStore, fallback: string): Promise<string> {
+  try {
+    const selection = selectPreparedAuthority(events, featureId);
+    if (selection === undefined) return fallback;
+    return (await loadPreparedCustody(selection, store)).capsule.settlementContract.scope?.checkout ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Write a diagnostic zip bundle of one workflow.
  *
  * An unknown featureId returns `workflowExists: false`, with no zip and no event, because the
@@ -398,7 +413,8 @@ export async function handleViewExport(
 
   const domainEvents = events.filter((e) => !EXPORT_EVENT_TYPES.has(e.type));
   const storedBundles = await collectStoredBundles(domainEvents, eventStore.bundleStore);
-  const bundle = buildExportBundle(featureId, domainEvents, baseDir, storedBundles);
+  const artifactDir = await artifactBaseDir(featureId, domainEvents, eventStore.bundleStore, baseDir);
+  const bundle = buildExportBundle(featureId, domainEvents, artifactDir, storedBundles);
   const zipBytes = await zipBundle(bundle.entries);
   const contentHash = sha256(zipBytes);
 

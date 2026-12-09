@@ -765,10 +765,19 @@ async function trackedBlobId(full: string, oid: string, budget: number): Promise
   } finally { await file.close(); }
 }
 
+/** The refusal of a tree entry that the clean-tree check does not support. It names the path and the mode. */
+function unsupportedEntryRefusal(record: string): string {
+  const [, mode, path] = /^(\d{6}) [a-z]+ [a-f0-9]+\t(.+)$/s.exec(record) ?? [];
+  return mode === undefined || path === undefined
+    ? 'The checkout tree holds an entry that the clean-tree check does not support.'
+    : `The checkout tree holds an entry that the clean-tree check does not support: ${path} (mode ${mode}).`;
+}
+
 /**
  * The refusal of a tree that differs from its exact head, or undefined for a clean tree.
  * The closed listings compare the index with the head tree and find untracked paths. Each listing is bounded and decodes as strict UTF-8.
- * Each tracked file is hashed in this process, so no checkout filter runs. A missing file, a mode change, an unsupported entry or a tree beyond the bounds refuses.
+ * Each tracked file is hashed in this process, so no checkout filter runs. A symbolic link is compared by the blob ID of its target.
+ * A missing file, a mode change, an unsupported entry or a tree beyond the bounds refuses.
  */
 async function uncommittedTreeRefusal(reads: ObserverReads, gitDir: string, checkout: string, head: string): Promise<string | undefined> {
   const tree = nulRecords(await reads.treeListing(gitDir, checkout, head));
@@ -777,16 +786,23 @@ async function uncommittedTreeRefusal(reads: ObserverReads, gitDir: string, chec
   if (tree.length > CLEAN_TREE_ENTRIES) return 'The checkout tree exceeds the bounds of the clean-tree check.';
   const entries: { readonly path: string; readonly mode: string; readonly oid: string }[] = [];
   for (const record of tree) {
-    const match = /^(100644|100755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t(.+)$/s.exec(record);
+    const match = /^(100644|100755|120000) blob ([a-f0-9]{40}|[a-f0-9]{64})\t(.+)$/s.exec(record);
     const [, mode, oid, path] = match ?? [];
-    if (mode === undefined || oid === undefined || path === undefined) return 'The checkout tree holds an entry that the clean-tree check does not support.';
+    if (mode === undefined || oid === undefined || path === undefined) return unsupportedEntryRefusal(record);
     entries.push({ path, mode, oid });
   }
   const expected = entries.map(entry => `${entry.mode} ${entry.oid} 0\t${entry.path}`).sort();
   if (untracked.length > 0 || verificationValueDigest([...index].sort()) !== verificationValueDigest(expected)) return UNCOMMITTED_TREE_MESSAGE;
   let budget = CLEAN_TREE_BYTES;
   for (const entry of entries) {
-    const blob = await trackedBlobId(join(checkout, entry.path), entry.oid, budget);
+    const full = join(checkout, entry.path);
+    if (entry.mode === SYMLINK_MODE) {
+      const link = await symlinkBlobId(full, entry.oid, budget);
+      if (link === undefined || link.id !== entry.oid) return UNCOMMITTED_TREE_MESSAGE;
+      budget -= link.size;
+      continue;
+    }
+    const blob = await trackedBlobId(full, entry.oid, budget);
     if (blob === undefined || blob.id !== entry.oid || blob.executable !== (entry.mode === '100755')) return UNCOMMITTED_TREE_MESSAGE;
     budget -= blob.size;
   }
@@ -794,15 +810,23 @@ async function uncommittedTreeRefusal(reads: ObserverReads, gitDir: string, chec
 }
 
 /**
+ * The refusal of one observed checkout whose closed listings do not show a clean tree at its exact head, or undefined for a clean tree.
+ * It runs no status and no checkout filter. A failed listing gives a refusal that says so.
+ */
+export async function closedListingTreeRefusal(reads: ObserverReads, gitDir: string, checkout: string, head: string): Promise<string | undefined> {
+  try {
+    return await uncommittedTreeRefusal(reads, gitDir, checkout, head);
+  } catch {
+    return 'The closed Git listings of the checkout could not be read.';
+  }
+}
+
+/**
  * True when the closed listings show a clean tree at the exact head of one observed checkout. It runs no status and no checkout filter.
- * The durable gate producer uses it for a selected coordinate checkout. A failed listing, an unsupported entry or a tree beyond the bounds gives false.
+ * A failed listing, an unsupported entry or a tree beyond the bounds gives false.
  */
 export async function closedListingCleanTree(reads: ObserverReads, gitDir: string, checkout: string, head: string): Promise<boolean> {
-  try {
-    return await uncommittedTreeRefusal(reads, gitDir, checkout, head) === undefined;
-  } catch {
-    return false;
-  }
+  return await closedListingTreeRefusal(reads, gitDir, checkout, head) === undefined;
 }
 
 /** One path of a checkout that differs from its exact head. A tracked path with a regular working file names the blob ID of that file. */
