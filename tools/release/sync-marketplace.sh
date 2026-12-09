@@ -60,9 +60,9 @@ if [[ "$CHECK_MODE" == "true" ]]; then
   for catalog in "${CATALOGS[@]}"; do
     if ! jq -e --arg v "$VERSION" --arg path "$catalog" '
       .plugins[] | select(.name == "remit") |
-      .source.ref == ("v" + $v) and (.source | has("version") | not) and
-        (.source.source != "git-subdir" or
-          .source.path == (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end)) and
+      .source.ref == ("v" + $v) and
+        (.source | (.source == "url" and (keys | sort) == ["ref", "source", "url"]) or
+          . == {source: "git-subdir", url: .url, path: (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end), ref: .ref}) and
         ($path != ".claude-plugin/marketplace.json" or .version == $v)
     ' "$catalog" >/dev/null; then
       echo "DRIFT: $catalog does not pin remit v$VERSION" >&2
