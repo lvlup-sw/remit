@@ -330,11 +330,17 @@ function compilerSemantics(capsule: RemitCapsuleV1): CapsuleReferenceViolation[]
     const blockers = incoming.get(task.taskId) ?? [];
     bases.add(JSON.stringify([verification.baseRef, verification.baseCommit]));
     const result = capsule.contracts.taskResults[task.taskId];
-    if (context.taskId !== task.taskId || context.title !== task.title || context.resultContractRef !== task.taskId
-        || result === undefined || JSON.stringify(context.blockedBy) !== JSON.stringify(blockers)
-        || context.riskTier !== verification.riskTier || context.boundaryTouching !== verification.boundaryTouching
-        || context.source.digest !== sources[0]?.digest) {
-      fail(task.taskId, at, 'The context must match its task, blockers, source, result contract and verification terms.');
+    const mismatched = [
+      ...(context.taskId !== task.taskId ? ['taskId'] : []),
+      ...(context.title !== task.title ? ['title'] : []),
+      ...(context.resultContractRef !== task.taskId || result === undefined ? ['resultContractRef'] : []),
+      ...(JSON.stringify(context.blockedBy) !== JSON.stringify(blockers) ? ['blockedBy'] : []),
+      ...(context.riskTier !== verification.riskTier ? ['riskTier'] : []),
+      ...(context.boundaryTouching !== verification.boundaryTouching ? ['boundaryTouching'] : []),
+      ...(context.source.digest !== sources[0]?.digest ? ['source.digest'] : []),
+    ];
+    if (mismatched.length > 0) {
+      fail(task.taskId, at, `The context must match its task, blockers, source, result contract and verification terms. These fields differ: ${mismatched.join(', ')}.`);
     }
     const span = context.source.span;
     if (span.end <= span.start || span.endLine < span.startLine) fail(task.taskId, at, 'The source span must be nonempty and ordered.');

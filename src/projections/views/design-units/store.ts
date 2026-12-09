@@ -220,7 +220,9 @@ export function foldPreparedUnits(
     const old = known.get(unit.reference);
     if (old !== undefined && old.digest !== unit.digest) {
       if (validateApproval) throw new DesignUnitApprovalError(
-        `The approved text of ${unit.reference} changed. Record a design revision before preparing the change.`,
+        `The approved text of ${unit.reference} changed. Record a design revision before preparing the change: ` +
+        'settle a batch with an invalidated-assumption deviation for the affected task, then accept it with settle --decisions. ' +
+        'Or start a new workflow whose plan names the changed units in supersedes.',
       );
       return old;
     }

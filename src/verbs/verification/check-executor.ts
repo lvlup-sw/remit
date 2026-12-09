@@ -28,7 +28,7 @@ import { ContentDigestV1Schema } from '../../workflow/admission/types.js';
 import type { CommandResult } from '../pure/static-analysis.js';
 import type { ToolResult } from '../../format.js';
 import {
-  closedListingCleanTree, HostedAdequacyPending, hostedPendingResult, storedEvidenceReplay, storedEvidenceWithoutObservation,
+  closedListingCleanTree, closedListingTreeRefusal, HostedAdequacyPending, hostedPendingResult, storedEvidenceReplay, storedEvidenceWithoutObservation,
 } from '../gates/gate-runner.js';
 import { observeCurrentCheckout, type CurrentCheckoutRead, type ProfiledGateArgs } from '../gates/gate-utils.js';
 import { withDisposableCopy } from './disposable-copy.js';
@@ -610,9 +610,8 @@ export const runApprovedCheck: CheckExecutor = async <T>(request: ApprovedCheckR
   const read = await observeWorkingDirectory(request);
   if (read.kind === 'refused' && storedEvidenceReplay()) throw storedEvidenceWithoutObservation(`This operation has stored evidence, and no check observation of it can be read: ${read.reason}`);
   if (read.kind === 'refused') return read;
-  if (!await cleanAt(read)) {
-    return { kind: 'refused', reason: 'The working directory has uncommitted changes. Commit them first, then run the check again.' };
-  }
+  const dirty = await closedListingTreeRefusal(read.reads.observer.reads, read.gitDir, read.checkout, read.head);
+  if (dirty !== undefined) return { kind: 'refused', reason: dirty };
   const requestKey = verificationValueDigest({
     version: 1, operation: request.operation, operationId: request.integration?.attempt ?? operationId, streamId: request.streamId ?? null,
     ...(request.phaseAttemptId === undefined ? {} : { phaseAttemptId: request.phaseAttemptId }), taskId: request.taskId ?? null, checkout: read.checkout, repository: read.repository, head: read.head,

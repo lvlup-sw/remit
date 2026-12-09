@@ -14,6 +14,9 @@ code here is TypeScript like `src/`, and none of it is in the tarball.
 - `ci/` — the Buildkite pull request lane. `pr-lane.mjs` runs the `static` or
   `tests` suite that the protected worker in `lvlup-sw/.github` starts, and
   `pr-lane.json` lists its steps and maps each `ci.yml` step to one of them.
+- `local-ci/` — runs the steps of `.buildkite/pipeline.yml` on your machine,
+  on the tested merge and in the CI image. It is outside `ci/` because a
+  change under `ci/` puts the PR lane in full mode.
 - `conformance/` — a real package with its own tsconfig, holding the censuses
   that audit the product's contracts. Its suites are co-located under `src/`
   because that is the directory the `conformance` vitest project collects.

@@ -16,7 +16,14 @@ npm run typecheck      # tsc --noEmit, root, tools/conformance and tests
 npm run build:skills   # render content/ → rendered/
 npm run render:guard   # CI: fails if rendered/ drifts from content/
 npm run ci:pr:static -- --base origin/main --dry-run   # plan the Buildkite PR lane (also ci:pr:tests)
+bash tools/local-ci/local.sh   # run the Buildkite PR steps on the tested merge, in the CI image (--list, --step KEY)
 ```
+
+Before `/bk`, run `bash tools/local-ci/local.sh`. It merges HEAD onto `origin/main` and runs each step of
+`.buildkite/pipeline.yml` in its CI image, so Node, Bun, pwsh and a fresh `npm ci` match CI. A
+run on the host does not: `test:run` is only the `unit` project, the host toolchain differs, and
+a shared `node_modules` can be stale. The CI `core` run stops at its first failure, so one red
+test can hide others. Use `--step tests` to run one step.
 
 The `process` tier runs the `remit` binary on PATH. To test the working tree, build it and put
 `dist/bin/remit-<os>-<arch>` on PATH as `remit`. The PR lane does this for you.

@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { contentDigest } from '../../../../src/contract/capsule/capsule-digest.js';
-import { resolveCapsuleReferences } from '../../../../src/contract/capsule/capsule-references.js';
+import { resolveCapsuleReferences, resolvePreparedCapsuleReferences } from '../../../../src/contract/capsule/capsule-references.js';
 import { RemitCapsuleV1Schema } from '../../../../src/contract/capsule/remit-capsule.js';
 import { DesignRevisedData, type DesignRevised } from '../../../../src/events/schemas.js';
 import { bindCatalogInvariants } from '../../../../src/verbs/prepare/bind-authority.js';
@@ -894,4 +894,19 @@ describe('the stage list of a compilation', () => {
     expect(compileDelegationCapsule(input({ catalogInvariants: criticCatalogInvariants })).ok).toBe(true);
   });
 
+});
+
+describe('prepared task context terms', () => {
+  /** A context that differs from its task names each field that differs, so an overlay refusal says what to fix. */
+  it('PreparedContext_DifferentTitleAndRisk_NamesEachField', () => {
+    const outcome = compileDelegationCapsule(input());
+    if (!outcome.ok) throw new Error(JSON.stringify(outcome));
+    const { capsule } = outcome;
+    const [first, ...rest] = capsule.graph.tasks;
+    if (first?.taskContext === undefined) throw new Error('The compiled capsule has no task context');
+    const riskTier = first.taskContext.riskTier === 'high' ? 'low' as const : 'high' as const;
+    const changed = { ...capsule, graph: { ...capsule.graph, tasks: [{ ...first, taskContext: { ...first.taskContext, title: 'Another title', riskTier } }, ...rest] } };
+    const messages = resolvePreparedCapsuleReferences(changed).violations.map((violation) => violation.message);
+    expect(messages).toContain('The context must match its task, blockers, source, result contract and verification terms. These fields differ: title, riskTier.');
+  });
 });

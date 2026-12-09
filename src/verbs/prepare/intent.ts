@@ -59,6 +59,12 @@ const intentFields = {
   }).strict().optional(),
 };
 
+/**
+ * A base name of 7 to 64 hexadecimal characters. It names a commit, not a branch.
+ * The integration ref of a workflow is the branch of its base, so bootstrap refuses such a name.
+ */
+const COMMIT_LIKE_BASE = /^[0-9a-f]{7,64}$/i;
+
 export const PrepareIntentSchema = z.discriminatedUnion('mode', [
   z.object({
     mode: z.literal('bootstrap'),
@@ -74,6 +80,13 @@ export const PrepareIntentSchema = z.discriminatedUnion('mode', [
     ...intentFields,
   }).strict(),
 ]).superRefine((intent, ctx) => {
+  if (intent.mode === 'bootstrap' && COMMIT_LIKE_BASE.test(intent.baseRef)) {
+    ctx.addIssue({
+      code: 'custom', path: ['baseRef'],
+      message: `baseRef '${intent.baseRef}' looks like a commit ID, not a branch. Settle checks the integration branch ` +
+        `refs/heads/${intent.baseRef}, so pass the name of the branch that the tasks fork from.`,
+    });
+  }
   if (intent.refactor !== undefined && intent.workflowType !== undefined && intent.workflowType !== 'refactor') {
     ctx.addIssue({ code: 'custom', path: ['refactor'], message: 'Refactor terms require the refactor workflow type.' });
   }

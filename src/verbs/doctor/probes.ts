@@ -27,6 +27,7 @@ import { resolveVerificationRuntime } from '../../config/test-runtime-resolver.j
 import { resolveVerificationPolicy } from '../../workflow/verification-policy-resolver.js';
 import { resolveConfig, type ResolvedProjectConfig } from '../../config/resolve.js';
 import type { RiskTier } from '../../workflow/verification-policy.js';
+import { readRemitBuildFacts } from '../../install/install-skills.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -307,7 +308,13 @@ async function defaultInstalledPluginVersion(): Promise<string | null> {
   return null;
 }
 
+/**
+ * The version of the running CLI. A compiled binary uses the version that the build inlined, so it does not depend on the current directory.
+ * A run from source reads the `package.json` above the current directory.
+ */
 async function defaultRunningVersion(): Promise<string | null> {
+  const built = readRemitBuildFacts().version;
+  if (built !== undefined) return built;
   const root = await findRepoRoot('package.json');
   if (root === null) return null;
   return readPackageVersion(join(root, 'package.json'));

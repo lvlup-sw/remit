@@ -543,8 +543,9 @@ async function requireBoundTree(input: z.infer<typeof ExecuteIntentInputSchema>)
   if (coordinate === undefined) throw new Error('Missing coordinate');
   const treePath = input.args.worktreePath;
   if (typeof treePath !== 'string') throw new Error('Missing bound checkout');
-  if (await observeSelectedCheckout(treePath, coordinate) === undefined) {
-    throw new Error('Bound checkout is unavailable, changed or dirty; restore it before resuming');
+  const selected = await observeSelectedCheckout(treePath, coordinate);
+  if (selected.kind === 'refused') {
+    throw new Error(`Bound checkout is unavailable, changed or dirty; restore it before resuming. ${selected.reason}`);
   }
 }
 

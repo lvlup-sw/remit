@@ -345,3 +345,16 @@ describe('resolveInvariantsCatalog — registration gating (DR-31 / T-43)', () =
     }
   });
 });
+
+describe('plugin running version', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A compiled binary reports the version that the build inlined, not the package.json above the current directory. */
+  it('RunningVersion_InlinedBuildVersion_WinsOverPackageJson', async () => {
+    vi.stubGlobal('REMIT_BUILD_VERSION', '9.9.9');
+    expect(await buildProbes(fakeContext()).plugin.runningVersion()).toBe('9.9.9');
+  });
+});
+

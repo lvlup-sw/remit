@@ -12,7 +12,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
-import { chmod, readFile, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
@@ -295,6 +295,38 @@ describe('runDurableGateProducer — the selected coordinate checkout', () => {
     const { result, calls } = await runSelected(task, coordinateOf(task));
 
     expect(result.error?.code).toBe('TASK_COORDINATE_REFUSED');
+    expect(calls).toBe(0);
+  });
+
+  /** A committed symbolic link is compared by its target. A clean checkout with a link passes. */
+  it.skipIf(process.platform === 'win32')('SelectedCheckout_CommittedSymlink_Passes', async () => {
+    const task = await taskCheckout();
+    await mkdir(path.join(task.checkout, 'linked'));
+    await symlink('../answer.txt', path.join(task.checkout, 'linked', 'answer.txt'));
+    await git(task.checkout, 'add', '-A');
+    await git(task.checkout, 'commit', '-q', '-m', 'link');
+    const linked = { ...task, head: await git(task.checkout, 'rev-parse', 'HEAD') };
+
+    const { result, calls } = await runSelected(linked, coordinateOf(linked));
+
+    expect(result.success, JSON.stringify(result.error ?? null)).toBe(true);
+    expect(calls).toBe(1);
+  });
+
+  /** A committed symbolic link whose target changed refuses, and the refusal says that the checkout has uncommitted changes. */
+  it.skipIf(process.platform === 'win32')('SelectedCheckout_RetargetedSymlink_RefusesWithTheReason', async () => {
+    const task = await taskCheckout();
+    await symlink('answer.txt', path.join(task.checkout, 'alias.txt'));
+    await git(task.checkout, 'add', '-A');
+    await git(task.checkout, 'commit', '-q', '-m', 'link');
+    const linked = { ...task, head: await git(task.checkout, 'rev-parse', 'HEAD') };
+    await unlink(path.join(linked.checkout, 'alias.txt'));
+    await symlink('other.txt', path.join(linked.checkout, 'alias.txt'));
+
+    const { result, calls } = await runSelected(linked, coordinateOf(linked));
+
+    expect(result.error?.code).toBe('TASK_COORDINATE_REFUSED');
+    expect(result.error?.message).toContain('uncommitted changes');
     expect(calls).toBe(0);
   });
 

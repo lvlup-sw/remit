@@ -49,11 +49,12 @@ export interface DisposableCopySource {
   readonly reads: Pick<ConstrainedGitReads, 'treeListing' | 'blobs'>;
 }
 
-/** One regular file of the head tree. */
+/** One regular file or symbolic link of the head tree. */
 interface CopyEntry {
   readonly path: string;
   readonly oid: string;
   readonly executable: boolean;
+  readonly link: boolean;
 }
 
 /** True for a tree path that stays inside the copy and names no Git directory. */
@@ -62,17 +63,53 @@ function safeTreePath(path: string): boolean {
     && path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part.toLowerCase() !== '.git');
 }
 
-/** The regular files of one commit tree. A link, a submodule, an unsafe path or a tree beyond the bounds refuses. */
+/**
+ * True when the target of the link at `path` stays inside the copy. The target is relative and names no Git directory.
+ * Each step of its resolution stays inside the root, and no step before the last passes through another link of the tree.
+ * Thus each link of the copy resolves inside the copy, also through a chain of links.
+ */
+function containedLinkTarget(path: string, target: string, links: ReadonlySet<string>): boolean {
+  if (target === '' || target.startsWith('/') || target.includes('\\') || /^[a-z]:/i.test(target) || /[\x00]/.test(target)) return false;
+  const resolved = path.split('/').slice(0, -1);
+  const parts = target.split('/').filter(part => part !== '' && part !== '.');
+  for (const [index, part] of parts.entries()) {
+    if (part === '..') {
+      if (resolved.pop() === undefined) return false;
+      continue;
+    }
+    if (part.toLowerCase() === '.git') return false;
+    resolved.push(part);
+    if (index < parts.length - 1 && links.has(resolved.join('/'))) return false;
+  }
+  return resolved.length > 0;
+}
+
+/** The regular files and links of one commit tree. A submodule, an unsafe path or a tree beyond the bounds refuses. */
 async function treeEntries(source: DisposableCopySource, commit: string): Promise<readonly CopyEntry[]> {
   const records = new TextDecoder('utf-8', { fatal: true }).decode(await source.reads.treeListing(source.gitDir, source.checkout, commit)).split('\0');
   if (records.pop() !== '' || records.length > MAXIMUM_COPY_ENTRIES) throw new Error('The tree exceeds the bounds of a disposable copy');
   return records.map((record) => {
-    const [, mode, oid, path] = /^(100644|100755) blob ([a-f0-9]{40}|[a-f0-9]{64})\t(.+)$/s.exec(record) ?? [];
+    const [, mode, oid, path] = /^(100644|100755|120000) blob ([a-f0-9]{40}|[a-f0-9]{64})\t(.+)$/s.exec(record) ?? [];
     if (mode === undefined || oid === undefined || path === undefined || !safeTreePath(path)) {
-      throw new Error('The tree holds an entry that a disposable copy does not support');
+      throw new Error(`The tree holds an entry that a disposable copy does not support: ${record.split('\t').slice(1).join('\t')}`);
     }
-    return { path, oid, executable: mode === '100755' };
+    return { path, oid, executable: mode === '100755', link: mode === '120000' };
   });
+}
+
+/**
+ * Write one link of the copy. A target that leaves the copy refuses.
+ * On win32 the target is written as a regular file, as Git does for a checkout with no symbolic links.
+ */
+async function writeLink(copy: string, entry: CopyEntry, bytes: Buffer, links: ReadonlySet<string>): Promise<void> {
+  const target = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  if (!containedLinkTarget(entry.path, target, links)) {
+    throw new Error(`The tree holds a link whose target leaves a disposable copy: ${entry.path}`);
+  }
+  const full = join(copy, entry.path);
+  await mkdir(dirname(full), { recursive: true });
+  if (process.platform === 'win32') await writeFile(full, bytes, { flag: 'wx', mode: 0o644 });
+  else await symlink(target, full);
 }
 
 /** True when a path exists, without following a final link. */
@@ -121,7 +158,13 @@ export async function buildDisposableCopy(source: DisposableCopySource): Promise
   const blobs = await source.reads.blobs(source.gitDir, source.checkout, [...new Set(entries.map(entry => entry.oid))], MAXIMUM_COPY_BYTES);
   const copy = await realpath(await mkdtemp(join(os.tmpdir(), DISPOSABLE_COPY_PREFIX)));
   try {
-    for (const entry of entries) {
+    const links = new Set(entries.filter(entry => entry.link).map(entry => entry.path));
+    for (const entry of entries.filter(entry => entry.link)) {
+      const bytes = blobs.get(entry.oid);
+      if (bytes === undefined) throw new Error('A blob of the copied tree is missing');
+      await writeLink(copy, entry, bytes, links);
+    }
+    for (const entry of entries.filter(entry => !entry.link)) {
       const bytes = blobs.get(entry.oid);
       if (bytes === undefined) throw new Error('A blob of the copied tree is missing');
       const target = join(copy, entry.path);
