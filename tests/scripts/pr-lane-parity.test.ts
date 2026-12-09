@@ -271,7 +271,7 @@ describe('pull request lane selection', () => {
     expect(releaseSite.map((step) => step.id)).not.toContain('outcome');
     expect(releaseSite.find((step) => step.id === 'unit')?.run).not.toContain(installer);
     expect(releaseSite.find((step) => step.id === 'unit')?.run).toContain('tests/scripts/release-workflow.test.ts');
-    for (const input of ['tools/release/get-remit.sh', 'tools/release/get-remit.ps1', 'src/install/release/installer-verify.ts']) {
+    for (const input of ['tools/release/get-remit.sh', 'tools/release/get-remit.ps1', 'src/install/release/installer-verify.ts', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', 'plugin.json', 'AGENTS.md']) {
       const selected = plan([input], []);
       expect(selected.find((step) => step.id === 'unit')?.run).toContain(installer);
     }

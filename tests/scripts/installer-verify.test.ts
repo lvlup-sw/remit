@@ -535,7 +535,8 @@ describe('DR-20 — the installers consume the signed release manifest', () => {
   /**
    * `files[]` holds no negation for fixtures or tests, so this check of the tarball is the only defense.
    * A shipped root that carries test-only paths fails here by name.
-   * The floor on the file count stops a vacuous pass on an empty or unparsed pack.
+   * Each packed path must sit under a root of `files[]`, and no path that `files[]` negates can ship.
+   * The floor on the file count stops a vacuous pass on an empty or unparsed pack. It is not an exact count, so a new file under a shipped root passes.
    * On Windows, the spawn uses a shell, because Node refuses to spawn a `.cmd` shim without one (CVE-2024-27980).
    */
   it('npm pack ships dist/release-verify.js and not the test fixtures', async () => {
@@ -550,9 +551,20 @@ describe('DR-20 — the installers consume the signed release manifest', () => {
       JSON.parse(packed.stdout) as ReadonlyArray<{ files: ReadonlyArray<{ path: string }> }>
     )[0]?.files.map((f) => f.path.replace(/\\/g, '/'));
     expect(files).toBeDefined();
-    expect(files).toContain('dist/release-verify.js');
+    for (const required of ['package.json', 'dist/release-verify.js', 'plugin.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', 'AGENTS.md']) {
+      expect(files).toContain(required);
+    }
+    expect(files!.length).toBeGreaterThan(20);
 
-    expect(files).toHaveLength(41);
+    const entries = (JSON.parse(readFileSync(join(packageCopyRoot(), 'package.json'), 'utf8')) as { files?: string[] }).files ?? [];
+    const roots = entries.filter((entry) => !entry.startsWith('!'));
+    const negated = entries.filter((entry) => entry.startsWith('!')).map((entry) => entry.slice(1));
+    const outside = files!.filter(
+      (f) => f !== 'package.json' && !roots.some((root) => f === root || f.startsWith(`${root}/`)),
+    );
+    expect(outside, `packed paths outside every files[] root: ${outside.join(', ')}`).toEqual([]);
+    const negatedShipped = files!.filter((f) => negated.includes(f));
+    expect(negatedShipped, `packed paths that files[] negates: ${negatedShipped.join(', ')}`).toEqual([]);
     const leaked = files!.filter(
       (f) => /(^|\/)(test-fixtures|trigger-tests)\//.test(f) || /\.test\.(ts|sh|ps1)$/.test(f),
     );

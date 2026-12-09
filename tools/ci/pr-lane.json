@@ -89,7 +89,11 @@
       "tools/release/get-remit.ps1",
       "tools/release/pin-trust-root.mjs",
       "tools/audit/test-fixtures/release-fixture.ts",
-      "tests/scripts/installer-verify.test.ts"
+      "tests/scripts/installer-verify.test.ts",
+      ".claude-plugin/**",
+      ".codex-plugin/**",
+      "plugin.json",
+      "AGENTS.md"
     ],
     "forcedCore": [
       "tests/unit/architecture/**",
