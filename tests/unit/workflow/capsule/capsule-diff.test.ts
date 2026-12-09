@@ -84,4 +84,47 @@ describe('capsule diff', () => {
     expect(diff.flags).toEqual([expect.objectContaining({ code: 'SCOPE_ESCAPE', taskId: 'task-compile' })]);
     expect(diff.sections.graph).toContainEqual(expect.objectContaining({ path: 'tasks.task-verify.title', deviationIds: ['dev:1'] }));
   });
+
+  /**
+   * A revision that removes a task also removes the checks that only that task brought in.
+   * These are its acceptance lines, its own rule, a path rule that no remaining task touches, and their critic review ids.
+   * A path rule that a remaining task still touches stays a dropped check.
+   */
+  it('RemovedTask_TakesItsOwnChecks_ButNotASharedPathRule', () => {
+    const rule = (id: string, paths: readonly string[], taskId?: string) => ({
+      id, summary: id, paths: [...paths], effect: 'blocking' as const, ...(taskId === undefined ? {} : { taskId }),
+      source: { kind: 'design' as const, reference: 'design.md', digest: 'a'.repeat(64) }, enforcement: { mode: 'check' as const, tree: '{}' },
+    });
+    const critic = (ids: readonly string[]) => ({
+      kind: 'critic', stageId: 'critic', stepId: 'critic',
+      reviewContext: { acceptance: { rule: 'compute-verdict-v1', maxHigh: 0, blockOnReason: true }, invariantIds: [...ids], resultContractRef: 'critic-result-v1' },
+    });
+    const shape = (middle: boolean, verifyFiles: readonly string[], ruleIds: readonly string[]): RemitCapsuleV1 => {
+      const capsule = middle ? threeTasks() : baseValidCapsule();
+      capsule.graph.tasks = capsule.graph.tasks.map((task) => {
+        if (task.taskId === 'task-middle') return { ...task, taskContext: { files: ['src/gen/a.ts'], testFiles: [], acceptance: ['gen passes'] } } as unknown as typeof task;
+        if (task.taskId === 'task-verify') return { ...task, taskContext: { files: [...verifyFiles], testFiles: [] } } as unknown as typeof task;
+        return task;
+      });
+      const all = [rule('P-1', ['src/gen/a.ts'], 'task-middle'), rule('S-1', []), rule('U-5', ['src/gen/**'])];
+      capsule.settlementContract.invariantPolicy = { evaluator: 'invariant-diff-v1', scoped: true, rules: all.filter((entry) => ruleIds.includes(entry.id)) };
+      capsule.graph.stages = [critic(ruleIds)] as unknown as typeof capsule.graph.stages;
+      return capsule;
+    };
+
+    const removed = diffCapsules(shape(true, ['src/app.ts'], ['P-1', 'S-1', 'U-5']), shape(false, ['src/app.ts'], ['S-1']), ALL_COVERED);
+    expect(removed.flags).toEqual([]);
+
+    const shared = diffCapsules(shape(true, ['src/gen/b.ts'], ['P-1', 'S-1', 'U-5']), shape(false, ['src/gen/b.ts'], ['S-1']), ALL_COVERED);
+    expect(shared.flags.map((flag) => flag.message)).toEqual(expect.arrayContaining(['The revision drops invariant rule U-5.']));
+    expect(shared.flags.map((flag) => flag.message)).not.toContain('The revision drops invariant rule P-1.');
+  });
+
+  /** A policy that loses its last rule reports the rule as dropped. */
+  it('LastRuleRemoved_IsADroppedCheck', () => {
+    const after = withRule('blocking');
+    after.settlementContract.invariantPolicy = { evaluator: 'invariant-diff-v1', scoped: false, rules: [] };
+    const diff = diffCapsules(withRule('blocking'), after, ALL_COVERED);
+    expect(diff.flags).toEqual([expect.objectContaining({ code: 'CHECK_DROPPED', message: 'The revision drops invariant rule SDLC-3.' })]);
+  });
 });

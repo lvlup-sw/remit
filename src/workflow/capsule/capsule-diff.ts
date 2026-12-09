@@ -12,6 +12,7 @@ import type { RunBundleStore } from '../../events/bundle/run-bundle-store.js';
 import { WorkflowPreparedData, type WorkflowEvent, type WorkflowPrepared } from '../../events/schemas.js';
 import { rowStatusByTask } from '../../projections/guard-input/fold.js';
 import { capsuleOfRecord, custodyRefusalOf, type CustodyRefusalCode } from './prepared-custody.js';
+import { appliesToIntersects } from '../policy/project-catalog.js';
 
 /** A section that the diff compares. */
 export type CapsuleDiffSection =
@@ -93,9 +94,11 @@ function segment(key: string): string {
 /**
  * Replaces each array whose items all have unique keys by an object keyed by those keys.
  * An array of unique strings becomes a set keyed by each string.
+ * An empty array becomes an empty object, so a list that loses its last item reports each item as removed.
  */
 function keyed(value: unknown): unknown {
   if (Array.isArray(value)) {
+    if (value.length === 0) return {};
     const entries: [string, unknown][] = [];
     for (const item of value) {
       const key = itemKey(item);
@@ -172,20 +175,58 @@ function sectionEntries(
   return [...entries.values()].sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : x.kind < y.kind ? -1 : 1));
 }
 
-/** The checks that a removal drops: a verification term, a required result, an acceptance line, a rule, a boundary check or a checking stage. */
-function droppedCheck(section: CapsuleDiffSection, parts: readonly string[], before: unknown, taskStillPresent: (taskId: string) => boolean): string | undefined {
+/** The files that the tasks of one capsule touch: their files and their test files. */
+function filesOf(tasks: RemitCapsuleV1['graph']['tasks']): string[] {
+  return tasks.flatMap((task) => [...(task.taskContext?.files ?? []), ...(task.taskContext?.testFiles ?? [])]);
+}
+
+/**
+ * The invariant rules that leave with the tasks that a revision removes.
+ * A rule of a removed task leaves. A path-scoped rule leaves when a removed task touched its paths and no remaining task does.
+ */
+function departedRules(before: RemitCapsuleV1, after: RemitCapsuleV1): ReadonlySet<string> {
+  const remaining = new Set(after.graph.tasks.map((task) => task.taskId));
+  const removed = before.graph.tasks.filter((task) => !remaining.has(task.taskId));
+  if (removed.length === 0) return new Set();
+  const removedFiles = filesOf(removed);
+  const remainingFiles = filesOf(after.graph.tasks);
+  const departed = new Set<string>();
+  for (const rule of before.settlementContract.invariantPolicy?.rules ?? []) {
+    if (rule.taskId !== undefined ? !remaining.has(rule.taskId)
+      : rule.paths.length > 0 && appliesToIntersects(rule.paths, removedFiles) && !appliesToIntersects(rule.paths, remainingFiles)) {
+      departed.add(rule.id);
+    }
+  }
+  return departed;
+}
+
+/** The id of the removed rule at `parts`. An item key can be the task id of the rule, so the id comes from the rule itself. */
+function ruleIdAt(before: unknown, parts: readonly string[]): string {
+  const rule = resolve(keyed(before), parts);
+  return isRecord(rule) && typeof rule.id === 'string' ? rule.id : parts[2] ?? '';
+}
+
+/**
+ * The checks that a removal drops: a verification term, a required result, an acceptance line, a rule, a boundary check or a checking stage.
+ * A check that only a removed task brought in leaves with that task: its acceptance lines, its departed rules and their review ids.
+ */
+function droppedCheck(
+  section: CapsuleDiffSection, parts: readonly string[], before: unknown, taskStillPresent: (taskId: string) => boolean, departed: ReadonlySet<string>,
+): string | undefined {
   if (section === 'settlementContract') {
     if ((parts[0] === 'taskVerification' || parts[0] === 'requiredResults') && parts.length === 1) return `every ${parts[0]} term`;
     if (parts[0] === 'taskVerification' && parts[1] !== undefined && taskStillPresent(parts[1])) return `the verification terms of task ${parts[1]}`;
     if (parts[0] === 'requiredResults' && parts[1] !== undefined && taskStillPresent(parts[1])) return `the required result of task ${parts[1]}`;
+    if (parts[0] === 'invariantPolicy' && parts[1] === 'rules' && parts.length === 3 && departed.has(ruleIdAt(before, parts))) return undefined;
     if (parts[0] === 'invariantPolicy' && (parts.length === 1 || parts[1] === 'rules')) return parts[2] === undefined ? 'the invariant policy' : `invariant rule ${parts[2]}`;
     if (parts[0] === 'verificationProfile' && parts[1] === 'boundaryChecks') return 'a boundary check';
     if (parts[0] === 'verificationProfile' && parts.length <= 2) return `the verification profile term ${parts[1] ?? ''}`.trim();
   }
   if (section === 'graph' && parts[0] === 'tasks' && parts[1] !== undefined && parts[2] === 'taskContext' && parts[3] === 'acceptance' && parts[4] !== undefined) {
-    return `an acceptance check of task ${parts[1]}`;
+    return taskStillPresent(parts[1]) ? `an acceptance check of task ${parts[1]}` : undefined;
   }
   if (section === 'graph' && parts[0] === 'stages' && parts[1] !== undefined) {
+    if (parts[2] === 'reviewContext' && (parts[3] === 'invariantIds' || parts[3] === 'auditInvariantIds') && parts[4] !== undefined && departed.has(parts[4])) return undefined;
     const kind = resolve(keyed(before), [...parts.slice(0, 2), 'kind']);
     if (kind === 'verify' || kind === 'critic') return `the ${kind} stage ${parts[1]}`;
   }
@@ -218,6 +259,7 @@ function weakenedPolicy(section: CapsuleDiffSection, parts: readonly string[], f
 export function diffCapsules(before: RemitCapsuleV1, after: RemitCapsuleV1, scope: CapsuleDiffScope): CapsuleDiff {
   const taskIds = new Set([...before.graph.tasks, ...after.graph.tasks].map((task) => task.taskId));
   const afterTasks = new Set(after.graph.tasks.map((task) => task.taskId));
+  const departed = departedRules(before, after);
   const sections: Partial<Record<CapsuleDiffSection, CapsuleDiffEntry[]>> = {};
   const flags: CapsuleDiffFlag[] = [];
   for (const section of CAPSULE_DIFF_SECTIONS) {
@@ -228,7 +270,7 @@ export function diffCapsules(before: RemitCapsuleV1, after: RemitCapsuleV1, scop
       const parts = split(entry.path);
       if ((entry.taskId !== undefined && scope.completedTasks?.has(entry.taskId) === true) || isCoordinate(section, parts)) continue;
       if (entry.kind === 'removed') {
-        const dropped = droppedCheck(section, parts, before[section], (taskId) => afterTasks.has(taskId));
+        const dropped = droppedCheck(section, parts, before[section], (taskId) => afterTasks.has(taskId), departed);
         if (dropped !== undefined) flags.push({ code: 'CHECK_DROPPED', path: `${section}.${entry.path}`, ...(entry.taskId === undefined ? {} : { taskId: entry.taskId }), message: `The revision drops ${dropped}.` });
       }
       if (entry.kind === 'changed') {

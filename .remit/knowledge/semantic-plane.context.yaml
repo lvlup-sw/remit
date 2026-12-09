@@ -1509,6 +1509,15 @@ decisions:
       remit fleet --since takes the cursor of the last read and returns only the workflows with a later row. Each row of a store read names its parent and child workflows.
       The workflow card is the receipt row of fleet, with the key id, the chain head and the digests. It is a projection of the signed receipt, not a second signature, so no new key or signed format exists. A path to one receipt file gives one card.
     status: "Built on the PR of this entry. Tests: tests/unit/verbs/fleet/handler.test.ts and the parentTask cases of tests/integration/design-unit-supersedes.test.ts."
+  - date: "2026-12-09"
+    source: "#2415 re-scope a prepared workflow. Reed chose that task-scoped checks leave with a removed task (project thread 'Triage and fix open GitHub issues', 2026-12-09)"
+    decision: >-
+      This entry narrows the dropped-check rule of the #2341 capsule revision diff entry. When a revision removes a task, the checks that only that task brought in leave with it and raise no CHECK_DROPPED flag.
+      Those checks are the acceptance lines of the removed task, a rule whose taskId names it, a path rule that a removed task touched and no remaining task touches, and the critic review ids of those rules.
+      A path rule that a remaining task still touches stays a dropped check. A list that loses its last item now reports each item as removed, so dropping the last rule is flagged.
+      The PLAN_UNSOUND refusal for changed approved text names the revision route. An overlay CAPSULE_UNSOUND refusal names each task context field that differs.
+    status: "Built on the PR of this entry. Tests: tests/unit/workflow/capsule/capsule-diff.test.ts and tests/unit/verbs/prepare/compile-capsule.test.ts."
+
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:
