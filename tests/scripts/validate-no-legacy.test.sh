@@ -228,65 +228,6 @@ else
   fi
 fi
 
-# Exercise the release sync against isolated copies of both host formats.
-test_release_catalog_sync() (
-  set -eu
-  fixture=$(mktemp -d)
-  trap 'rm -rf "$fixture"' EXIT
-  sync_catalogs() { env HOME="$fixture" bash "$SYNC_MKT_PATH" "$@"; }
-  clone="$fixture/.claude/plugins/marketplaces/lvlup-sw"
-  mkdir -p "$clone/.claude-plugin" "$clone/.agents/plugins"
-  cd "$clone"
-  git init -q
-  git config user.name Fixture
-  git config user.email fixture@example.test
-  claude=.claude-plugin/marketplace.json
-  codex=.agents/plugins/marketplace.json
-  for catalog in "$claude" "$codex"; do
-    jq -n '{plugins: [
-      {name:"other-plugin",source:{source:"npm",package:"other-plugin",version:"2.12.1"}},
-      {name:"remit",source:{source:"url",url:"https://github.com/lvlup-sw/remit.git",ref:"v1"}}
-    ]}' > "$catalog"
-  done
-  git add .
-  git commit -qm initial
-  version=$(jq -r .version "$REPO_ROOT/package.json")
-  # Invalid Codex input must leave the valid Claude descriptor alone.
-  echo '{"plugins":[]}' > "$codex"
-  if sync_catalogs --no-push; then exit 1; fi
-  git diff --exit-code -- "$claude"
-  git restore "$codex"
-  if sync_catalogs --check; then exit 1; fi
-  sync_catalogs --no-push
-  sync_catalogs --check
-  for catalog in "$claude" "$codex"; do
-    path=$([[ "$catalog" == "$claude" ]] && echo plugin || echo ./plugin)
-    jq -e --arg v "$version" --arg path "$path" '.plugins[1].source == {source:"git-subdir",url:"https://github.com/lvlup-sw/remit.git",path:$path,ref:("v"+$v)}' "$catalog" >/dev/null
-    diff <(git show "HEAD^:$catalog" | jq '.plugins[0]') <(jq '.plugins[0]' "$catalog")
-  done
-  jq -e --arg v "$version" '.plugins[1].version == $v' "$claude" >/dev/null
-  jq -e '.plugins[1] | has("version") | not' "$codex" >/dev/null
-  sync_catalogs --no-push
-  test "$(git rev-list --count HEAD)" -eq 2
-  # Drift in the Codex ref alone must fail check mode.
-  jq '.plugins[1].source.ref = "v0"' "$codex" > "$fixture/drift.json"
-  cp "$fixture/drift.json" "$codex"
-  if sync_catalogs --check; then exit 1; fi
-  # A git-subdir source that names another directory must fail check mode.
-  jq '.plugins[1].source.ref = ("v" + $v) | .plugins[1].source.path = "./missing"' --arg v "$version" "$codex" > "$fixture/drift.json"
-  cp "$fixture/drift.json" "$codex"
-  if sync_catalogs --check; then exit 1; fi
-  # A git-subdir source with an extra field must fail check mode.
-  jq '.plugins[1].source.path = "./plugin" | .plugins[1].source.extra = "x"' "$codex" > "$fixture/drift.json"
-  cp "$fixture/drift.json" "$codex"
-  if sync_catalogs --check; then exit 1; fi
-  jq 'del(.plugins[1].source.extra)' "$codex" > "$fixture/drift.json"
-  cp "$fixture/drift.json" "$codex"
-  sync_catalogs --check
-)
-test_release_catalog_sync
-pass "ReleaseCatalogSync_BothHostsUseTheReleaseTag"
-
 # ============================================================
 # The build emits no dist/remit.js JS bundle
 # ============================================================

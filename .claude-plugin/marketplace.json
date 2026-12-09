@@ -13,7 +13,7 @@
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/lvlup-sw/remit.git",
-        "path": "plugin",
+        "path": "./plugin",
         "ref": "v3.0.3"
       },
       "description": "Verify agent implementations against an approved design with prepare and settle.",
