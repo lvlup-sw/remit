@@ -1,0 +1,137 @@
+# Keeps the pinned @lvlup-sw/bifrost-contracts in step with every Bifrost contracts release.
+#
+# Bifrost publishes the contracts package; exarchos consumes it and pins one exact version.
+# When npm's `latest` moves past the pin, this workflow opens one PR that moves the pin and the
+# lockfile together. Typecheck and tests run on that PR like on any other.
+#
+# Triggers:
+# - schedule: every 15 minutes, so a release is picked up without any cross-repository credential.
+# - repository_dispatch `bifrost-contracts-released` with `client_payload.version`: lets the Bifrost
+#   release open the PR at once, from any credential that can dispatch to this repository.
+# - workflow_dispatch: run now, optionally with an exact version.
+
+name: Bifrost contracts
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  repository_dispatch:
+    types: [bifrost-contracts-released]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact version to pin. Empty means the npm latest tag.'
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: bifrost-contracts-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      PACKAGE: '@lvlup-sw/bifrost-contracts'
+      REQUESTED: ${{ inputs.version || github.event.client_payload.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Decide whether the pin is behind
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          wanted=${REQUESTED:-$(npm view "$PACKAGE" dist-tags.latest)}
+          if [[ ! "$wanted" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Refusing version '$wanted': it is not an exact semantic version."
+            exit 1
+          fi
+          npm view "$PACKAGE@$wanted" version >/dev/null
+          current=$(node -p "require('./package.json').devDependencies[process.env.PACKAGE] ?? ''")
+          branch="deps/bifrost-contracts-$wanted"
+          echo "Pinned $current, wanted $wanted"
+          if [[ "$current" == "$wanted" ]]; then
+            echo "Already pinned to $wanted."
+            echo "open=false" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[0].number')" ]]; then
+            echo "A PR for $branch already exists."
+            echo "open=false" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$REQUESTED" && -n "$current" ]] && node -e '
+              const core = (v) => v.split("-")[0].split(".").map(Number);
+              const [pinned, latest] = [core(process.argv[1]), core(process.argv[2])];
+              const i = pinned.findIndex((n, k) => n !== latest[k]);
+              process.exit(i >= 0 && pinned[i] > latest[i] ? 0 : 1);
+            ' "$current" "$wanted"; then
+            echo "The pin $current is newer than npm latest $wanted. Nothing to do."
+            echo "open=false" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "open=true"
+              echo "current=$current"
+              echo "wanted=$wanted"
+              echo "branch=$branch"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Move the pin and the lockfile
+        if: steps.plan.outputs.open == 'true'
+        shell: bash
+        env:
+          WANTED: ${{ steps.plan.outputs.wanted }}
+        run: |
+          set -euo pipefail
+          npm install --save-exact --save-dev --package-lock-only --ignore-scripts --no-audit --no-fund "$PACKAGE@$WANTED"
+          git diff --stat
+
+      - name: Open the PR
+        if: steps.plan.outputs.open == 'true'
+        shell: bash
+        env:
+          CURRENT: ${{ steps.plan.outputs.current }}
+          WANTED: ${{ steps.plan.outputs.wanted }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git add package.json package-lock.json
+          git commit -m "chore(deps): Pin $PACKAGE $WANTED"
+          git push origin "$BRANCH"
+          body=$(cat <<EOF
+          ## Background
+
+          Bifrost released \`$PACKAGE\` $WANTED. Exarchos pins $CURRENT.
+
+          ## Design Decisions
+
+          None. The \`Bifrost contracts\` workflow opened this PR.
+
+          ## Changes
+
+          - Pin \`$PACKAGE\` to $WANTED in \`package.json\` and \`package-lock.json\`.
+
+          ## Verification Performed
+
+          None yet. Run the PR checks before merge.
+
+          ## Post-Merge Operations
+
+          None.
+          EOF
+          )
+          gh pr create --base main --head "$BRANCH" --title "chore(deps): Pin $PACKAGE $WANTED" --body "$body"
