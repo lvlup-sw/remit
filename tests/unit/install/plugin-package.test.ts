@@ -2,7 +2,7 @@
  * The plugin package directory that the host catalogs install holds only the files that a host loads.
  * It holds no package.json, so a host installs no dependencies. Each manifest path resolves inside it.
  *
- * @oracle-sources: plugin/ as checked in, and tools/release/build-plugin-stubs.ts
+ * @oracle-sources: the plugin/ directory as checked in, ../../../tools/release/build-plugin-stubs.ts
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';

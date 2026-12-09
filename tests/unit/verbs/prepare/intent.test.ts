@@ -1,7 +1,7 @@
 /**
  * The bootstrap intent refuses a base that names a commit, because the integration ref of a workflow is the branch of its base.
  *
- * @oracle-sources: ../../../../src/verbs/prepare/intent.ts
+ * @oracle-sources: ../../../../src/verbs/prepare/intent.ts, the git revision syntax for a full or short object name
  */
 import { describe, expect, it } from 'vitest';
 
