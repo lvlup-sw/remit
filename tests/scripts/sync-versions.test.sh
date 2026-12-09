@@ -32,5 +32,5 @@ jq -e '.version == "9.8.7" and .metadata.compat.minBinaryVersion == "9.8.7"' "$f
 for name in portable-plugin codex-plugin; do
   jq -e '.version == "9.8.7"' "$fixture/$name.json" > /dev/null
 done
-jq -e '.plugins[1].source.ref == "v9.8.7" and .plugins[1].version == "9.8.7" and .plugins[0].source.ref == "v1.0.0"' "$fixture/claude-catalog.json" > /dev/null
-jq -e '.plugins[0].source.ref == "v9.8.7" and (.plugins[0] | has("version") | not)' "$fixture/codex-catalog.json" > /dev/null
+jq -e '.plugins[1].source == {source:"git-subdir",url:"https://github.com/lvlup-sw/remit.git",path:"plugin",ref:"v9.8.7"} and .plugins[1].version == "9.8.7" and .plugins[0].source.ref == "v1.0.0"' "$fixture/claude-catalog.json" > /dev/null
+jq -e '.plugins[0].source == {source:"git-subdir",url:"https://github.com/lvlup-sw/remit.git",path:"./plugin",ref:"v9.8.7"} and (.plugins[0] | has("version") | not)' "$fixture/codex-catalog.json" > /dev/null

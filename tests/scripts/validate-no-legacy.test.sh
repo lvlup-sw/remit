@@ -260,7 +260,8 @@ test_release_catalog_sync() (
   sync_catalogs --no-push
   sync_catalogs --check
   for catalog in "$claude" "$codex"; do
-    jq -e --arg v "$version" '.plugins[1].source == {source:"url",url:"https://github.com/lvlup-sw/remit.git",ref:("v"+$v)}' "$catalog" >/dev/null
+    path=$([[ "$catalog" == "$claude" ]] && echo plugin || echo ./plugin)
+    jq -e --arg v "$version" --arg path "$path" '.plugins[1].source == {source:"git-subdir",url:"https://github.com/lvlup-sw/remit.git",path:$path,ref:("v"+$v)}' "$catalog" >/dev/null
     diff <(git show "HEAD^:$catalog" | jq '.plugins[0]') <(jq '.plugins[0]' "$catalog")
   done
   jq -e --arg v "$version" '.plugins[1].version == $v' "$claude" >/dev/null

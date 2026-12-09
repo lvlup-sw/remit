@@ -46,11 +46,11 @@ cd "$MARKETPLACE_DIR"
 for catalog in "${CATALOGS[@]}"; do
   if ! jq -e '
     [.plugins[] | select(.name == "remit")] |
-    length == 1 and (.[0].source | .source == "url" and
+    length == 1 and (.[0].source | (.source == "url" or .source == "git-subdir") and
       .url == "https://github.com/lvlup-sw/remit.git" and
       (.ref | type == "string") and (has("sha") | not))
   ' "$catalog" >/dev/null; then
-    echo "Expected one release-tagged Remit Git source in $catalog" >&2
+    echo "Expected one release-tagged Remit Git or git-subdir source in $catalog" >&2
     exit 1
   fi
 done
@@ -107,7 +107,10 @@ for catalog in "${CATALOGS[@]}"; do
   scratch=$(mktemp "${catalog}.XXXXXX")
   jq --arg v "$VERSION" --arg path "$catalog" '
     (.plugins[] | select(.name == "remit")) |=
-      (.source.ref = ("v" + $v) | del(.source.version) |
+      (.source = {
+        source: "git-subdir", url: "https://github.com/lvlup-sw/remit.git",
+        path: (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end), ref: ("v" + $v)
+      } |
        if $path == ".claude-plugin/marketplace.json" then .version = $v else . end)
   ' "$catalog" > "$scratch"
   if ! cmp -s "$catalog" "$scratch"; then

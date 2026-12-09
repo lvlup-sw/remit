@@ -20,7 +20,7 @@ npm run build
 bash tests/scripts/sync-versions.test.sh
 ```
 
-Review the version changes in both host manifests, the root manifests, both public plugin catalogs and the lockfile. Merge the tested candidate through the normal review process. Record its commit and the signed fresh-install and upgrade results before cutover.
+Review the version changes in both host manifests, the root manifests, the `plugin/` package directory, both public plugin catalogs and the lockfile. Merge the tested candidate through the normal review process. Record its commit and the signed fresh-install and upgrade results before cutover.
 
 ## Publish the tested commit
 
@@ -36,7 +36,7 @@ Follow the tag's [Release workflow](../../.github/workflows/release.yml). It sig
 
 ## Update the plugin catalogs
 
-Codex and Claude install `remit@lvlup-sw` from the release Git tag. Verify that the published tag resolves to the tested commit. Preserve the existing `remit@lvlup-sw` catalog entry through v3.x.
+Codex and Claude install `remit@lvlup-sw` from the `plugin/` directory at the release Git tag. Each catalog names it with a `git-subdir` source, so an install does not clone the repository or install its packages. Verify that the published tag resolves to the tested commit. Preserve the existing `remit@lvlup-sw` catalog entry through v3.x.
 
 The public catalogs are `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` in this repository. `npm run version:sync` pins them to `v${VERSION}` in the release commit, so they go live on `main` with the tag. `remit plugin install` adds this catalog for users who do not have an `lvlup-sw` catalog.
 

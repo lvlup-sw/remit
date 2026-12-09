@@ -150,12 +150,18 @@ for file in "$PORTABLE_PLUGIN_JSON" "$CODEX_PLUGIN_JSON"; do
   mv "${file}.tmp" "$file"
 done
 
+# Each catalog names only the plugin/ package directory at the release tag, so an install
+# sparse-checks-out that directory and never clones the repository or reads its package.json.
 jq --arg v "$VERSION" '
-  (.plugins[] | select(.name == "remit")) |= (.source.ref = ("v" + $v) | .version = $v)
+  (.plugins[] | select(.name == "remit")) |= (.source = {
+    source: "git-subdir", url: "https://github.com/lvlup-sw/remit.git", path: "plugin", ref: ("v" + $v)
+  } | .version = $v)
 ' "$CLAUDE_CATALOG_JSON" > "${CLAUDE_CATALOG_JSON}.tmp"
 mv "${CLAUDE_CATALOG_JSON}.tmp" "$CLAUDE_CATALOG_JSON"
 jq --arg v "$VERSION" '
-  (.plugins[] | select(.name == "remit")) |= (.source.ref = ("v" + $v))
+  (.plugins[] | select(.name == "remit")) |= (.source = {
+    source: "git-subdir", url: "https://github.com/lvlup-sw/remit.git", path: "./plugin", ref: ("v" + $v)
+  })
 ' "$CODEX_CATALOG_JSON" > "${CODEX_CATALOG_JSON}.tmp"
 mv "${CODEX_CATALOG_JSON}.tmp" "$CODEX_CATALOG_JSON"
 
@@ -163,5 +169,5 @@ echo "Synced version ${VERSION} to:"
 echo "  - ${PLUGIN_JSON#${REPO_ROOT}/} (.version, .metadata.compat.minBinaryVersion)"
 echo "  - ${PORTABLE_PLUGIN_JSON#${REPO_ROOT}/} (.version)"
 echo "  - ${CODEX_PLUGIN_JSON#${REPO_ROOT}/} (.version)"
-echo "  - ${CLAUDE_CATALOG_JSON#${REPO_ROOT}/} (remit .source.ref, .version)"
-echo "  - ${CODEX_CATALOG_JSON#${REPO_ROOT}/} (remit .source.ref)"
+echo "  - ${CLAUDE_CATALOG_JSON#${REPO_ROOT}/} (remit git-subdir .source at the tag, .version)"
+echo "  - ${CODEX_CATALOG_JSON#${REPO_ROOT}/} (remit git-subdir .source at the tag)"
