@@ -30,6 +30,8 @@ git -C "$marketplace" add -A
 git -C "$marketplace" commit -q -m catalog
 
 sync() { HOME="$fixture/home" bash "$release/tools/release/sync-marketplace.sh" "$@"; }
+claude="$marketplace/.claude-plugin/marketplace.json"
+codex="$marketplace/.agents/plugins/marketplace.json"
 
 if sync --no-push 2> "$fixture/err"; then
   echo "The sync ran with no release tag" >&2
@@ -38,6 +40,14 @@ fi
 grep -q 'tag v9.8.7 not found' "$fixture/err"
 
 git -C "$release" tag -a v9.8.7 -m v9.8.7
+cp "$codex" "$fixture/codex.json"
+echo '{"plugins":[]}' > "$codex"
+if sync --no-push 2> /dev/null; then
+  echo "The sync accepted a catalog with no remit entry" >&2
+  exit 1
+fi
+git -C "$marketplace" diff --exit-code -- .claude-plugin/marketplace.json > /dev/null
+cp "$fixture/codex.json" "$codex"
 if sync --check 2> /dev/null; then
   echo "Check mode accepted a stale catalog" >&2
   exit 1
@@ -52,9 +62,25 @@ for catalog in .claude-plugin/marketplace.json .agents/plugins/marketplace.json;
 done
 jq -e '.plugins[1].version == "9.8.7" and .plugins[0].source.ref == "v1.0.0"' "$marketplace/.claude-plugin/marketplace.json" > /dev/null
 [[ "$(git -C "$marketplace" log -1 --format=%s)" == "chore: bump remit to 9.8.7 in marketplaces" ]]
+sync --no-push > /dev/null
+[[ "$(git -C "$marketplace" rev-list --count HEAD)" -eq 2 ]]
 
-jq '.plugins[1].source.path = "plugin"' "$marketplace/.claude-plugin/marketplace.json" > "$fixture/drift.json"
-cp "$fixture/drift.json" "$marketplace/.claude-plugin/marketplace.json"
+drift() {
+  jq "$1" "$codex" > "$fixture/drift.json"
+  cp "$fixture/drift.json" "$codex"
+  if sync --check 2> /dev/null; then
+    echo "Check mode accepted a Codex catalog after $1" >&2
+    exit 1
+  fi
+  git -C "$marketplace" checkout -q -- .agents/plugins/marketplace.json
+}
+drift '.plugins[0].source.ref = "v0"'
+drift '.plugins[0].source.sha = "0000000000000000000000000000000000000000"'
+drift '.plugins[0].source.extra = "x"'
+sync --check > /dev/null
+
+jq '.plugins[1].source.path = "plugin"' "$claude" > "$fixture/drift.json"
+cp "$fixture/drift.json" "$claude"
 if sync --check 2> /dev/null; then
   echo "Check mode accepted a catalog with another plugin path" >&2
   exit 1
