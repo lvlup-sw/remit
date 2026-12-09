@@ -208,6 +208,7 @@ function profileOf(
     },
     staticAnalysis: staticAnalysisTerm(ctx),
     integration: integrationTerm(ctx, runtime),
+    ...prValidationTerm(ctx),
     contract: contractTerm(ctx, runtime),
     boundaryChecks: boundaryChecksTerm(ctx),
     firstParty: firstPartyTerm(ctx),
@@ -467,6 +468,21 @@ function integrationTerm(ctx: ProfileContext, runtime: ResolvedVerificationRunti
       ? failureCodesOf(seedRowOf(origin === undefined ? undefined : argvOf(origin.command)))
       : { codes: [...configured.failureExitCodes], source: 'config' };
   return { command, report: configured?.report ?? 'exit-code', failureExitCodes };
+}
+
+/**
+ * The optional pull-request validation term. Only `verification.prValidation` sets it, so a profile without the key has no such term.
+ * The red exit codes come from the key, else from the seed row of the program of the command.
+ */
+function prValidationTerm(ctx: ProfileContext): Pick<VerificationProfile, 'prValidation'> {
+  const configured = ctx.config?.verification?.prValidation;
+  if (configured === undefined) return {};
+  const origin: CommandOrigin = { command: configured.command, source: 'config', key: 'verification.prValidation.command' };
+  const failureExitCodes: FailureExitCodes =
+    configured.failureExitCodes === undefined
+      ? failureCodesOf(seedRowOf(argvOf(configured.command)))
+      : { codes: [...configured.failureExitCodes], source: 'config' };
+  return { prValidation: { command: commandTerm('prValidation.command', origin), failureExitCodes } };
 }
 
 /** The command of one seeded check. A package-script seed whose script is absent is an unresolved check that names its keys. */

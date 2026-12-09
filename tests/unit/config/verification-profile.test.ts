@@ -69,8 +69,10 @@ function argvOf(term: VerificationProfile['integration']['command']): readonly s
 
 describe('the layers of the verification profile', () => {
   /**
-   * This repository sets only `verification.staticAnalysis` and `verification.integration.command`.
-   * So the checks of the old gates come back with `quality-check`, the suite is every project but `process`, and every other term is the seed.
+   * This repository sets only `verification.staticAnalysis`, `verification.integration.command` and `verification.prValidation.command`.
+   * So the checks of the old gates come back with `quality-check`, and the suite is every project but `process`.
+   * The static suite of the pull request lane validates the pull request.
+   * Every other term is the seed.
    */
   it('ResolveProfile_ThisRepository_TakesItsChecksAndItsSuiteFromItsConfig', () => {
     const profile = profileAt(REPO_ROOT);
@@ -97,6 +99,10 @@ describe('the layers of the verification profile', () => {
       report: 'exit-code',
       failureExitCodes: { codes: [1], source: 'detection' },
     });
+    expect(profile.prValidation).toEqual({
+      command: { state: 'resolved', argv: ['npm', 'run', 'ci:pr:local', '--', '@baseCommit@'], source: 'config' },
+      failureExitCodes: { codes: [1], source: 'detection' },
+    });
     expect(profile.contract.codegen.state).toBe('unresolved');
     expect(profile.contract.diff.state).toBe('unresolved');
     expect(argvOf(profile.contract.typecheck)).toEqual(['npm', 'run', 'typecheck']);
@@ -113,7 +119,7 @@ describe('the layers of the verification profile', () => {
       },
     ]);
     const seeds = nodeTestProfile();
-    expect({ ...profile, boundaryChecks: [], staticAnalysis: seeds.staticAnalysis, integration: seeds.integration }).toEqual(seeds);
+    expect({ ...profile, boundaryChecks: [], staticAnalysis: seeds.staticAnalysis, integration: seeds.integration, prValidation: undefined }).toEqual(seeds);
   });
 
   /** A second toolchain adds only its test-name globs, so the dotnet directory globs claim no file of a Node root. */
@@ -428,6 +434,34 @@ describe('the layers of the verification profile', () => {
     expect(profile.tests.probe.command).toEqual({ state: 'resolved', argv: ['pytest', '-q'], source: 'config' });
     expect(profile.integration.command).toEqual({ state: 'resolved', argv: ['pytest', '-q'], source: 'config' });
     expect(profile.contract.typecheck).toEqual({ state: 'resolved', argv: ['pyright'], source: 'config' });
+  });
+
+  /** A root with no `verification.prValidation` key has no such term, so its profile and its digest stay as they were. */
+  it('ResolveProfile_NoPrValidationKey_HasNoPrValidationTerm', () => {
+    const root = rootWith({ 'package.json': packageJson(NODE_SCRIPTS) });
+
+    expect(profileAt(root)).not.toHaveProperty('prValidation');
+  });
+
+  /** The key sets the command and keeps the placeholders. Its red codes come from the seed row of the program unless the key sets them. */
+  it('ResolveProfile_APrValidationKey_ResolvesItsCommandAndItsRedCodes', () => {
+    const seeded = rootWith({
+      'package.json': packageJson(NODE_SCRIPTS),
+      '.remit.yml': remitYml({ verification: { prValidation: { command: 'npm run ci:pr -- --base @baseCommit@' } } }),
+    });
+    const configured = rootWith({
+      'package.json': packageJson(NODE_SCRIPTS),
+      '.remit.yml': remitYml({ verification: { prValidation: { command: 'cargo xtask pr', failureExitCodes: [1, 2] } } }),
+    });
+
+    expect(profileAt(seeded).prValidation).toEqual({
+      command: { state: 'resolved', argv: ['npm', 'run', 'ci:pr', '--', '--base', '@baseCommit@'], source: 'config' },
+      failureExitCodes: { codes: [1], source: 'detection' },
+    });
+    expect(profileAt(configured).prValidation).toEqual({
+      command: { state: 'resolved', argv: ['cargo', 'xtask', 'pr'], source: 'config' },
+      failureExitCodes: { codes: [1, 2], source: 'config' },
+    });
   });
 
   it('ResolveProfile_AnEmptyFirstPartyList_ResolvesToNoGlob', () => {

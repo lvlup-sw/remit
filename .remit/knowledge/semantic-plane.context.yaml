@@ -1509,6 +1509,15 @@ decisions:
       remit fleet --since takes the cursor of the last read and returns only the workflows with a later row. Each row of a store read names its parent and child workflows.
       The workflow card is the receipt row of fleet, with the key id, the chain head and the digests. It is a projection of the signed receipt, not a second signature, so no new key or signed format exists. A path to one receipt file gives one card.
     status: "Built on the PR of this entry. Tests: tests/unit/verbs/fleet/handler.test.ts and the parentTask cases of tests/integration/design-unit-supersedes.test.ts."
+  - date: "2026-12-09"
+    source: "Reed, project thread 'Design local-to-PR validation parity feature': an optional hook that runs the PR validation locally, repo and CI agnostic, inside the existing algorithm"
+    decision: >-
+      The verification profile gains the optional term prValidation, set only by verification.prValidation in .remit.yml: a command term and its red exit codes. Remit reads no CI configuration.
+      Settle runs it as the second leg of the integration attempt at the integration tip, only after the suite passes. It uses the same executor, binding and exit-code reading as the suite. A red or no-verdict leg fails the integration gate.
+      The leg substitutes @baseCommit@ with the single base commit of the capsule tasks and @headCommit@ with the tip. A command that names @baseCommit@ fails when the tasks have no single base.
+      A profile with no term keeps its digest and the plan digest of its attempt. The direct check_integration_suite gate does not run the term.
+      This repository names npm run ci:pr:local, the static suite of tools/ci/pr-lane.mjs with --local, which skips the gate that checks only the CI image.
+    status: "Built on the PR of this entry. Tests: the prValidation cases of tests/unit/verbs/settle/integration-attempts.test.ts and tests/unit/config/verification-profile.test.ts, and the local case of tests/scripts/pr-lane-parity.test.ts."
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:

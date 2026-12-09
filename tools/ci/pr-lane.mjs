@@ -9,8 +9,10 @@
  * The coverage ratchet runs in manual diagnostics and in the tag workflow.
  * `tools/ci/pr-lane.json` holds the steps. `tests/scripts/pr-lane-parity.test.ts` maps each `ci.yml` step to a lane step.
  *
- * Usage: node tools/ci/pr-lane.mjs <static|tests> --base <commit> [--mode selected|full|auto] [--summary <file>] [--dry-run]
+ * Usage: node tools/ci/pr-lane.mjs <static|tests> --base <commit> [--mode selected|full|auto] [--summary <file>] [--local] [--dry-run]
  * The `--dry-run` flag prints the planned steps and runs none of them.
+ * The `--local` flag skips each gate that only checks the CI image, and writes the summary to the temporary directory.
+ * `npm run ci:pr:local -- <commit>` runs the `static` suite this way, and `.remit.yml` names it as the pull-request validation of settle.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,7 +40,7 @@ const WORKER_MEMORY_GIB = Object.freeze({ static: 0.75, unit: 2, core: 3, reserv
 const GIB = 1024 ** 3;
 
 /** The usage text. */
-const USAGE = 'usage: node tools/ci/pr-lane.mjs <static|tests> --base <commit> [--mode selected|full|auto] [--summary <file>] [--dry-run]';
+const USAGE = 'usage: node tools/ci/pr-lane.mjs <static|tests> --base <commit> [--mode selected|full|auto] [--summary <file>] [--local] [--dry-run]';
 
 /**
  * Converts a glob to a regular expression. `**` matches across `/`, `*` and `?` stay inside one segment.
@@ -95,16 +97,17 @@ export function loadManifest(manifestPath = MANIFEST_PATH) {
  * Parses the command line. It throws a usage error for a missing suite, a missing base, or an unknown flag.
  *
  * @param {readonly string[]} argv
- * @returns {{ suite: 'static' | 'tests', base: string, mode: 'selected' | 'full' | 'auto', summary: string, dryRun: boolean }}
+ * @returns {{ suite: 'static' | 'tests', base: string, mode: 'selected' | 'full' | 'auto', summary: string, dryRun: boolean, local: boolean }}
  */
 export function parseArgs(argv) {
   const [suite, ...rest] = argv;
   if (suite !== 'static' && suite !== 'tests') throw new Error(USAGE);
-  const options = { suite, base: '', mode: 'auto', summary: DEFAULT_SUMMARY_PATH, dryRun: false };
+  const options = { suite, base: '', mode: 'auto', summary: '', dryRun: false, local: false };
   for (let index = 0; index < rest.length; index += 2) {
     const flag = rest[index];
-    if (flag === '--dry-run') {
-      options.dryRun = true;
+    if (flag === '--dry-run' || flag === '--local') {
+      if (flag === '--dry-run') options.dryRun = true;
+      else options.local = true;
       index -= 1;
       continue;
     }
@@ -117,6 +120,7 @@ export function parseArgs(argv) {
   }
   if (options.base === '') throw new Error(`--base is required. ${USAGE}`);
   if (!['selected', 'full', 'auto'].includes(options.mode)) throw new Error(`unknown mode ${options.mode}. ${USAGE}`);
+  if (options.summary === '') options.summary = options.local ? path.join(os.tmpdir(), 'remit-pr-lane-summary.json') : DEFAULT_SUMMARY_PATH;
   return options;
 }
 
@@ -289,7 +293,8 @@ export function diffScopeArgs(scope, context) {
  * Builds the step list of the `static` suite.
  *
  * @param {any} manifest
- * @param {{ base: string, mode: 'selected' | 'full', changed: string[], present?: string[], limits: { cpus: number, memoryBytes: number } }} context
+ * @param {{ base: string, mode: 'selected' | 'full', changed: string[], present?: string[], limits: { cpus: number, memoryBytes: number }, local?: boolean }} context
+ * A local plan leaves out each gate whose `localSkip` gives the reason that it checks only the CI image.
  * The gates only read the tree, so they run in parallel. The self-tests plant fixtures in the live tree, so they run one at a time after the gates.
  *
  * @returns {{ build: Array<{ id: string, run: string }>, parallel: Array<{ id: string, run: string }>, selfTests: Array<{ id: string, run: string }>, exclusive: Array<{ id: string, run: string }> }}
@@ -298,7 +303,7 @@ export function staticPlan(manifest, context) {
   const workers = String(workerCount(context.limits, WORKER_MEMORY_GIB.static));
   const fill = (run) => run.replaceAll('{base}', context.base).replaceAll('{workers}', workers);
   const gates = manifest.static.gates
-    .filter(({ paths }) => paths === undefined || context.changed.some((file) => matchesAny(paths, file)))
+    .filter(({ paths, localSkip }) => (paths === undefined || context.changed.some((file) => matchesAny(paths, file))) && !(context.local === true && localSkip !== undefined))
     .map(({ id, run, exclusive, diffScope }) => ({ id, run: fill(run) + diffScopeArgs(diffScope, context), exclusive }));
   return {
     build: manifest.static.build.map((step) => ({ ...step, run: fill(step.run) })),
@@ -529,7 +534,7 @@ export async function main(argv) {
     const unitFiles = options.suite === 'tests' ? unitFilesOutsideArchitecture(env, manifest) : [];
     const plan =
       options.suite === 'static'
-        ? Object.values(staticPlan(manifest, { base: options.base, mode, changed: all, present, limits })).flat()
+        ? Object.values(staticPlan(manifest, { base: options.base, mode, changed: all, present, limits, local: options.local })).flat()
         : testsPlan(manifest, { base: options.base, mode, changed: all, present, limits, binDir, scratch, forced, unitFiles });
     process.stdout.write(`changed present files: ${present.length}, forced core files: ${forced.length}, unit files: ${unitFiles.length}\n`);
     for (const step of plan) process.stdout.write(`- ${step.id}: ${step.run.length > 240 ? `${step.run.slice(0, 240)}… (${step.run.length} chars)` : step.run}\n`);
@@ -539,7 +544,7 @@ export async function main(argv) {
   const summary = { suite: options.suite, mode, base: options.base, changedFiles: all.length, limits, steps: results };
   try {
     if (options.suite === 'static') {
-      const plan = staticPlan(manifest, { base: options.base, mode, changed: all, present, limits });
+      const plan = staticPlan(manifest, { base: options.base, mode, changed: all, present, limits, local: options.local });
       for (const step of plan.build) {
         const result = await runStep(step, { env, stream: true });
         results.push(result);

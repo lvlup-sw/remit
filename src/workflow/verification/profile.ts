@@ -184,6 +184,17 @@ const IntegrationTermSchema = z
   })
   .strict();
 
+/**
+ * The optional pull-request validation of the repository: its command and its red exit codes.
+ * Settle runs it at the integration tip after the integration suite passes. Only `verification.prValidation` sets it.
+ */
+const PrValidationTermSchema = z
+  .object({
+    command: CommandTermSchema,
+    failureExitCodes: FailureExitCodesSchema,
+  })
+  .strict();
+
 /** The commands of contract drift. */
 const ContractTermSchema = z
   .object({
@@ -233,6 +244,7 @@ export const VerificationProfileSchema = z
       .strict(),
     staticAnalysis: StaticAnalysisTermSchema,
     integration: IntegrationTermSchema,
+    prValidation: PrValidationTermSchema.optional(),
     contract: ContractTermSchema,
     boundaryChecks: z.array(BoundaryCheckSchema).max(MAX_BOUNDARY_CHECKS),
     firstParty: FirstPartyTermSchema,

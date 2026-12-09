@@ -11,7 +11,7 @@ import { encodePreparedBundle } from '../../../../src/contract/capsule/prepared-
 import { EventStore } from '../../../../src/events/store.js';
 import { processObservationalGitPath } from '../../../../src/utils/git-tree.js';
 import {
-  integrationAttemptId, integrationAttemptIntact, runIntegrationAttempt, unresolvedIntegrationMessage, type IntegrationAttemptTerms,
+  integrationAttemptId, integrationAttemptIntact, runIntegrationAttempt, settleIntegrationPlan, unresolvedIntegrationMessage, type IntegrationAttemptTerms,
 } from '../../../../src/verbs/settle/integration-attempts.js';
 import { observeIntegration } from '../../../../src/verbs/settle/integration-observation.js';
 import { execFileAsync } from '../../../../tools/test-helpers/spawn.js';
@@ -19,6 +19,8 @@ import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.
 import { fixture as preparedFixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { scopedRepository } from '../../../helpers/scoped-repository.js';
 import { fakeExecutor } from '../../../helpers/verification/check-executor.js';
+import { integrationSuitePlan } from '../../../../src/verbs/gates/check-integration-suite.js';
+import type { VerificationProfile } from '../../../../src/workflow/verification/profile.js';
 import { integrationProfile, integrationTerm, unresolvedIntegrationTerm, UNRESOLVED_INTEGRATION_REASON } from '../../../helpers/verification-profile.js';
 
 const cleanup: (() => Promise<void> | void)[] = [];
@@ -33,8 +35,11 @@ const HEADS = ['b'.repeat(40), 'c'.repeat(40)];
 /** The scope of the prepared capsule: the repository, the integration checkout and the config digest. */
 const SCOPE = { repository: '/fixture/repository/.git', checkout: '/fixture/repository', configDigest: '4'.repeat(64) };
 
+/** The base commit of the capsule tasks in the pull-request validation cases. */
+const BASE = 'e'.repeat(40);
+
 /** A store that holds one prepared workflow, and the terms of one attempt on it with a suite that exits with `exitCode`. */
-async function attemptStore(exitCode: number) {
+async function attemptStore(exitCode: number | ((program: string, args: readonly string[]) => number)) {
   const stateDir = makeTempDir('integration-attempts-');
   const events = new EventStore(stateDir);
   await events.initialize();
@@ -46,7 +51,7 @@ async function attemptStore(exitCode: number) {
   await events.append(streamId, { ...prepared(bundle), data: {
     ...prepared(bundle).data, capsuleDigest: capsuleDigest(bundle.capsule), bundleRefs: [{ artifactId: 'run-bundle:prepared', digest: storeDigest }],
   } });
-  const fake = fakeExecutor(() => ({ exitCode, stdout: '', stderr: '' }));
+  const fake = fakeExecutor((program, args) => ({ exitCode: typeof exitCode === 'number' ? exitCode : exitCode(program, args), stdout: '', stderr: '' }));
   const terms: IntegrationAttemptTerms = {
     eventStore: events, bundles: events.bundleStore, streamId, outerOperationId: 'outer-1', ref: 'refs/heads/integration', tip: TIP,
     heads: HEADS, preparedDigest: '1'.repeat(64), scope: SCOPE, profile: integrationProfile(integrationTerm(['node', 'suite.cjs'])), executor: fake.executor,
@@ -100,6 +105,69 @@ describe('integration attempts', () => {
   it('IntegrationAttempt_AnUnresolvedTerm_NamesTheReasonThatTheSuiteDidNotRun', () => {
     expect(unresolvedIntegrationMessage(SCOPE, integrationProfile(unresolvedIntegrationTerm())))
       .toBe(`the integration suite did not run (profile-unresolved): ${UNRESOLVED_INTEGRATION_REASON}`);
+  });
+});
+
+/** The fixture profile with a pull-request validation term of `argv`, red on exit 1. */
+function withPrValidation(terms: IntegrationAttemptTerms, argv: readonly string[]): IntegrationAttemptTerms {
+  const profile: VerificationProfile = {
+    ...terms.profile, prValidation: { command: { state: 'resolved', argv: [...argv], source: 'config' }, failureExitCodes: { codes: [1], source: 'config' } },
+  };
+  return { ...terms, profile };
+}
+
+/** The exit code of a run whose program is `pr`, from `prExit`. Every other run exits 0. */
+function prExits(prExit: number): (program: string) => number {
+  return (program) => program === 'pr' ? prExit : 0;
+}
+
+describe('pull-request validation leg', () => {
+  /** A profile with no pull-request validation keeps the plan of the suite alone, so its plan digest does not change. */
+  it('PrValidation_NoTerm_KeepsThePlanOfTheSuite', () => {
+    const profile = integrationProfile(integrationTerm(['node', 'suite.cjs']));
+
+    expect(settleIntegrationPlan(profile)).toEqual(integrationSuitePlan(profile.integration));
+  });
+
+  /** After a green suite, the leg runs with the base of the capsule tasks and the tip in place of the placeholders. A green leg passes the attempt. */
+  it('PrValidation_AfterAGreenSuite_RunsWithTheBaseAndTheTip', async () => {
+    const store = await attemptStore(prExits(0));
+    const terms = withPrValidation({ ...store.terms, baseCommit: BASE }, ['pr', '--base', '@baseCommit@', '--head', '@headCommit@']);
+
+    const { outcome } = await runIntegrationAttempt(terms);
+
+    expect(store.fake.legs).toEqual([['node', 'suite.cjs'], ['pr', '--base', BASE, '--head', TIP]]);
+    expect(outcome.kind).toBe('passed');
+  });
+
+  /** A red leg fails the attempt, and the message names the pull-request validation, the tip and the verdict. */
+  it('PrValidation_ARedLeg_FailsWithTheTipAndTheVerdict', async () => {
+    const store = await attemptStore(prExits(1));
+
+    const { outcome } = await runIntegrationAttempt(withPrValidation(store.terms, ['pr']));
+
+    expect(outcome.kind === 'failed' ? outcome.message : '').toMatch(new RegExp(`^the pull-request validation at ${TIP} gave the verdict fail: `));
+  });
+
+  /** A red suite fails the attempt before the leg, so the leg does not run. */
+  it('PrValidation_ARedSuite_DoesNotRunTheLeg', async () => {
+    const store = await attemptStore((program) => program === 'node' ? 1 : 0);
+
+    const { outcome } = await runIntegrationAttempt(withPrValidation(store.terms, ['pr']));
+
+    expect(store.fake.legs).toEqual([['node', 'suite.cjs']]);
+    expect(outcome.kind === 'failed' ? outcome.message : '').toMatch(/^the integration suite at /);
+  });
+
+  /** A command that names the base does not run when the capsule tasks have no single base, and the attempt fails with that reason. */
+  it('PrValidation_TheBaseWithNoSingleBase_FailsWithNoRun', async () => {
+    const store = await attemptStore(prExits(0));
+
+    const { outcome } = await runIntegrationAttempt(withPrValidation(store.terms, ['pr', '@baseCommit@']));
+
+    expect(store.fake.legs).toEqual([['node', 'suite.cjs']]);
+    expect(outcome.kind === 'failed' ? outcome.message : '')
+      .toBe('the pull-request validation names @baseCommit@, and the capsule tasks have no single base commit');
   });
 });
 

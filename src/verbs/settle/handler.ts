@@ -1602,6 +1602,13 @@ async function observeBatchDocuments(
   });
 }
 
+/** The base commit that every task of the capsule pins, or nothing when the tasks name none or more than one. */
+function singleBaseCommit(capsule: RemitCapsuleV1): { readonly baseCommit?: string } {
+  const bases = new Set(Object.values(capsule.settlementContract.taskVerification ?? {}).flatMap(({ baseCommit }) => baseCommit === undefined ? [] : [baseCommit]));
+  const [only] = bases;
+  return bases.size === 1 && only !== undefined ? { baseCommit: only } : {};
+}
+
 /**
  * Judge the integration tip of an adjudication that accepts at least one task or carries a critic claim.
  * More than 64 heads refuse before any read. Then the gate observes the tip of the pinned ref and the ancestry of each accepted head.
@@ -1645,7 +1652,8 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile) };
     } else {
       const { outcome, binding } = await runIntegrationAttempt({ eventStore: call.ctx.eventStore, bundles, streamId: call.streamId,
-        outerOperationId: call.operationId, ref, tip: first.tip, heads, preparedDigest: capsuleDigest(capsule), scope, profile: verificationProfile });
+        outerOperationId: call.operationId, ref, tip: first.tip, heads, preparedDigest: capsuleDigest(capsule), scope, profile: verificationProfile,
+        ...singleBaseCommit(capsule) });
       if (outcome.kind === 'refused' || outcome.kind === 'pending') {
         stopped = outcome.result;
       } else if (binding === undefined) {

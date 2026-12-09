@@ -23,7 +23,7 @@
         "run": "ASTRO_TELEMETRY_DISABLED=1 npm run docs:build",
         "paths": ["docs/**", "README.md", "package.json", "package-lock.json", ".github/workflows/docs.yml", "tools/audit/gates/check-site-output.mjs", "tools/release/get-remit.sh", "tools/release/get-remit.ps1"]
       },
-      { "id": "installer-shells", "run": "command -v bash >/dev/null && { command -v pwsh >/dev/null || command -v powershell >/dev/null; }" },
+      { "id": "installer-shells", "run": "command -v bash >/dev/null && { command -v pwsh >/dev/null || command -v powershell >/dev/null; }", "localSkip": "It checks that the CI image holds both installer shells. A local machine often has no PowerShell." },
       { "id": "begin-immediate-substrate", "run": "bash tools/audit/gates/check-begin-immediate-substrate.sh src" },
       { "id": "no-state-json", "run": "node tools/audit/gates/check-no-state-json.mjs" },
       { "id": "single-workflow-fold", "run": "node tools/audit/gates/check-single-workflow-fold.mjs" },

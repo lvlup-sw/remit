@@ -42,6 +42,7 @@
     "cli:vocab-guard": "bun run tools/audit/core/cli-vocab-guard.ts",
     "ci:pr:static": "node tools/ci/pr-lane.mjs static",
     "ci:pr:tests": "node tools/ci/pr-lane.mjs tests",
+    "ci:pr:local": "node tools/ci/pr-lane.mjs static --local --base",
     "vendor:sync:pm-detector": "tsx tools/audit/core/sync-vendor-pm-detector.ts",
     "vendor:check:pm-detector": "tsx tools/audit/core/sync-vendor-pm-detector.ts --check",
     "skills:guard": "npm run render:guard",
