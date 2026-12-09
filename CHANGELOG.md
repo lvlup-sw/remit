@@ -4,6 +4,11 @@ All notable changes to Remit are documented in this file. Organized by semver re
 
 ## [Unreleased]
 
+### Pull-request validation
+
+- `.remit.yml` takes an optional `verification.prValidation.command`: the command that validates a pull request of the repository. Settle runs it at the integration tip after the integration suite passes, and a red run fails the integration gate. `@baseCommit@` and `@headCommit@` become the base of the tasks and the tip. Without the key, nothing changes.
+- This repository runs the static suite of its pull request lane this way, through `npm run ci:pr:local`.
+
 ### Plugin catalog
 
 - The Remit repository now holds the public plugin catalog for Claude Code (`.claude-plugin/marketplace.json`) and Codex (`.agents/plugins/marketplace.json`). Each release commit pins the plugin to its own tag.

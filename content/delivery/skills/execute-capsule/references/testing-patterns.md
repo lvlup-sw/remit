@@ -47,6 +47,29 @@ root, fails. Set `verification.tests.probe` to a command that runs the file, or 
 where more than one toolchain matches, `verification.tests.probe` needs
 `verification.tests.globs` beside it, else the check fails with `profile-unresolved`.
 
+## Pull-Request Validation
+
+`verification.prValidation` is optional. Set `command` to the command that validates a
+pull request of the repository, such as the script that your CI runs. Remit does not read
+the CI configuration.
+
+When the key is set, settle runs the command at the integration tip, after the integration
+suite passes, in the same attempt. A red run fails the integration gate. Without the key,
+settle runs no such step.
+
+- `@baseCommit@` becomes the base commit of the capsule tasks, and `@headCommit@` becomes
+  the integration tip. A command that names `@baseCommit@` fails when the tasks have more
+  than one base.
+- Exit 0 is green. The red codes come from `failureExitCodes`, else from the seed row of
+  the program. Any other end gives no verdict, and the gate fails.
+- The command runs with the time limit of each check, so name a command that ends within it.
+
+```yaml
+verification:
+  prValidation:
+    command: npm run ci:pr -- --base @baseCommit@
+```
+
 ## TypeScript (Vitest)
 
 ```typescript

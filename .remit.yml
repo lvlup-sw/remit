@@ -17,3 +17,7 @@ verification:
   integration:
     # test:integration excludes the process suite, which tests the installed binary.
     command: npm run test:integration
+  # Settle runs the static suite of the pull request lane at the integration tip, after the integration suite passes.
+  # The --local flag skips the gate that checks only the CI image.
+  prValidation:
+    command: npm run ci:pr:local -- @baseCommit@

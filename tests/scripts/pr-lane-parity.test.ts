@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { spawnAsync } from '../../tools/test-helpers/spawn.js';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
@@ -270,7 +271,7 @@ describe('pull request lane selection', () => {
     expect(releaseSite.map((step) => step.id)).not.toContain('outcome');
     expect(releaseSite.find((step) => step.id === 'unit')?.run).not.toContain(installer);
     expect(releaseSite.find((step) => step.id === 'unit')?.run).toContain('tests/scripts/release-workflow.test.ts');
-    for (const input of ['tools/release/get-remit.sh', 'tools/release/get-remit.ps1', 'src/install/release/installer-verify.ts']) {
+    for (const input of ['tools/release/get-remit.sh', 'tools/release/get-remit.ps1', 'src/install/release/installer-verify.ts', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', 'plugin.json', 'AGENTS.md']) {
       const selected = plan([input], []);
       expect(selected.find((step) => step.id === 'unit')?.run).toContain(installer);
     }
@@ -316,6 +317,16 @@ describe('pull request lane selection', () => {
     expect(() => parseArgs(['lint', '--base', 'x'])).toThrow(/usage/);
     expect(() => parseArgs(['tests', '--base', 'x', '--mode', 'fast'])).toThrow(/unknown mode/);
     expect(parseArgs(['tests', '--base', 'x']).mode).toBe('auto');
+  });
+
+  /** A local run keeps the summary out of the CI output directory and leaves out each gate that only checks the CI image. */
+  it('skips the image-only gates and writes the summary to the temporary directory in a local run', () => {
+    expect(parseArgs(['static', '--local', '--base', 'x'])).toMatchObject({ local: true, base: 'x', summary: join(tmpdir(), 'remit-pr-lane-summary.json') });
+    expect(parseArgs(['static', '--base', 'x']).local).toBe(false);
+    const gateIds = (local: boolean) => staticPlan(MANIFEST, { base: 'b', mode: 'full', changed: [], limits: SMALL, local }).parallel.map((step) => step.id);
+    expect(gateIds(false)).toContain('installer-shells');
+    expect(gateIds(true)).not.toContain('installer-shells');
+    expect(gateIds(true)).toContain('render-guard');
   });
 
   it('prints the same unit file list in a dry run as in a real run', async () => {

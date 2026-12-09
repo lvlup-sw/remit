@@ -5,6 +5,7 @@
  * The complete attempt request goes into the bundle store, and a zero-row segment binding holds its digest reference before the executor runs.
  * The binding operation id starts with `settle-integration:`, so it never collides with a task segment or a gate binding.
  *
+ * A profile that pins a pull-request validation adds it as a second leg, which runs only after the suite passes.
  * The executor claims the attempt before the suite starts and stores the terminal observation.
  * A later call of the same attempt replays that observation with no new run.
  * An attempt with a claim and no observation is incomplete, and the next call records it and runs the suite again.
@@ -16,7 +17,7 @@ import { z } from 'zod';
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import type { CapsuleScope } from '../../contract/capsule/remit-capsule.js';
 import { canonicalJson } from '../../contract/request-context.js';
-import { checkPlanDigest, verificationValueDigest } from '../../contract/verification/harness-verification.js';
+import { checkPlanDigest, verificationValueDigest, type CheckPlan } from '../../contract/verification/harness-verification.js';
 import type { RunBundleStore } from '../../events/bundle/run-bundle-store.js';
 import type { EventStore } from '../../events/store.js';
 import type { ToolResult } from '../../format.js';
@@ -27,7 +28,7 @@ import { HostedAdequacyPending, hostedPendingResult } from '../gates/gate-runner
 import { NO_EXIT_STATUS, interpretReducedIntegration, runIntegrationSuite, type RunIntegrationSuiteResult } from '../pure/integration-suite.js';
 import { resolveWorkflowState } from '../resolve-state.js';
 import { resolveActivePhaseAttemptId } from '../tasks/active-phase-attempt.js';
-import { commandResultOf, refusedCheckResult, runApprovedCheck, type ApprovedCheckOutcome, type CheckExecutor } from '../verification/check-executor.js';
+import { commandResultOf, refusedCheckResult, runApprovedCheck, type ApprovedCheckOutcome, type CheckExecutor, type CheckSession } from '../verification/check-executor.js';
 
 /** The error code of an integration gate that refuses before or after its suite for a reason in the integration terms. Nothing is recorded. */
 const INTEGRATION_REFUSED = 'INTEGRATION_REFUSED';
@@ -85,6 +86,8 @@ export interface IntegrationAttemptTerms {
   readonly preparedDigest: string;
   readonly scope: CapsuleScope;
   readonly profile: VerificationProfile;
+  /** The one base commit of the capsule tasks. A pull-request validation leg gets it for `@baseCommit@`. */
+  readonly baseCommit?: string;
   readonly executor?: CheckExecutor;
 }
 
@@ -134,8 +137,52 @@ async function proposedRequest(terms: IntegrationAttemptTerms): Promise<Integrat
     version: 1, operation: 'integration-suite', streamId: terms.streamId, phaseAttemptId: await activePhaseAttempt(terms.eventStore, terms.streamId),
     outerOperationId: terms.outerOperationId, ref: terms.ref, tip: terms.tip, acceptedHeads: [...terms.heads], preparedDigest: terms.preparedDigest,
     configDigest: terms.scope.configDigest, profileDigest: contentDigest(terms.profile),
-    planDigest: checkPlanDigest(integrationSuitePlan(terms.profile.integration)), checkout: terms.scope.checkout, repository: terms.scope.repository,
+    planDigest: checkPlanDigest(settleIntegrationPlan(terms.profile)), checkout: terms.scope.checkout, repository: terms.scope.repository,
   });
+}
+
+/**
+ * The plan of one attempt: the integration suite leg, then the pull-request validation leg when the profile pins a resolved one.
+ * A profile with no such term keeps the plan and the plan digest of the suite alone.
+ */
+export function settleIntegrationPlan(profile: VerificationProfile): CheckPlan {
+  const plan = integrationSuitePlan(profile.integration);
+  const command = profile.prValidation?.command;
+  if (command?.state !== 'resolved' || plan.legs.length === 0) return plan;
+  return { ...plan, legs: [...plan.legs, { name: 'pr-validation', kind: 'command', argv: [...command.argv] }] };
+}
+
+/** The verdicts of one attempt: the suite, and the pull-request validation when it ran. */
+interface AttemptVerdicts {
+  readonly suite: RunIntegrationSuiteResult;
+  readonly prValidation?: RunIntegrationSuiteResult;
+  readonly prValidationProblem?: string;
+}
+
+/**
+ * Runs the pull-request validation leg after a suite that passes, and judges its exit code with the rules of the suite.
+ * `@baseCommit@` becomes the base of the capsule and `@headCommit@` becomes the tip. A command that names the base when the capsule has no single base does not run.
+ */
+async function runPrValidation(terms: IntegrationAttemptTerms, session: CheckSession): Promise<Pick<AttemptVerdicts, 'prValidation' | 'prValidationProblem'>> {
+  const term = terms.profile.prValidation;
+  if (term === undefined) return {};
+  if (term.command.state === 'unresolved') return { prValidationProblem: `the pull-request validation did not run (profile-unresolved): ${term.command.reason}` };
+  if (term.command.argv.includes('@baseCommit@') && terms.baseCommit === undefined) {
+    return { prValidationProblem: 'the pull-request validation names @baseCommit@, and the capsule tasks have no single base commit' };
+  }
+  const substitute: Record<string, string> = { '@headCommit@': terms.tip, ...(terms.baseCommit === undefined ? {} : { '@baseCommit@': terms.baseCommit }) };
+  const run = commandResultOf(await session.run({ leg: 1, substitute }));
+  const integration = { command: term.command, report: 'exit-code' as const, failureExitCodes: term.failureExitCodes };
+  return { prValidation: runIntegrationSuite({ repoRoot: terms.scope.checkout, integration, runCommand: () => run }) };
+}
+
+/** The finding message of an attempt whose suite passed and whose pull-request validation did not. */
+function prValidationMessage(tip: string, verdicts: AttemptVerdicts): string | undefined {
+  if (verdicts.prValidationProblem !== undefined) return verdicts.prValidationProblem;
+  const verdict = verdicts.prValidation;
+  if (verdict === undefined || (verdict.passed && verdict.verdict === 'pass')) return undefined;
+  const cause = verdict.reason ?? verdict.noVerdictCause ?? `exit ${verdict.exitCode}`;
+  return `the pull-request validation at ${tip} gave the verdict ${verdict.verdict}: ${cause}`;
 }
 
 /** Read the request that one binding names, and require canonical bytes. */
@@ -209,24 +256,27 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   const binding = { attemptId, request: canonicalJson(request) };
   const integration = terms.profile.integration;
   const executor = terms.executor ?? runApprovedCheck;
-  let ran: ApprovedCheckOutcome<RunIntegrationSuiteResult>;
+  let ran: ApprovedCheckOutcome<AttemptVerdicts>;
   try {
     ran = await executor({
-      eventStore: terms.eventStore, operation: 'integration-suite', streamId: terms.streamId, plan: integrationSuitePlan(integration),
+      eventStore: terms.eventStore, operation: 'integration-suite', streamId: terms.streamId, plan: settleIntegrationPlan(terms.profile),
       profileDigest: contentDigest(terms.profile), checkout: terms.scope.checkout, workspace: 'checkout',
       integration: { ref: terms.ref, tip: terms.tip, attempt: attemptId },
-    }, async (session) => {
+    }, async (session): Promise<AttemptVerdicts> => {
       const run = commandResultOf(await session.run({ leg: 0 }));
-      return runIntegrationSuite({ repoRoot: terms.scope.checkout, integration, runCommand: () => run });
+      const suite = runIntegrationSuite({ repoRoot: terms.scope.checkout, integration, runCommand: () => run });
+      if (!suite.passed || suite.verdict !== 'pass') return { suite };
+      return { suite, ...await runPrValidation(terms, session) };
     });
   } catch (error) {
     if (error instanceof HostedAdequacyPending) return { outcome: { kind: 'pending', result: hostedPendingResult(error) }, binding };
     throw error;
   }
   if (ran.kind === 'refused') return { outcome: { kind: 'refused', result: refusedCheckResult(`The integration suite did not run: ${ran.reason}`) }, binding };
-  const verdict = ran.value;
-  const outcome: IntegrationAttemptOutcome = verdict.passed && verdict.verdict === 'pass'
+  const verdict = ran.value.suite;
+  const message = verdict.passed && verdict.verdict === 'pass' ? prValidationMessage(terms.tip, ran.value) : failureMessage(terms.tip, verdict);
+  const outcome: IntegrationAttemptOutcome = message === undefined
     ? { kind: 'passed', attemptBinding: attemptId, evidenceDigest: ran.observation }
-    : { kind: 'failed', attemptBinding: attemptId, evidenceDigest: ran.observation, message: failureMessage(terms.tip, verdict) };
+    : { kind: 'failed', attemptBinding: attemptId, evidenceDigest: ran.observation, message };
   return { outcome, binding };
 }

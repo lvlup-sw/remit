@@ -1517,7 +1517,15 @@ decisions:
       A path rule that a remaining task still touches stays a dropped check. A list that loses its last item now reports each item as removed, so dropping the last rule is flagged.
       The PLAN_UNSOUND refusal for changed approved text names the revision route. An overlay CAPSULE_UNSOUND refusal names each task context field that differs.
     status: "Built on the PR of this entry. Tests: tests/unit/workflow/capsule/capsule-diff.test.ts and tests/unit/verbs/prepare/compile-capsule.test.ts."
-
+  - date: "2026-12-09"
+    source: "Reed, project thread 'Design local-to-PR validation parity feature': an optional hook that runs the PR validation locally, repo and CI agnostic, inside the existing algorithm"
+    decision: >-
+      The verification profile gains the optional term prValidation, set only by verification.prValidation in .remit.yml: a command term and its red exit codes. Remit reads no CI configuration.
+      Settle runs it as the second leg of the integration attempt at the integration tip, only after the suite passes. It uses the same executor, binding and exit-code reading as the suite. A red or no-verdict leg fails the integration gate.
+      The leg substitutes @baseCommit@ with the single base commit of the capsule tasks and @headCommit@ with the tip. A command that names @baseCommit@ fails when the tasks have no single base.
+      A profile with no term keeps its digest and the plan digest of its attempt. The direct check_integration_suite gate does not run the term.
+      This repository names npm run ci:pr:local, the static suite of tools/ci/pr-lane.mjs with --local, which skips the gate that checks only the CI image.
+    status: "Built on the PR of this entry. Tests: the prValidation cases of tests/unit/verbs/settle/integration-attempts.test.ts and tests/unit/config/verification-profile.test.ts, and the local case of tests/scripts/pr-lane-parity.test.ts."
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:

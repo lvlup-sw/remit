@@ -19,7 +19,7 @@ Review the **combined** diff of all tasks in one view. This catches interface mi
 
 Read the diff for security patterns (D1), the static-analysis result (D2), context economy (D3), operational resilience (D4) and workflow determinism (D5). Record one entry for each dimension in `dimensionResults`. Set `passed` to `false` only when the dimension has a HIGH finding. A dimension with only MEDIUM or LOW findings gets `passed: true` and its `findingCount`.
 
-Settlement runs the static analysis of each task, the integration suite at the tip, a security pattern scan and the check-mode invariants itself. The reviewer does not run them as gates, and it does not repeat their verdicts. It reports what it reads in the diff.
+Settlement runs the static analysis of each task, the integration suite and the optional pull-request validation at the tip, a security pattern scan and the check-mode invariants itself. The reviewer does not run them as gates, and it does not repeat their verdicts. It reports what it reads in the diff.
 
 ### Invariants: audit-mode judgment is YOURS
 

@@ -32,6 +32,7 @@ When a task is high-tier (or you have chosen to write a test for a medium-tier b
 1. Real-collaborator coverage across the seam belongs in the task's own scoped tests — write them at the layer the seam lives at
 2. Refactor freely while those tests stay green
 3. The `check_integration_suite` gate is **not** yours to run: `settle` runs the pinned suite for a high-tier task at the integration tip
+4. When `.remit.yml` sets `verification.prValidation`, `settle` also runs that command at the integration tip after the suite passes. Run it yourself before you claim, to see the result early
 
 ## Conventions
 

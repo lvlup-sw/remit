@@ -191,6 +191,17 @@ const VerificationIntegrationConfig = z
   })
   .strict();
 
+/**
+ * `verification.prValidation`: the command that validates a pull request of this repository, and its red exit codes.
+ * Absent codes come from the seed row of the program of `command`. Without the key, settle runs no such leg.
+ */
+const VerificationPrValidationConfig = z
+  .object({
+    command: safeCommand,
+    failureExitCodes: ProfileFailureExitCodes.optional(),
+  })
+  .strict();
+
 /** The term of one boundary check of the profile. */
 const BOUNDARY_CHECK_TERM = PROFILE_TERMS.boundaryChecks.element;
 
@@ -222,6 +233,7 @@ const VerificationBoundaryCheckConfig = z
 /**
  * The `verification:` block. `policy` is the overlay of the ladder table.
  * `tests`, `staticAnalysis`, `integration` and `boundaryChecks` override the terms of the verification profile.
+ * `prValidation` adds an optional term that has no seed.
  * `boundaryChecks` replaces every seeded adapter, and `[]` gives no boundary check.
  */
 const VerificationConfig = z
@@ -230,6 +242,7 @@ const VerificationConfig = z
     tests: VerificationTestsConfig.optional(),
     staticAnalysis: VerificationStaticAnalysisConfig.optional(),
     integration: VerificationIntegrationConfig.optional(),
+    prValidation: VerificationPrValidationConfig.optional(),
     boundaryChecks: z.array(VerificationBoundaryCheckConfig).max(MAX_BOUNDARY_CHECKS).optional(),
   })
   .strict();

@@ -54,7 +54,7 @@ Settlement runs the gates of each claimed task in its worktree. A halt gives the
 | `check_static_analysis` | The lint and the typecheck of the project |
 | `check_contract_drift` | The contract or schema generator of the project, then `git diff` |
 | `check_mock_boundary` | The tests of the task, and a search for mocks of first-party modules |
-| `check_integration_suite` | The integration suite of the project at the tip that settlement observed |
+| `check_integration_suite` | The integration suite of the project at the tip that settlement observed, then the `verification.prValidation` command when `.remit.yml` sets it |
 | `task_complete` | Nothing to run. Read the finding message: it names the refusal |
 
 When the config disables `check_static_analysis`, settlement refuses at prepare (`SCOPE_UNRESOLVED`). Make the gate enabled and blocking in the `.remit.yml` of the checkout. Then fix the task and settle the claim under a new `batchId`.
@@ -95,5 +95,6 @@ The settle accepted every task, and the phase did not reach `completed`. Read `b
 
 - The integration ref lacks an accepted head. Land that head with a fast-forward or a merge commit. Review the new tip and settle a critic-only batch.
 - The integration suite failed at the tip: fix the tip, land the fix, review the new tip and settle a critic-only batch.
+- The pull-request validation failed at the tip: run the `verification.prValidation` command at the tip, with the base commit in place of `@baseCommit@`. Fix the tip, land the fix, review the new tip and settle a critic-only batch.
 - The critic claim named another tip: review the current tip and settle a critic-only batch.
 - The critic verdict is `NEEDS_FIXES`: fix the HIGH findings (fix-mode.md), then settle a critic-only batch.
