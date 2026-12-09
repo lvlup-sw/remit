@@ -107,7 +107,7 @@
     "@astrojs/starlight": "0.37.7",
     "@fast-check/vitest": "^0.2.4",
     "@iarna/toml": "^2.2.5",
-    "@lvlup-sw/bifrost-contracts": "0.2.0",
+    "@lvlup-sw/bifrost-contracts": "0.23.0",
     "@types/better-sqlite3": "^7.6.13",
     "@types/iarna__toml": "^2.0.5",
     "@types/js-yaml": "^4.0.9",
