@@ -18,7 +18,7 @@ import { listObservedWorktrees, locateObservational } from '../../utils/git-obse
 import { resolveActivePhaseAttemptId } from '../tasks/active-phase-attempt.js';
 import { resolveWorkflowState } from '../resolve-state.js';
 import {
-  closedListingCleanTree, HostedAdequacyPending, runGateWithEvidence, type GateRunTree,
+  closedListingTreeRefusal, HostedAdequacyPending, runGateWithEvidence, type GateRunTree,
 } from './gate-runner.js';
 
 export interface DurableGateScope {
@@ -260,10 +260,10 @@ export async function runDurableGateProducer(
   }
 
   const selected = scope.coordinate === undefined ? undefined : await observeSelectedCheckout(scope.repoRoot, scope.coordinate);
-  if (scope.coordinate !== undefined && selected === undefined) {
-    return scopeError('TASK_COORDINATE_REFUSED', 'The selected checkout is unavailable, changed or dirty.');
+  if (selected?.kind === 'refused') {
+    return scopeError('TASK_COORDINATE_REFUSED', `The selected checkout is unavailable, changed or dirty. ${selected.reason}`);
   }
-  const tree = selected ?? (scope.unscanned === true || observed === undefined ? undefined : treeStampOf(observed));
+  const tree = selected?.tree ?? (scope.unscanned === true || observed === undefined ? undefined : treeStampOf(observed));
   return runGateWithEvidence(
     {
       streamId: scope.featureId,
@@ -287,7 +287,7 @@ export async function runDurableGateProducer(
         if (await activePhaseAttemptId(scope.featureId, scope.eventStore) !== activeAttempt) {
           throw new HostedAdequacyPending('The active phase attempt changed during the gate run.');
         }
-        if (scope.coordinate !== undefined && await observeSelectedCheckout(scope.repoRoot, scope.coordinate) === undefined) {
+        if (scope.coordinate !== undefined && (await observeSelectedCheckout(scope.repoRoot, scope.coordinate)).kind === 'refused') {
           return scopeError('TASK_COORDINATE_REFUSED', 'The provider changed the selected checkout.');
         }
         return result;
@@ -296,26 +296,30 @@ export async function runDurableGateProducer(
   );
 }
 
+/** The selected checkout: its tree, or the reason that it was refused. */
+export type SelectedCheckout = { readonly kind: 'tree'; readonly tree: GateRunTree } | { readonly kind: 'refused'; readonly reason: string };
+
 /**
  * Observes the selected clean checkout through one constrained observer with the process-wide Git path. It runs no status and no checkout filter.
  * The common dir must equal the coordinate repository, the root must equal the canonical `repoRoot`, and the head must equal the observed coordinate head.
  * That head must hold the coordinate base. Then the closed listing clean-tree check runs against that head.
- * A detached checkout, a failed read, a failed listing, an unsupported entry or a tree beyond the bounds gives no tree.
+ * A detached checkout, a failed read, a failed listing, an unsupported entry or a tree beyond the bounds refuses with its reason.
  */
-export async function observeSelectedCheckout(repoRoot: string, coordinate: NonNullable<ProfiledGateArgs['coordinate']>): Promise<GateRunTree | undefined> {
+export async function observeSelectedCheckout(repoRoot: string, coordinate: NonNullable<ProfiledGateArgs['coordinate']>): Promise<SelectedCheckout> {
   const gitPath = processObservationalGitPath();
-  if (gitPath === undefined) return undefined;
+  if (gitPath === undefined) return { kind: 'refused', reason: 'No Git executable is available for observation.' };
   const observed = await observeCurrentCheckout(gitPath, repoRoot);
-  if (observed.kind === 'refused') return undefined;
+  if (observed.kind === 'refused') return { kind: 'refused', reason: observed.reason };
   const { observer, checkout } = observed;
   const worktree = canonicalPath(checkout.checkout);
-  if (canonicalPath(checkout.repository) !== coordinate.repository || checkout.head !== coordinate.observedHeadCommit
-    || worktree !== canonicalPath(repoRoot)) return undefined;
+  if (canonicalPath(checkout.repository) !== coordinate.repository) return { kind: 'refused', reason: 'The checkout belongs to another repository.' };
+  if (checkout.head !== coordinate.observedHeadCommit) return { kind: 'refused', reason: 'The checkout head moved from the observed head.' };
+  if (worktree !== canonicalPath(repoRoot)) return { kind: 'refused', reason: 'The checkout root is not the selected root.' };
   try {
     await observer.reads.ancestry(checkout.gitDir, checkout.checkout, coordinate.diffBaseCommit, checkout.head);
   } catch {
-    return undefined;
+    return { kind: 'refused', reason: 'The checkout head does not hold the coordinate base.' };
   }
-  return await closedListingCleanTree(observer.reads, checkout.gitDir, checkout.checkout, checkout.head)
-    ? { worktree, head: checkout.head } : undefined;
+  const refusal = await closedListingTreeRefusal(observer.reads, checkout.gitDir, checkout.checkout, checkout.head);
+  return refusal === undefined ? { kind: 'tree', tree: { worktree, head: checkout.head } } : { kind: 'refused', reason: refusal };
 }

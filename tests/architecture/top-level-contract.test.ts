@@ -28,6 +28,7 @@ const ALLOWED_DIRS: Record<string, string> = {
   docs: 'The two documents that describe the system, the mount point for the relocated ones, and the published site skeleton.',
   binding: 'Harness binding descriptors.',
   skills: 'The generated stubs in the root discovery directory required by Agent Plugins 1.0.',
+  plugin: 'The generated plugin package that the host catalogs install with a git-subdir source: manifests, skill stubs, agents and license.',
   scripts: 'The scripts/ci/ steps of the Buildkite pull request pipeline, at the path the lvlup-sw CI contract fixes.',
 };
 

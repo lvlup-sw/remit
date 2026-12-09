@@ -30,6 +30,7 @@ import {
 } from './schema-to-flags.js';
 import { prettyPrint, printError, toCliResult } from './cli-format.js';
 import { resolvePackageVersion } from './version.js';
+import { VERIFY_RECEIPT_COMMAND } from '../../lifecycle/receipt.js';
 
 /**
  * Contract ActionIds of the hand-written top-level verbs.
@@ -622,6 +623,11 @@ export async function runCli(program: Command, argv: readonly string[]): Promise
       success: true,
       data: {
         ...describeCliCommand(program),
+        storeFreeCommands: [{
+          name: VERIFY_RECEIPT_COMMAND.name,
+          description: VERIFY_RECEIPT_COMMAND.description,
+          usage: VERIFY_RECEIPT_COMMAND.usage,
+        }],
         exitCodes: CONTRACT_EXIT_CODES,
       },
     }, true);

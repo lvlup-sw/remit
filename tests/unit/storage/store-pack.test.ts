@@ -12,7 +12,8 @@ import * as path from 'node:path';
 import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rmrf } from '../../../tools/test-helpers/temp-dir.js';
-import { PACK_MANIFEST, PACK_RECEIPT_KEY_PATH, headsOf, packStore, runStoreCommand, unpackStore } from '../../../src/storage/store-pack.js';
+import { LOCAL_DIAGNOSTIC_STREAMS, PACK_MANIFEST, PACK_RECEIPT_KEY_PATH, headsOf, packStore, runStoreCommand, unpackStore } from '../../../src/storage/store-pack.js';
+import { DOCTOR_STREAM_ID, TELEMETRY_STREAM } from '../../../src/dispatch/core/infra-streams.js';
 import { RECEIPT_KEY_PATH } from '../../../src/verbs/receipt/handler.js';
 import { STORE_DB_FILENAME } from '../../../src/utils/paths.js';
 
@@ -250,6 +251,27 @@ describe('store unpack', () => {
     expect(unpackStore(forked, pack)).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_DROP_ROWS' } });
     const other = stateDirWith([['c', 1, A1]]);
     expect(unpackStore(other, pack)).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_DROP_ROWS' } });
+  });
+
+  /** The diagnostic streams are the reserved doctor and telemetry streams of the dispatch core. */
+  it('LocalDiagnosticStreams_AreTheReservedDoctorAndTelemetryStreams', () => {
+    expect([...LOCAL_DIAGNOSTIC_STREAMS].sort()).toEqual([DOCTOR_STREAM_ID, TELEMETRY_STREAM].sort());
+  });
+
+  /**
+   * A local doctor row that differs from the doctor row of the pack does not refuse. The pack replaces it, and the result names the stream.
+   * A workflow row that the pack does not hold still refuses in the same unpack.
+   */
+  it('UnpackStore_ForkedDoctorStream_ReplacesItAndNamesIt', () => {
+    const pack = path.join(tempDir(), 'pack');
+    packStore(stateDirWith([['a', 1, A1], [DOCTOR_STREAM_ID, 1, A2]]), pack);
+    const session = stateDirWith([[DOCTOR_STREAM_ID, 1, B1]]);
+    expect(unpackStore(session, pack)).toMatchObject({ success: true, data: { replacedDiagnosticStreams: [DOCTOR_STREAM_ID] } });
+    expect(headsOf(path.join(session, STORE_DB_FILENAME))).toEqual({ a: { sequence: 1, rowHash: A1 }, [DOCTOR_STREAM_ID]: { sequence: 1, rowHash: A2 } });
+    const withWork = stateDirWith([[DOCTOR_STREAM_ID, 1, B1], ['c', 1, B1]]);
+    const refused = unpackStore(withWork, pack);
+    expect(refused).toMatchObject({ success: false, error: { code: 'UNPACK_WOULD_DROP_ROWS' } });
+    expect(refused.success ? [] : refused.error.dropped?.map((entry) => entry.streamId)).toEqual(['c']);
   });
 
   /** A folder with no manifest is not a pack. */

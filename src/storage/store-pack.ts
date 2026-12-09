@@ -54,6 +54,13 @@ export interface DroppedStream {
   readonly reason: string;
 }
 
+/**
+ * The local streams that only record diagnostics of one session: the doctor checks and telemetry.
+ * They hold no workflow history, so an unpack replaces them with the rows of the pack and does not refuse for them.
+ * A test holds these ids equal to the reserved stream ids of the dispatch core.
+ */
+export const LOCAL_DIAGNOSTIC_STREAMS: ReadonlySet<string> = new Set(['remit-doctor', 'telemetry']);
+
 /** The head row of each stream of a database file. A missing file has no heads. */
 export function headsOf(databaseFile: string): Record<string, z.infer<typeof HeadSchema>> {
   if (!fs.existsSync(databaseFile)) return {};
@@ -219,6 +226,7 @@ export function packStore(stateDir: string, packDir: string, now: () => Date = (
 /**
  * Restores `stateDir` from the pack at `packDir`.
  * It refuses with `UNPACK_WOULD_DROP_ROWS` when a local stream has a row that the pack does not hold with the same row hash.
+ * A local diagnostic stream does not refuse. The pack replaces it, and the result names it in `replacedDiagnosticStreams`.
  * It refuses with `UNPACK_WOULD_CHANGE_KEY` when the pack does not hold the local receipt signing key with the same bytes.
  * A receipt writes the key and no event, so the row check alone does not keep the key.
  */
@@ -242,7 +250,9 @@ export function unpackStore(stateDir: string, packDir: string): StoreCommandResu
   if (mismatch !== undefined || Object.keys(packHeads).length !== Object.keys(manifest.heads).length) {
     return { success: false, error: { code: 'NOT_A_PACK', message: 'The pack database does not match its manifest.' } };
   }
-  const dropped = droppedStreams(headsOf(path.join(stateDir, STORE_DB_FILENAME)), packDatabase, packHeads);
+  const compared = droppedStreams(headsOf(path.join(stateDir, STORE_DB_FILENAME)), packDatabase, packHeads);
+  const dropped = compared.filter((entry) => !LOCAL_DIAGNOSTIC_STREAMS.has(entry.streamId));
+  const replacedDiagnostics = compared.filter((entry) => LOCAL_DIAGNOSTIC_STREAMS.has(entry.streamId)).map((entry) => entry.streamId);
   if (dropped.length > 0) {
     return {
       success: false,
@@ -269,7 +279,13 @@ export function unpackStore(stateDir: string, packDir: string): StoreCommandResu
   } finally {
     fs.rmSync(holder, { recursive: true, force: true });
   }
-  return { success: true, data: { stateDir: resolvedState, streams: Object.keys(packHeads).length, packCreatedAt: manifest.createdAt } };
+  return {
+    success: true,
+    data: {
+      stateDir: resolvedState, streams: Object.keys(packHeads).length, packCreatedAt: manifest.createdAt,
+      ...(replacedDiagnostics.length > 0 ? { replacedDiagnosticStreams: replacedDiagnostics } : {}),
+    },
+  };
 }
 
 /**

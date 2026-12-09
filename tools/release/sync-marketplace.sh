@@ -46,11 +46,11 @@ cd "$MARKETPLACE_DIR"
 for catalog in "${CATALOGS[@]}"; do
   if ! jq -e '
     [.plugins[] | select(.name == "remit")] |
-    length == 1 and (.[0].source | .source == "url" and
+    length == 1 and (.[0].source | (.source == "url" or .source == "git-subdir") and
       .url == "https://github.com/lvlup-sw/remit.git" and
       (.ref | type == "string") and (has("sha") | not))
   ' "$catalog" >/dev/null; then
-    echo "Expected one release-tagged Remit Git source in $catalog" >&2
+    echo "Expected one release-tagged Remit Git or git-subdir source in $catalog" >&2
     exit 1
   fi
 done
@@ -60,7 +60,9 @@ if [[ "$CHECK_MODE" == "true" ]]; then
   for catalog in "${CATALOGS[@]}"; do
     if ! jq -e --arg v "$VERSION" --arg path "$catalog" '
       .plugins[] | select(.name == "remit") |
-      .source.ref == ("v" + $v) and (.source | has("version") | not) and
+      .source.ref == ("v" + $v) and
+        (.source | (.source == "url" and (keys | sort) == ["ref", "source", "url"]) or
+          . == {source: "git-subdir", url: .url, path: (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end), ref: .ref}) and
         ($path != ".claude-plugin/marketplace.json" or .version == $v)
     ' "$catalog" >/dev/null; then
       echo "DRIFT: $catalog does not pin remit v$VERSION" >&2
@@ -107,7 +109,10 @@ for catalog in "${CATALOGS[@]}"; do
   scratch=$(mktemp "${catalog}.XXXXXX")
   jq --arg v "$VERSION" --arg path "$catalog" '
     (.plugins[] | select(.name == "remit")) |=
-      (.source.ref = ("v" + $v) | del(.source.version) |
+      (.source = {
+        source: "git-subdir", url: "https://github.com/lvlup-sw/remit.git",
+        path: (if $path == ".claude-plugin/marketplace.json" then "plugin" else "./plugin" end), ref: ("v" + $v)
+      } |
        if $path == ".claude-plugin/marketplace.json" then .version = $v else . end)
   ' "$catalog" > "$scratch"
   if ! cmp -s "$catalog" "$scratch"; then

@@ -260,7 +260,8 @@ test_release_catalog_sync() (
   sync_catalogs --no-push
   sync_catalogs --check
   for catalog in "$claude" "$codex"; do
-    jq -e --arg v "$version" '.plugins[1].source == {source:"url",url:"https://github.com/lvlup-sw/remit.git",ref:("v"+$v)}' "$catalog" >/dev/null
+    path=$([[ "$catalog" == "$claude" ]] && echo plugin || echo ./plugin)
+    jq -e --arg v "$version" --arg path "$path" '.plugins[1].source == {source:"git-subdir",url:"https://github.com/lvlup-sw/remit.git",path:$path,ref:("v"+$v)}' "$catalog" >/dev/null
     diff <(git show "HEAD^:$catalog" | jq '.plugins[0]') <(jq '.plugins[0]' "$catalog")
   done
   jq -e --arg v "$version" '.plugins[1].version == $v' "$claude" >/dev/null
@@ -271,6 +272,17 @@ test_release_catalog_sync() (
   jq '.plugins[1].source.ref = "v0"' "$codex" > "$fixture/drift.json"
   cp "$fixture/drift.json" "$codex"
   if sync_catalogs --check; then exit 1; fi
+  # A git-subdir source that names another directory must fail check mode.
+  jq '.plugins[1].source.ref = ("v" + $v) | .plugins[1].source.path = "./missing"' --arg v "$version" "$codex" > "$fixture/drift.json"
+  cp "$fixture/drift.json" "$codex"
+  if sync_catalogs --check; then exit 1; fi
+  # A git-subdir source with an extra field must fail check mode.
+  jq '.plugins[1].source.path = "./plugin" | .plugins[1].source.extra = "x"' "$codex" > "$fixture/drift.json"
+  cp "$fixture/drift.json" "$codex"
+  if sync_catalogs --check; then exit 1; fi
+  jq 'del(.plugins[1].source.extra)' "$codex" > "$fixture/drift.json"
+  cp "$fixture/drift.json" "$codex"
+  sync_catalogs --check
 )
 test_release_catalog_sync
 pass "ReleaseCatalogSync_BothHostsUseTheReleaseTag"

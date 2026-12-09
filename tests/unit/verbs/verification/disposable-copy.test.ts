@@ -133,11 +133,41 @@ describe('withDisposableCopy', () => {
     }
   }, CASE_TIMEOUT_MS);
 
-  /** A head tree with a symbolic link refuses before any copy, because a link can leave the copy. */
-  it('DisposableCopy_AHeadWithALink_Refuses', async () => {
+  /** A head tree with a symbolic link that leaves the copy refuses before any copy. */
+  it.skipIf(process.platform === 'win32')('DisposableCopy_AHeadWithALinkThatLeavesTheCopy_Refuses', async () => {
     await execFileAsync('ln', ['-s', '/etc/hostname', join(worktree, 'outside-link')]);
     await execFileAsync('git', ['-C', worktree, 'add', 'outside-link']);
     await execFileAsync('git', ['-C', worktree, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'link']);
-    await expect(withDisposableCopy(await sourceOf(), async () => 'ran')).rejects.toThrow('does not support');
+    await expect(withDisposableCopy(await sourceOf(), async () => 'ran')).rejects.toThrow('leaves a disposable copy: outside-link');
+  }, CASE_TIMEOUT_MS);
+
+  /** A relative link that climbs above the root refuses, also when its text names a path that exists in the copy. */
+  it.skipIf(process.platform === 'win32')('DisposableCopy_ALinkAboveTheRoot_Refuses', async () => {
+    await execFileAsync('ln', ['-s', '../../src/value.txt', join(worktree, 'src', 'climb')]);
+    await execFileAsync('git', ['-C', worktree, 'add', 'src/climb']);
+    await execFileAsync('git', ['-C', worktree, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'link']);
+    await expect(withDisposableCopy(await sourceOf(), async () => 'ran')).rejects.toThrow('leaves a disposable copy: src/climb');
+  }, CASE_TIMEOUT_MS);
+
+  /** A link that passes through another link of the tree refuses, because the other link can lead outside the copy. */
+  it.skipIf(process.platform === 'win32')('DisposableCopy_ALinkThroughAnotherLink_Refuses', async () => {
+    await execFileAsync('ln', ['-s', 'src', join(worktree, 'alias')]);
+    await execFileAsync('ln', ['-s', 'alias/value.txt', join(worktree, 'chained')]);
+    await execFileAsync('git', ['-C', worktree, 'add', 'alias', 'chained']);
+    await execFileAsync('git', ['-C', worktree, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'links']);
+    await expect(withDisposableCopy(await sourceOf(), async () => 'ran')).rejects.toThrow('leaves a disposable copy: chained');
+  }, CASE_TIMEOUT_MS);
+
+  /** A relative link that stays inside the copy is copied as a link with its committed target. */
+  it.skipIf(process.platform === 'win32')('DisposableCopy_ALinkInsideTheCopy_IsCopied', async () => {
+    await mkdir(join(worktree, 'docs', 'nested'), { recursive: true });
+    await execFileAsync('ln', ['-s', '../../src/value.txt', join(worktree, 'docs', 'nested', 'value.txt')]);
+    await execFileAsync('git', ['-C', worktree, 'add', 'docs']);
+    await execFileAsync('git', ['-C', worktree, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'link']);
+    const seen = await withDisposableCopy(await sourceOf(), async (copy) => ({
+      target: await readlink(join(copy, 'docs', 'nested', 'value.txt')),
+      value: await readFile(join(copy, 'docs', 'nested', 'value.txt'), 'utf8'),
+    }));
+    expect(seen).toEqual({ target: '../../src/value.txt', value: 'committed\n' });
   }, CASE_TIMEOUT_MS);
 });

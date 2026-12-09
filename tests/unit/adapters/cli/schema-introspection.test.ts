@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveSchemaRef, listSchemas, resolveEmissionCatalog } from '../../../../src/adapters/cli/schema-introspection.js';
+import { resolveCliActionSchemas, resolveSchemaRef, listSchemas, resolveEmissionCatalog } from '../../../../src/adapters/cli/schema-introspection.js';
 
 describe('resolveSchemaRef', () => {
   it('ResolveSchemaRef_ValidRef_ReturnsJsonSchema', () => {
@@ -97,5 +97,21 @@ describe('resolveEmissionCatalog', () => {
     for (const type of ['review.completed', 'task.progressed', 'worktree.created']) {
       expect(result.types[type]).toBeUndefined();
     }
+  });
+});
+
+describe('resolveCliActionSchemas', () => {
+  /** The store-free `verify-receipt` command is not a registry verb, but describe returns its usage and its schemas. */
+  it('ResolveCliActionSchemas_VerifyReceipt_ReturnsTheStoreFreeSchemas', () => {
+    const schemas = resolveCliActionSchemas('verify-receipt');
+
+    expect(schemas).toMatchObject({ actionId: 'verify-receipt', storeFree: true, usage: expect.stringContaining('remit verify-receipt <file>') });
+    expect(schemas.inputSchema).toMatchObject({ type: 'object', required: ['file'] });
+    expect(schemas.outputSchema).toMatchObject({ type: 'object', properties: { valid: { type: 'boolean' }, checks: { type: 'array' } } });
+  });
+
+  /** An unknown verb still refuses. */
+  it('ResolveCliActionSchemas_UnknownVerb_Throws', () => {
+    expect(() => resolveCliActionSchemas('bogus')).toThrow(/Unknown verb "bogus"/);
   });
 });
