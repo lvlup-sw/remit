@@ -4,8 +4,8 @@
  * It never changes the working tree, the index, a branch or a commit message. It reads commit trailers and never writes one.
  */
 
-import { spawnSync } from 'node:child_process';
 import { processObservationalGitPath } from '../../utils/git-tree.js';
+import { spawnCommandSync } from '../../utils/process.js';
 
 /** The ref namespace of Remit. One ref holds the evidence of one workflow. */
 const REF_NAMESPACE = 'refs/remit/';
@@ -44,20 +44,24 @@ function gitPath(): string {
   return found;
 }
 
-/** Runs one Git command in `repoRoot` with no terminal prompt. A non-zero exit throws `GIT_FAILED` with the stderr text. */
+/**
+ * Runs one Git command in `repoRoot` with no terminal prompt. A non-zero exit throws `GIT_FAILED` with the stderr text.
+ * The output is read as latin1, which maps each byte to one character, so the returned bytes are exact.
+ */
 function git(repoRoot: string, args: readonly string[], options: { readonly input?: Buffer; readonly env?: Readonly<Record<string, string>> } = {}): Buffer {
-  const result = spawnSync(gitPath(), ['-C', repoRoot, ...args], {
-    input: options.input,
+  const result = spawnCommandSync(gitPath(), ['-C', repoRoot, ...args], {
+    encoding: 'latin1',
+    ...(options.input === undefined ? {} : { input: options.input }),
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...options.env },
     maxBuffer: 256 * 1024 * 1024,
     windowsHide: true,
   });
   if (result.error !== undefined) throw new GitRefError('GIT_FAILED', `git ${args[0] ?? ''} did not run: ${result.error.message}`);
   if (result.status !== 0) {
-    const stderr = Buffer.isBuffer(result.stderr) ? result.stderr.toString('utf8').trim() : '';
+    const stderr = Buffer.from(result.stderr, 'latin1').toString('utf8').trim();
     throw new GitRefError('GIT_FAILED', `git ${args[0] ?? ''} exited ${String(result.status)}: ${stderr}`);
   }
-  return Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.alloc(0);
+  return Buffer.from(result.stdout, 'latin1');
 }
 
 /** The trimmed text output of one Git command. */
