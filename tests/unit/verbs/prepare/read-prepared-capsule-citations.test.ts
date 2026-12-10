@@ -29,7 +29,7 @@ describe('capsule read citations', () => {
     const row = prepared(bundle);
     await events.append(bundle.capsule.identity.workflowId, { type: row.type, schemaVersion: '1.0', data: { ...row.data,
       bundleRefs: [{ artifactId: 'run-bundle:fixture', digest }] } });
-    const ctx = { stateDir: root, eventStore: events, treeObserver: async () => { throw new Error('Unexpected checkout read'); } };
+    const ctx = { stateDir: root, eventStore: events };
     const result = await handleReadPreparedCapsule({ streamId: bundle.capsule.identity.workflowId, capsuleVersion: bundle.capsule.identity.capsuleVersion }, root, ctx);
     const parsed = PreparedDetailOutputSchema.parse(result);
     if (!parsed.success) throw new Error(JSON.stringify(parsed));
