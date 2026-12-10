@@ -377,15 +377,15 @@ describe('outputSchema vacuity census', () => {
 
     expect(sites).toHaveLength(cappedSites);
     expect(literalVacuousSites).toBe(0);
-    expect(cappedSites).toBe(19);
+    expect(cappedSites).toBe(21);
 
-    expect(report.total).toBe(17);
+    expect(report.total).toBe(19);
     expect(report.vacuousCount).toBe(0);
-    expect(report.substantiveCount).toBe(17);
+    expect(report.substantiveCount).toBe(19);
     expect(countByReason(report)).toEqual({
       'unknown-data': 0,
       'wrapped-unknown-data': 0,
-      'typed-data': 17,
+      'typed-data': 19,
       'unreadable-envelope': 0,
     });
 

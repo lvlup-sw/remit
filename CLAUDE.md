@@ -67,7 +67,7 @@ them locally.
   dated decisions, the design-vs-built drift, re-checkable facts and the issue map. Update it in
   the same PR as any leg or decision.
 - **Verbs** — `prepare`, `settle`, `read_prepared_capsule` (alias `capsule`), `inspect`, `find`,
-  `receipt`, `export`, `doctor`, `onboard`, `feedback` and `describe`, plus the store-free
+  `receipt`, `push`, `pull`, `export`, `doctor`, `onboard`, `feedback` and `describe`, plus the store-free
   `verify-receipt`. Each is declared once in `src/registry/`. The CLI flags, `describe` and the
   release contract digest are projections of those declarations. The CLI calls the dispatch core
   in the same process. There is no MCP server.

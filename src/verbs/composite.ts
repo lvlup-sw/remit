@@ -13,6 +13,8 @@ import { getActions, INTERNAL_STEPS, type ToolAction } from '../registry.js';
 import { handleFeedback } from '../workflow/feedback.js';
 import { handleViewExport } from '../projections/views/lifecycle/export.js';
 import { handleReceipt } from './receipt/handler.js';
+import { handlePush } from './delivery/push.js';
+import { handlePull } from './delivery/pull.js';
 import { backfillDesignUnits } from '../projections/views/design-units/store.js';
 import { handleFleet } from './fleet/handler.js';
 import { handleFind } from '../projections/views/lifecycle/find.js';
@@ -350,6 +352,14 @@ export async function handleOrchestrate(
 
   if (action === 'receipt') {
     return envelopeWrap(await handleReceipt(rest, ctx), startedAt);
+  }
+
+  if (action === 'push') {
+    return envelopeWrap(await handlePush(rest, ctx), startedAt);
+  }
+
+  if (action === 'pull') {
+    return envelopeWrap(await handlePull(rest, ctx), startedAt);
   }
 
   if (action === 'find') {

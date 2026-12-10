@@ -4,7 +4,7 @@ Everything that runs on a user's machine. If it is not in the published
 binary, it does not belong here.
 
 Remit is one CLI binary with plain verbs: `prepare`, `settle`, `capsule`,
-`inspect`, `find`, `receipt`, `export`, `doctor`, `onboard`, `feedback`,
+`inspect`, `find`, `receipt`, `push`, `pull`, `export`, `doctor`, `onboard`, `feedback`,
 `describe` and the store-free `verify-receipt`. The CLI calls the dispatch core
 in the same process. There is no MCP server and no wire protocol.
 

@@ -82,7 +82,7 @@ const RETIRED_ACTION_PATTERNS = [
 ];
 
 /** The preamble sentence that tells the agent to read PR state with its own tools. */
-const OWN_TOOLS_READ_SENTENCE = 'Remit reads no PR, CI or review state, and it does no VCS write.';
+const OWN_TOOLS_READ_SENTENCE = 'Remit reads no PR, CI or review state. Its only Git write moves the Remit ref of a workflow, and no branch.';
 
 /** Skills that use VCS operations. Each one must hold a VCS preamble. */
 const SKILLS_REQUIRING_VCS_PREAMBLE = ['execute-capsule'];
