@@ -1,0 +1,41 @@
+# The protected remit-deploy pipeline. lvlup-sw/.github provisions it
+# (ci/workloads/deploy_ops.py) in a cluster that holds no PR pipeline or queue.
+# Its bootstrap uploads this file only from a verified commit on main. Every
+# push to main builds and checks the site; a maintainer unblocks the publish,
+# so the site still changes only when a release is ready, as with the old
+# manually dispatched GitHub workflow.
+#
+# The IaC policy (ci/iac/policy.json in lvlup-sw/.github) checks this file on
+# main: every step on remit-deploy, no plugins, and concurrency 1 on a deploy.
+image: ghcr.io/lvlup-sw/ci-worker-remit-validation:stable
+agents:
+  queue: remit-deploy
+
+steps:
+  - label: ":astro: Build and check the website"
+    key: build
+    command: bash scripts/ci/deploy-website.sh build
+    timeout_in_minutes: 15
+
+  - block: ":cloudflare: Publish the website?"
+    key: approve
+    prompt: "Publish this commit to https://remit.lvlup.software. Unblock only for a released version."
+    depends_on: build
+
+  - label: ":cloudflare: Publish"
+    key: publish
+    depends_on: approve
+    command: bash scripts/ci/deploy-website.sh publish
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "6047912f8ca09cc1893f689240b21edb"
+    secrets:
+      CLOUDFLARE_API_TOKEN: REMIT_CLOUDFLARE_API_TOKEN
+    concurrency: 1
+    concurrency_group: lvlup-sw/remit-deploy-website
+    timeout_in_minutes: 10
+
+  - label: ":white_check_mark: Verify the public site"
+    key: verify
+    depends_on: publish
+    command: bash scripts/ci/deploy-website.sh verify
+    timeout_in_minutes: 5
