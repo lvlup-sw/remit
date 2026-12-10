@@ -58,7 +58,7 @@ import {
   type DesignUnitTextHit,
 } from './sqlite/design-unit-rows.js';
 import type { Statements } from './sqlite/statements.js';
-import type { EventChainRow } from './backend.js';
+import { ChainImportError, type EventChainRow } from './backend.js';
 import {
   WORKFLOW_TYPE_EXPR,
   SQLITE_BUSY_RETRY_POLICY,
@@ -117,6 +117,45 @@ function rowHashOf(row: unknown): string | undefined {
   if (row === null || row === undefined) return undefined;
   if (typeof row !== 'object' || !('row_hash' in row) || typeof row.row_hash !== 'string') throw new Error('A stored event row has no row hash.');
   return row.row_hash;
+}
+
+/** A string field of a parsed payload record, or undefined. */
+function stringField(record: object, key: string): string | undefined {
+  const value: unknown = Reflect.get(record, key);
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * The index columns of one imported row, read from its payload record.
+ * The payload text stays as given. A payload that is not an event record refuses the import.
+ */
+function importedInsertOf(row: EventChainRow): ChainedInsert {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(row.payload);
+  } catch {
+    parsed = undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new ChainImportError('malformed-payload', row.sequence, `The imported row ${row.sequence} is not a JSON event record.`);
+  }
+  const type = stringField(parsed, 'type');
+  const timestamp = stringField(parsed, 'timestamp');
+  const sequence: unknown = Reflect.get(parsed, 'sequence');
+  if (type === undefined || timestamp === undefined || sequence !== row.sequence) {
+    throw new ChainImportError('malformed-payload', row.sequence, `The imported row ${row.sequence} does not name its type, timestamp and sequence.`);
+  }
+  const data: unknown = Reflect.get(parsed, 'data');
+  return {
+    sequence: row.sequence,
+    type,
+    timestamp,
+    data: data === undefined || data === null ? null : JSON.stringify(data),
+    payload: row.payload,
+    operationId: stringField(parsed, 'operationId'),
+    correlationId: stringField(parsed, 'correlationId'),
+    causationId: stringField(parsed, 'causationId'),
+  };
 }
 
 /** One selected chain row in the backend shape. */
@@ -528,6 +567,50 @@ export class SqliteBackend implements StorageBackend {
   /** Reads the stored payload and row hash of every row of one stream, in sequence order. */
   readEventChain(streamId: string): EventChainRow[] {
     return this.stmts.selectChain.all(streamId).map(chainRowOf);
+  }
+
+  /**
+   * Imports the rows of one stream in one immediate transaction. The local chain must be a prefix of `rows`.
+   * Each new row is inserted with its exact payload text, and its recomputed hash must equal the given hash.
+   * The index columns come from the payload record. Any refusal rolls the transaction back.
+   */
+  importEventChain(streamId: string, rows: readonly EventChainRow[]): number {
+    if (streamId === SEGMENT_INPUT_CLAIM_STREAM) throw new Error('Reserved input binding namespace');
+    let inserted = 0;
+    const transaction = this.db.transaction(() => {
+      const local = this.stmts.selectChain.all(streamId).map(chainRowOf);
+      let previous = GENESIS_ROW_HASH;
+      rows.forEach((row, index) => {
+        if (row.sequence !== index + 1) {
+          throw new ChainImportError('not-contiguous', row.sequence, `The imported row at position ${index + 1} has sequence ${row.sequence}.`);
+        }
+        const existing = local[index];
+        if (existing !== undefined) {
+          if (existing.rowHash !== row.rowHash) {
+            throw new ChainImportError('diverged', row.sequence, `The local row ${row.sequence} of '${streamId}' differs from the imported row.`);
+          }
+          previous = existing.rowHash;
+          return;
+        }
+        const insert = importedInsertOf(row);
+        const rowHash = computeRowHash(previous, row.payload);
+        if (rowHash !== row.rowHash) {
+          throw new ChainImportError('hash-mismatch', row.sequence, `The imported row ${row.sequence} does not hash to its row hash.`);
+        }
+        this.stmts.insertEventStrict.run(streamId, insert.sequence, insert.type, insert.timestamp, insert.data, insert.payload,
+          insert.operationId ?? null, insert.correlationId ?? null, insert.causationId ?? null, rowHash);
+        previous = rowHash;
+        inserted += 1;
+      });
+      if (local.length > rows.length) {
+        throw new ChainImportError('diverged', rows.length + 1, `The local stream '${streamId}' has rows after the imported head.`);
+      }
+      const head = rows.at(-1);
+      if (head !== undefined && inserted > 0) this.stmts.upsertSequence.run(streamId, head.sequence);
+    });
+    if (!hasImmediateTransaction(transaction)) throw new SqliteImmediateUnsupportedError();
+    transaction.immediate();
+    return inserted;
   }
 
   /**
