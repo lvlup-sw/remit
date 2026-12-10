@@ -948,6 +948,8 @@ describe('identifier stability across decomposition', () => {
         'inspect',
         'export',
         'receipt',
+        'push',
+        'pull',
         'find',
         'fleet',
         'design',

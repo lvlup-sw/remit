@@ -1,6 +1,8 @@
 import { withCappedShape } from '../../../output-schema-declaration.js';
 import { ExportOutputSchema } from '../../../projections/views/lifecycle/export.js';
 import { ReceiptOutputSchema } from '../../../verbs/receipt/handler.js';
+import { PushArgumentsSchema, PushOutputSchema } from '../../../verbs/delivery/push.js';
+import { PullArgumentsSchema, PullOutputSchema } from '../../../verbs/delivery/pull.js';
 import { FindArgumentsSchema, FindOutputSchema } from '../../../projections/views/lifecycle/find.js';
 import { FleetArgumentsSchema, FleetOutputSchema } from '../../../verbs/fleet/handler.js';
 import { FLEET_ECONOMY_BUDGET_TOKENS, summarizeFleet } from '../../../verbs/fleet/economy.js';
@@ -76,6 +78,40 @@ const RECEIPT_CONTRACT = {
   executionAuthority: { kind: 'local' },
   replay: { kind: 'safe-repeat' },
   emissions: none('receipt appends no event, so its head is the stream head that it read'),
+} satisfies ActionContract;
+
+/** Push writes Git objects and moves the workflow ref on a remote. It appends no event. */
+const PUSH_CONTRACT = {
+  requires: none('push does not require admission gates or corroboration'),
+  ensures: none('push moves the workflow ref outside the event store and appends no event'),
+  needs: declared('fs:read', 'shell:exec'),
+  touches: {
+    frame: 'single-machine',
+    resources: declared(
+      { kind: 'stream', selector: 'workflow' },
+      { kind: 'git-ref', selector: 'workflow-ref' },
+    ),
+  },
+  executionAuthority: { kind: 'local' },
+  replay: { kind: 'safe-repeat' },
+  emissions: none('push appends no event, and a repeat over the same head finds the ref up to date'),
+} satisfies ActionContract;
+
+/** Pull fetches the workflow ref and imports its rows and bundles. The rows keep their hashes, so it writes no new event. */
+const PULL_CONTRACT = {
+  requires: none('pull checks the signature, the trusted key and the custody of the ref before any write'),
+  ensures: none('pull imports existing rows with their hashes and appends no new event'),
+  needs: declared('fs:read', 'fs:write', 'shell:exec'),
+  touches: {
+    frame: 'single-machine',
+    resources: declared(
+      { kind: 'stream', selector: 'workflow' },
+      { kind: 'git-ref', selector: 'workflow-ref' },
+    ),
+  },
+  executionAuthority: { kind: 'local' },
+  replay: { kind: 'safe-repeat' },
+  emissions: none('pull imports the rows of another store and appends no event of its own'),
 } satisfies ActionContract;
 
 /** The fleet read reads the receipt files of a folder, so it needs a file read. It writes nothing. */
@@ -182,6 +218,56 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
     /** Ed25519 signatures are deterministic, so a repeat over the same head writes the same bytes. */
     annotations: { ...LOCAL_MUTATION_OPEN_WORLD, idempotent: true },
   },
+  /** The push half of cross-machine delivery. The ref holds the signed receipt and the bundles of the chain. */
+  {
+    name: 'push',
+    description:
+      'Write the evidence of one workflow to its ref under refs/remit on a Git remote and push the ref without force. ' +
+      'The ref commit holds the signed receipt of the local chain (prepared or settled) and every run bundle that the chain ' +
+      'references. Its parent is the remote tip, so the ref history is the chain of receipts. A remote chain that is not a ' +
+      'prefix of the local chain refuses with REF_DIVERGED. A remote that already holds the local head reports upToDate. ' +
+      'Push changes no branch, index or working tree. The result gives the trailer line that each commit of the feature ' +
+      'carries, and the public key of the signer. The ref holds authored design text, so push only to a private remote.',
+    schema: PushArgumentsSchema,
+    phases: ALL_PHASES,
+    roles: ROLE_ANY,
+    posture: 'task-isolated',
+    cli: {
+      topLevel: 'push',
+      flags: { featureId: { alias: 'f' } },
+      examples: ['remit push -f my-feature', 'remit push -f my-feature --remote origin --dry-run'],
+    },
+    outputSchema: withCappedShape(PushOutputSchema),
+    annotations: { ...LOCAL_MUTATION_OPEN_WORLD, idempotent: true },
+  },
+  /** The pull half of cross-machine delivery. Every check runs before the first write. */
+  {
+    name: 'pull',
+    description:
+      'Fetch the ref of one workflow under refs/remit from a Git remote, check it, and load it into the local store. ' +
+      'Pull refuses before any write: RECEIPT_INVALID when the receipt does not verify, UNTRUSTED_AUTHOR when its key is ' +
+      'not a trustedKeys file or the local signer, OUT_OF_SCOPE for another workflow, CUSTODY_CORRUPT when a bundle is missing ' +
+      'or does not hash to its name, PLAN_DIGEST_MISMATCH when planDigest differs, TRAILER_MISMATCH when a commit from the ' +
+      'capsule base to head carries no Remit-Capsule trailer of the workflow, and REF_DIVERGED when the local chain is not a ' +
+      'prefix of the ref. It refuses PARTIAL_SETTLEMENT for new settlement rows that hold a batch or leave tasks open, ' +
+      'because settle cannot continue them without the operation claims of the other store. ' +
+      'The rows keep their hashes. The result names the pinned checkout and repository, and whether ' +
+      'repoRoot matches them. Settle a pulled workflow in a checkout at the pinned path.',
+    schema: PullArgumentsSchema,
+    phases: ALL_PHASES,
+    roles: ROLE_ANY,
+    posture: 'task-isolated',
+    cli: {
+      topLevel: 'pull',
+      flags: { featureId: { alias: 'f' } },
+      examples: [
+        'remit pull -f my-feature --trusted-keys ./author.pem',
+        'remit pull -f my-feature --trusted-keys ./author.pem,./steward.pem --plan-digest <sha256> --head HEAD',
+      ],
+    },
+    outputSchema: withCappedShape(PullOutputSchema),
+    annotations: { ...LOCAL_MUTATION_OPEN_WORLD, idempotent: true },
+  },
   /** Discovery over envelope fields. A hit is a pin that the other reads open. */
   {
     name: 'find',
@@ -283,6 +369,8 @@ export const lifecycleViewActions: readonly BuiltinToolAction[] = LIFECYCLE_VIEW
     action,
     action.name === 'export' ? EXPORT_VIEW_CONTRACT
       : action.name === 'receipt' ? RECEIPT_CONTRACT
+      : action.name === 'push' ? PUSH_CONTRACT
+      : action.name === 'pull' ? PULL_CONTRACT
       : action.name === 'fleet' ? FLEET_CONTRACT
       : READ_ONLY_VIEW_CONTRACT,
     { annotations: action.annotations },

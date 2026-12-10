@@ -1,0 +1,107 @@
+/**
+ * The content of a workflow ref: the signed receipt and every run bundle that a row of its chain references.
+ * Push writes this content, and pull reads and checks it. The layout is `receipt.json` and `bundles/<sha256>`.
+ */
+
+import { createHash } from 'node:crypto';
+import { BUNDLE_REF_FIELD, BundleRefV1Schema } from '../../events/bundle/digest-references.js';
+import { WorkflowEventBase } from '../../events/schemas.js';
+import { payloadRecordOf, type ReceiptChainRow } from '../../lifecycle/receipt.js';
+import { CAPSULE_TRAILER_KEY } from './git-ref.js';
+
+/** The path of the receipt file in a ref tree. */
+export const RECEIPT_FILE = 'receipt.json';
+
+/** The directory of the run bundles in a ref tree. */
+export const BUNDLE_DIRECTORY = 'bundles';
+
+/** The path of one bundle in a ref tree. */
+export function bundlePathOf(digest: string): string {
+  return `${BUNDLE_DIRECTORY}/${digest}`;
+}
+
+/** The bare SHA-256 hex digest of some bytes. */
+export function sha256Hex(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** The sorted, unique digests of every bundle reference in the data of the chain rows. */
+export function bundleDigestsOf(chain: readonly ReceiptChainRow[]): string[] {
+  const digests = new Set<string>();
+  for (const row of chain) {
+    const refs: unknown = payloadRecordOf(row.payload).data?.[BUNDLE_REF_FIELD];
+    if (!Array.isArray(refs)) continue;
+    for (const ref of refs) {
+      const parsed = BundleRefV1Schema.safeParse(ref);
+      if (parsed.success) digests.add(parsed.data.digest.value);
+    }
+  }
+  return [...digests].sort();
+}
+
+/** The position of the first row where `prefix` differs from `chain`, or undefined when `prefix` is a prefix of `chain`. */
+export function firstPrefixBreak(prefix: readonly Pick<ReceiptChainRow, 'sequence' | 'rowHash'>[], chain: readonly Pick<ReceiptChainRow, 'sequence' | 'rowHash'>[]): number | undefined {
+  for (const [index, row] of prefix.entries()) {
+    const other = chain[index];
+    if (other === undefined || other.sequence !== row.sequence || other.rowHash !== row.rowHash) return row.sequence;
+  }
+  return undefined;
+}
+
+/** The trailer line that names a capsule on a commit. */
+export function capsuleTrailerLine(capsuleDigest: string): string {
+  return `${CAPSULE_TRAILER_KEY}: ${capsuleDigest}`;
+}
+
+/** The outcomes whose accepted tasks complete. A rejected or stale batch lists tasks that did not complete. */
+const COMPLETING_OUTCOMES: ReadonlySet<string> = new Set(['settled', 'accepted-with-rationale', 'corrective-capsule']);
+
+/**
+ * The reason to refuse a chain that settle cannot continue in another store, or undefined.
+ * Settle authenticates a held batch and the standing of an accepted task with operation claims, and a pull carries no claims.
+ * So a pull refuses new settlement rows that hold a batch, or that accept tasks while tasks of the latest capsule stay open.
+ * The check reads the settlements of every capsule version, because a later capsule continues the standing of an earlier one.
+ * A chain with no settlement row after the local rows, or with every task of the latest capsule accepted, imports.
+ */
+export function partialSettlementOf(capsuleVersion: number, chain: readonly ReceiptChainRow[], tasks: readonly string[], localRows: number): string | undefined {
+  const settlements = chain
+    .map((row) => ({ sequence: row.sequence, record: payloadRecordOf(row.payload) }))
+    .filter(({ record }) => record.type === 'execution.settled');
+  if (!settlements.some(({ sequence }) => sequence > localRows)) return undefined;
+  const latest = settlements.at(-1)?.record.data;
+  if (latest?.outcome === 'deviation-pending') {
+    return `The latest settlement holds batch '${String(latest.batchId)}' of capsule ${String(latest.capsuleVersion)} for a decision. Answer it on the machine that settled it, then push again.`;
+  }
+  const accepted = new Set<string>();
+  for (const { record } of settlements) {
+    const data = record.data;
+    if (data === undefined || typeof data.outcome !== 'string' || !COMPLETING_OUTCOMES.has(data.outcome) || !Array.isArray(data.acceptedTasks)) continue;
+    for (const task of data.acceptedTasks) if (typeof task === 'string') accepted.add(task);
+  }
+  const open = tasks.filter((task) => !accepted.has(task)).sort();
+  if (accepted.size > 0 && open.length > 0) {
+    return `The workflow has accepted tasks, and capsule ${capsuleVersion} has ${open.length} open task(s): ${open.join(', ')}. Settle them on the machine that settled the others, then push again.`;
+  }
+  return undefined;
+}
+
+/**
+ * The reason to refuse a chain row whose payload is not a valid event of the stream, or undefined.
+ * A signed chain proves who wrote the rows and not that each row is an event. So pull parses each payload before an import.
+ */
+export function malformedEventOf(streamId: string, chain: readonly ReceiptChainRow[]): string | undefined {
+  for (const row of chain) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.payload);
+    } catch {
+      return `The row ${row.sequence} of the ref is not JSON.`;
+    }
+    const event = WorkflowEventBase.safeParse(parsed);
+    if (!event.success) return `The row ${row.sequence} of the ref is not a valid event: ${event.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`;
+    if (event.data.streamId !== streamId || event.data.sequence !== row.sequence) {
+      return `The row ${row.sequence} of the ref names stream '${event.data.streamId}' and sequence ${event.data.sequence}.`;
+    }
+  }
+  return undefined;
+}

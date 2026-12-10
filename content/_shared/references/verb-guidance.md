@@ -18,6 +18,8 @@ Between the two calls, the work uses the tools of the harness: subagents, git, t
 | `remit export -f <featureId>` | Write a diagnostic bundle of one workflow |
 | `remit receipt -f <featureId> --file <path>` | Write the signed receipt of the latest settlement |
 | `remit verify-receipt <file> [--trusted-key <pem>]` | Check a receipt file with no store access |
+| `remit push -f <featureId>` | Write the receipt and bundles of one workflow to its Remit ref and push the ref |
+| `remit pull -f <featureId> --trusted-keys <pem>` | Fetch the Remit ref of one workflow, check it, and load it into the local store |
 | `remit fleet` | List every workflow, the one that needs a person first. Add `--inbox`, `--conflicts`, `--since <cursor>` or `--receipts <dir>` |
 | `remit store pack <dir>` / `remit store unpack <dir>` | Hand the state directory to the next session through a shared folder |
 | `remit doctor` | Check the install, the config and the runtime |
@@ -32,7 +34,7 @@ Add `--json` to get the full result envelope. The exit code is `0` for success, 
 
 1. **Workflow state.** Only `prepare` and `settle` write it. Never edit a state file by hand, and never write a workflow fact with another tool.
 2. **The phase.** Settlement moves the phase in its commit. There is no phase verb.
-3. **PRs, CI and reviews.** Remit reads no PR, CI or review state, and it does no VCS write. Read and write them with your own tools.
+3. **PRs, CI and reviews.** Remit reads no PR, CI or review state. Its only Git write is `push`, which moves the Remit ref of the workflow and no branch. Each commit of the feature carries the `Remit-Capsule: <digest>` trailer that `capsule` and `push` print. Write the trailer and every other Git change with your own tools. To settle on another machine, run `push` after `prepare`. On the other machine, run `pull` with the public key of the author in a checkout at the pinned path, then `settle` and `push` again.
 4. **Workers.** A worker prompt holds no Remit call. Only the coordinator calls `remit prepare` and `remit settle`. For agent threads in separate containers, follow the fleet page of `execute-capsule`.
 5. **Retries.** A retry of the same settle request with the same `batchId` returns the recorded verdict and appends nothing. A correction takes a new `batchId`.
 

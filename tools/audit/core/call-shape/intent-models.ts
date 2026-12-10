@@ -64,6 +64,8 @@ function workflow(id: string): WorkflowModel {
       { ref: { source: 'settlement', call: 'remit.prepare', at: 'remit prepare --overlay-of' }, kind: 'alternate-mode', why: 'Append-only Merkle slice overlay compilation after contrastive escalation.' },
       { ref: { source: 'tracks', call: 'remit.settle', at: 'submits `remit settle`' }, kind: 'restatement', why: 'The track guide refers to the coordinator batch.' },
       { ref: { source: 'execute', call: 'cli.skills', at: 'remit skills get _shared' }, kind: 'alternate-mode', why: 'Offline skill lookup.' },
+      { ref: { source: 'execute', call: 'cli.push', at: 'remit push -f' }, kind: 'alternate-mode', why: 'Moves a workflow to another machine to settle it there.' },
+      { ref: { source: 'execute', call: 'cli.pull', at: 'remit pull -f' }, kind: 'alternate-mode', why: 'Loads a workflow from another machine to settle it here.' },
       { ref: { source: 'campaign', call: 'cli.testgen', at: 'remit testgen inspect' }, kind: 'alternate-mode', why: 'Optional test inspection.' },
       { ref: { source: 'checks', call: 'cli.testgen', at: 'remit testgen generate_property_tests' }, kind: 'alternate-mode', why: 'A worker runs Testgen for a bound check.' },
     ],

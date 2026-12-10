@@ -35,25 +35,38 @@ export type ReceiptChainRow = z.infer<typeof ReceiptChainRowSchema>;
 /** The position of one row in the chain. */
 const ChainPointSchema = z.object({ sequence: z.number().int().positive(), rowHash: HexDigest }).strict();
 
-/** The signed body. Each digest is bare SHA-256 hex. */
-export const ReceiptBodySchema = z.object({
+/** The executor claim of a settled row as plain JSON, or null when the batch claimed none. */
+export const ClaimedExecutorSchema = z.record(z.string(), JsonValueSchema).nullable();
+
+/**
+ * The signed body. Each digest is bare SHA-256 hex.
+ * A receipt of a stream with no settlement has null `batchId`, `outcome`, `settlementBundleDigest` and `settled`.
+ * Its `capsuleVersion` then names the latest prepared capsule.
+ */
+const ReceiptBodyFieldsSchema = z.object({
   receiptVersion: z.literal(RECEIPT_VERSION),
   streamId: z.string().min(1),
   capsuleVersion: z.number().int().positive(),
-  batchId: z.string().min(1),
-  outcome: z.string().min(1),
+  batchId: z.string().min(1).nullable(),
+  outcome: z.string().min(1).nullable(),
   designDigest: HexDigest,
   capsuleDigest: HexDigest,
-  settlementBundleDigest: HexDigest,
+  settlementBundleDigest: HexDigest.nullable(),
   gitRevision: z.string().regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/).nullable(),
   /** The executor that the settled batch claims. Remit does not verify it. */
-  claimedExecutor: z.record(z.string(), JsonValueSchema).nullable(),
+  claimedExecutor: ClaimedExecutorSchema,
   /** The harness that prepare detected for the capsule. */
   detectedHarness: z.string().min(1).nullable(),
-  settled: ChainPointSchema,
+  settled: ChainPointSchema.nullable(),
   head: ChainPointSchema,
   notice: z.literal(BOUND_KNOWLEDGE_NOTICE),
 }).strict();
+
+export const ReceiptBodySchema = ReceiptBodyFieldsSchema.refine(
+  (body) => [body.batchId, body.outcome, body.settlementBundleDigest, body.settled].every((value) => value === null)
+    || [body.batchId, body.outcome, body.settlementBundleDigest, body.settled].every((value) => value !== null),
+  { message: 'The settlement fields of a receipt body are all null or all set.' },
+);
 export type ReceiptBody = z.infer<typeof ReceiptBodySchema>;
 
 /** The detached signature. `keyId` is the SHA-256 of the DER public key. */
@@ -199,6 +212,38 @@ function signatureChecks(receipt: ReceiptFile, pinnedKeyPem: string | undefined)
 }
 
 /**
+ * Checks that the body names its execution.settled row.
+ * A body with no settlement passes when the chain holds no settlement of its capsule version.
+ */
+function settledRowCheck(body: ReceiptBody, chain: readonly ReceiptChainRow[]): ReceiptCheck {
+  if (body.settled === null) {
+    const settledRows = chain.map(recordOf)
+      .filter((record) => record.type === 'execution.settled' && record.data?.capsuleVersion === body.capsuleVersion);
+    const passed = settledRows.length === 0;
+    return {
+      name: 'settled-row',
+      passed,
+      detail: passed
+        ? `The receipt has no settlement, and the chain holds no settlement of capsule ${body.capsuleVersion}.`
+        : `The receipt has no settlement, and the chain holds a settlement of capsule ${body.capsuleVersion}.`,
+    };
+  }
+  const named = body.settled;
+  const settledRow = chain.find((row) => row.sequence === named.sequence);
+  const settled = recordOf(settledRow);
+  const passed = settledRow?.rowHash === named.rowHash && settled.type === 'execution.settled'
+    && settled.data?.workflowId === body.streamId && settled.data.capsuleVersion === body.capsuleVersion
+    && settled.data.batchId === body.batchId && settled.data.outcome === body.outcome
+    && firstBundleDigest(settled.data) === body.settlementBundleDigest
+    && sameJson(settled.data.executor ?? null, body.claimedExecutor);
+  return {
+    name: 'settled-row',
+    passed,
+    detail: passed ? `Sequence ${named.sequence} is the named execution.settled row.` : 'The body does not match its execution.settled row.',
+  };
+}
+
+/**
  * Verifies a parsed receipt file. It recomputes the chain, binds the body to the settled and prepared rows, and checks the signature.
  * It also counts the rows after the settlement, so a reader sees a later settlement of the same workflow.
  */
@@ -212,14 +257,7 @@ export function verifyReceipt(receipt: ReceiptFile, pinnedKeyPem?: string): Rece
   const headMatches = last !== undefined && last.sequence === body.head.sequence && last.rowHash === body.head.rowHash;
   checks.push({ name: 'head', passed: headMatches, detail: headMatches ? `The body names the last row, sequence ${body.head.sequence}.` : 'The body head is not the last row of the chain.' });
 
-  const settledRow = chain.find((row) => row.sequence === body.settled.sequence);
-  const settled = recordOf(settledRow);
-  const settledMatches = settledRow?.rowHash === body.settled.rowHash && settled.type === 'execution.settled'
-    && settled.data?.workflowId === body.streamId && settled.data.capsuleVersion === body.capsuleVersion
-    && settled.data.batchId === body.batchId && settled.data.outcome === body.outcome
-    && firstBundleDigest(settled.data) === body.settlementBundleDigest
-    && sameJson(settled.data.executor ?? null, body.claimedExecutor);
-  checks.push({ name: 'settled-row', passed: settledMatches, detail: settledMatches ? `Sequence ${body.settled.sequence} is the named execution.settled row.` : 'The body does not match its execution.settled row.' });
+  checks.push(settledRowCheck(body, chain));
 
   const prepared = chain.map(recordOf).filter((record) => record.type === 'workflow.prepared' && record.data?.capsuleVersion === body.capsuleVersion);
   const preparedMatches = prepared.length === 1 && prepared[0]?.data?.capsuleDigest === body.capsuleDigest
@@ -230,7 +268,8 @@ export function verifyReceipt(receipt: ReceiptFile, pinnedKeyPem?: string): Rece
   const signed = signatureChecks(receipt, pinnedKeyPem);
   checks.push(...signed.checks);
 
-  const later = chain.filter((row) => row.sequence > body.settled.sequence);
+  const settledSequence = body.settled?.sequence ?? 0;
+  const later = chain.filter((row) => row.sequence > settledSequence);
   const laterSettlements = later.filter((row) => recordOf(row).type === 'execution.settled').length;
   const valid = checks.every((check) => check.passed);
   return {

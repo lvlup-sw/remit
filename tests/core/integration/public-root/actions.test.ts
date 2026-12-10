@@ -74,6 +74,8 @@ function sweepInputs(workspaceDir: string): Readonly<Record<string, Record<strin
     },
     export: { featureId: streamId },
     receipt: { featureId: streamId },
+    push: { featureId: streamId, repoRoot: workspaceDir, dryRun: true },
+    pull: { featureId: streamId, repoRoot: workspaceDir, dryRun: true },
     find: { query: streamId, all: true },
     fleet: {},
     inspect: { featureId: streamId },

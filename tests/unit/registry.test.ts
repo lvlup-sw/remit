@@ -576,6 +576,8 @@ describe('TOOL_REGISTRY', () => {
       'inspect',
       'export',
       'receipt',
+      'push',
+      'pull',
       'find',
       'fleet',
       'design',
@@ -648,6 +650,8 @@ describe('TOOL_REGISTRY', () => {
         'inspect',
         'export',
         'receipt',
+        'push',
+        'pull',
         'find',
         'fleet',
         'design',
@@ -671,7 +675,7 @@ describe('TOOL_REGISTRY', () => {
 
     const { ACTION_HANDLER_KEYS } = await import('../../src/verbs/composite.js');
 
-    const SPECIAL_ACTIONS = new Set(['describe', 'doctor', 'feedback', 'inspect', 'export', 'receipt', 'find', 'fleet']);
+    const SPECIAL_ACTIONS = new Set(['describe', 'doctor', 'feedback', 'inspect', 'export', 'receipt', 'push', 'pull', 'find', 'fleet']);
 
     const SPECIAL_BRANCH_DISPATCH = new Set([...SPECIAL_ACTIONS, 'onboard']);
 
@@ -726,6 +730,8 @@ describe('TOOL_REGISTRY', () => {
         inspect: { action: 'inspect', featureId: 'feat' },
         export: { action: 'export', featureId: 'feat' },
         receipt: { action: 'receipt', featureId: 'feat' },
+        push: { action: 'push', featureId: 'feat' },
+        pull: { action: 'pull', featureId: 'feat' },
         find: { action: 'find', query: 'feat', all: true },
         fleet: { action: 'fleet' },
       };
@@ -1936,6 +1942,8 @@ const EXPECTED_EFFECTIVE_BUDGETS: Readonly<Record<string, number>> = {
   'remit.inspect': 2000,
   'remit.export': 2000,
   'remit.receipt': 2000,
+  'remit.push': 2000,
+  'remit.pull': 2000,
   'remit.find': 2000,
   'remit.fleet': 2000,
   'remit.design': 16000,
@@ -2141,6 +2149,13 @@ const BASELINE_DATA_BY_ACTION: Readonly<Record<string, Record<string, unknown>>>
   'remit.inspect': { featureId: 'f', workflowExists: false, recentEvents: [], eventCount: 0 },
   'remit.export': { featureId: 'f', workflowExists: false, exported: false },
   'remit.receipt': { featureId: 'f', workflowExists: false, written: false },
+  'remit.push': { featureId: 'f', workflowExists: false, pushed: false },
+  'remit.pull': {
+    featureId: 'f', pulled: true, dryRun: false, commit: 'a'.repeat(40), ref: 'refs/remit/f', imported: 3, rows: 3, bundles: 1,
+    capsuleVersion: 1, capsuleDigest: 'b'.repeat(64), designDigest: 'c'.repeat(64), trailer: `Remit-Capsule: ${'b'.repeat(64)}`,
+    trailerCommits: 0, head: { sequence: 3, rowHash: 'd'.repeat(64) }, settled: null, outcome: null, keyId: 'e'.repeat(64),
+    checkout: { pinned: '/repo', repository: '/repo/.git', matches: true },
+  },
   'remit.find': { query: 'f', scope: 'all', total: 0, hits: [] },
   'remit.fleet': { source: 'store', total: 0, counts: {}, cursor: null, truncated: false, rows: [], skipped: [] },
   'remit.design': {
@@ -2158,7 +2173,7 @@ const BASELINE_DATA_BY_ACTION: Readonly<Record<string, Record<string, unknown>>>
     bundleRefs: [
       { artifactId: 'run-bundle:detail-fixture', digest: { algorithm: 'sha256', value: 'c'.repeat(64) } },
     ],
-    total: 2, offset: 0, limit: 1, count: 1,
+    total: 2, invariantIds: ['INV-1'], trailer: `Remit-Capsule: ${'b'.repeat(64)}`, offset: 0, limit: 1, count: 1,
     items: [
       {
         taskId: 'task-a',
@@ -2266,8 +2281,8 @@ describe('typed output schemas admit the baseline data and the capped data', () 
    * Pins the count of typed-output actions, so a new typed action or a lost one fails here.
    * The count grows when a new action declares its `data`. Each typed action needs a baseline fixture, and each fixture names a typed action.
    */
-  it('seventeen actions declare a typed data schema, and each one has a baseline fixture', () => {
-    expect(TYPED_OUTPUT_ACTIONS).toHaveLength(17);
+  it('nineteen actions declare a typed data schema, and each one has a baseline fixture', () => {
+    expect(TYPED_OUTPUT_ACTIONS).toHaveLength(19);
     expect(TYPED_OUTPUT_ACTIONS.map(([key]) => key).sort()).toEqual(Object.keys(BASELINE_DATA_BY_ACTION).sort());
   });
 

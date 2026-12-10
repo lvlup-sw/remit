@@ -1,6 +1,7 @@
 /**
- * Remit observes Git and never writes to it. It stores capsules in its own state directory and searches envelope fields only.
- * The census scans `src/` for a Git hook installer, a `refs/remit/` ref, a trailer writer and a Git write command.
+ * Remit stores capsules in its own state directory and searches envelope fields only.
+ * Only the delivery ref module writes Git: objects, the Remit ref namespace and a push of that ref. No module writes a hook, a trailer or a branch.
+ * The census scans `src/` for a Git hook installer, a Remit ref, a trailer writer and a Git write command outside that owner.
  * It also checks that the capsule search reads no body field.
  * Each rule is proven non-vacuous on a planted line.
  */
@@ -13,6 +14,12 @@ const SRC = path.resolve(__dirname, '../../src');
 
 /** The search module. It must read no task instructions, bound knowledge or design-record text. */
 const SEARCH_MODULE = 'projections/views/lifecycle/find.ts';
+
+/** The one module that can name the Remit ref namespace and run a Git write. The semantic plane records the decision. */
+const GIT_REF_OWNER = 'verbs/delivery/git-ref.ts';
+
+/** The rules that the owner module is exempt from. It still installs no hook. */
+const OWNER_EXEMPT_RULES: ReadonlySet<string> = new Set(['remit-ref', 'git-write']);
 
 /** One forbidden pattern and its reason. */
 interface CensusRule {
@@ -71,10 +78,20 @@ describe('Git and discovery census', () => {
     expect(files).toContain(SEARCH_MODULE);
   });
 
-  /** No module installs a hook, names a Remit ref, writes a trailer or runs a Git write command. */
-  it('Source_HasNoGitMutation', () => {
-    const found = files.flatMap((file) => violations(file, fs.readFileSync(path.join(SRC, file), 'utf8'), GIT_RULES));
+  /** No module installs a hook or writes a trailer. Only the owner names a Remit ref or runs a Git write command. */
+  it('Source_HasNoGitMutation_OutsideTheRefOwner', () => {
+    const found = files.flatMap((file) => violations(file, fs.readFileSync(path.join(SRC, file), 'utf8'),
+      file === GIT_REF_OWNER ? GIT_RULES.filter((rule) => !OWNER_EXEMPT_RULES.has(rule.id)) : GIT_RULES));
     expect(found).toEqual([]);
+  });
+
+  /** The owner exists and still holds both exempt patterns, so a stale exemption fails. */
+  it('RefOwner_HoldsTheExemptPatterns', () => {
+    expect(files).toContain(GIT_REF_OWNER);
+    const text = fs.readFileSync(path.join(SRC, GIT_REF_OWNER), 'utf8');
+    for (const rule of GIT_RULES.filter((entry) => OWNER_EXEMPT_RULES.has(entry.id))) {
+      expect(violations(GIT_REF_OWNER, text, [rule]).length, rule.id).toBeGreaterThan(0);
+    }
   });
 
   /** The capsule search reads envelope fields only. */

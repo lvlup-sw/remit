@@ -765,6 +765,7 @@ describe('DR-13 live tree — the widened census is green and load-bearing', () 
       'testgen/inspection/collect.ts',
       'utils/git-tree.ts',
       'utils/process.ts',
+      'verbs/delivery/git-ref.ts',
       'verbs/doctor/probes.ts',
       'verbs/gates/check-integration-suite.ts',
       'verbs/gates/gate-utils.ts',
