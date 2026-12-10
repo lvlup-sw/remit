@@ -80,6 +80,8 @@ const PreparedTaskPageSchema = z.object({
   capsuleDigest: z.string().regex(/^[a-f0-9]{64}$/),
   bundleRefs: z.tuple([BundleRefV1Schema]),
   total: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  invariantIds: z.array(z.string().min(1)),
+  trailer: z.string().regex(/^Remit-Capsule: [a-f0-9]{64}$/),
   offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   limit: z.number().int().min(1).max(10),
   count: z.number().int().min(0).max(10),
