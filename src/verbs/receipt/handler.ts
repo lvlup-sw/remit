@@ -23,7 +23,7 @@ import {
   payloadRecordOf,
   receiptKeyId,
   receiptSigningBytes,
-  ReceiptBodySchema,
+  ClaimedExecutorSchema,
   type ReceiptBody,
   type ReceiptFile,
 } from '../../lifecycle/receipt.js';
@@ -65,7 +65,7 @@ function bundleDigestOf(data: Record<string, unknown> | undefined): string | und
 
 /** The claimed executor of a settled row as plain JSON, or null when the batch claimed none. */
 function claimedExecutorOf(value: unknown): ReceiptBody['claimedExecutor'] {
-  const parsed = ReceiptBodySchema.shape.claimedExecutor.safeParse(value ?? null);
+  const parsed = ClaimedExecutorSchema.safeParse(value ?? null);
   return parsed.success ? parsed.data : null;
 }
 
@@ -73,6 +73,109 @@ const ReceiptArguments = z.object({
   featureId: z.string().min(1),
   file: z.string().min(1).optional(),
 }).strict();
+
+/** A built receipt, or a typed refusal. An empty stream gives `absent`. */
+export type BuiltReceipt =
+  | { readonly kind: 'receipt'; readonly receipt: ReceiptFile }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'refused'; readonly code: string; readonly message: string };
+
+/** The settlement of a receipt body: the four settlement fields and the Git revision of the settlement bundle. */
+type SettlementFields = Pick<ReceiptBody, 'batchId' | 'outcome' | 'settlementBundleDigest' | 'settled' | 'gitRevision' | 'claimedExecutor'>;
+
+/**
+ * Builds and signs the receipt of the stored chain of one stream.
+ * With `requireSettlement`, a stream with no settlement refuses with `NOT_SETTLED`.
+ * Without it, such a stream gives a prepared receipt of its latest prepared capsule, with null settlement fields.
+ */
+export async function buildReceipt(ctx: DispatchContext, featureId: string, options: { readonly requireSettlement: boolean }): Promise<BuiltReceipt> {
+  const refused = (code: string, message: string): BuiltReceipt => ({ kind: 'refused', code, message });
+  const backend = ctx.eventStore.getReadBackend();
+  if (backend.readEventChain === undefined) return refused('RECEIPT_UNSUPPORTED', 'This store keeps no hash chain.');
+  const chain = backend.readEventChain(featureId);
+  if (chain.length === 0) return { kind: 'absent' };
+  const brokenAt = firstChainBreak(chain);
+  if (brokenAt !== undefined) return refused('CHAIN_BROKEN', `The stored hash chain of '${featureId}' breaks at sequence ${brokenAt}.`);
+
+  const records = chain.map((row) => ({ row, record: payloadRecordOf(row.payload) }));
+  const settled = records.filter(({ record }) => record.type === 'execution.settled').at(-1);
+  if (settled === undefined && options.requireSettlement) return refused('NOT_SETTLED', `The workflow '${featureId}' has no settlement to sign.`);
+  const capsuleVersion = settled === undefined
+    ? records.filter(({ record }) => record.type === 'workflow.prepared').at(-1)?.record.data?.capsuleVersion
+    : settled.record.data?.capsuleVersion;
+  const prepared = records.filter(({ record }) => record.type === 'workflow.prepared' && record.data?.capsuleVersion === capsuleVersion);
+  const preparedData = prepared[0]?.record.data;
+  if (prepared.length !== 1 || preparedData === undefined || typeof capsuleVersion !== 'number'
+    || !isReceiptDigest(preparedData.capsuleDigest) || !isReceiptDigest(preparedData.planRecordDigest)) {
+    return refused('PREPARED_DETAIL_UNAVAILABLE', 'The stream does not name one prepared capsule with its design digest.');
+  }
+
+  let fields: SettlementFields;
+  if (settled === undefined) {
+    fields = { batchId: null, outcome: null, settlementBundleDigest: null, settled: null, gitRevision: null, claimedExecutor: null };
+  } else {
+    const settledData = settled.record.data ?? {};
+    const settlementBundleDigest = bundleDigestOf(settledData);
+    if (settlementBundleDigest === undefined || typeof settledData.batchId !== 'string' || typeof settledData.outcome !== 'string') {
+      return refused('PREPARED_DETAIL_UNAVAILABLE', 'The settlement does not name one prepared capsule with its design digest.');
+    }
+    let gitRevision: string | null;
+    try {
+      const bundle = decodeSettlementBundle(await ctx.eventStore.bundleStore.resolve({ algorithm: 'sha256', value: settlementBundleDigest }));
+      gitRevision = bundle.integration?.tip ?? null;
+    } catch (error) {
+      return refused('CUSTODY_CORRUPT', `The settlement bundle is missing or does not match its digest: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    fields = {
+      batchId: settledData.batchId,
+      outcome: settledData.outcome,
+      settlementBundleDigest,
+      settled: { sequence: settled.row.sequence, rowHash: settled.row.rowHash },
+      gitRevision,
+      claimedExecutor: claimedExecutorOf(settledData.executor),
+    };
+  }
+
+  const head = chain[chain.length - 1];
+  if (head === undefined) return refused('CHAIN_BROKEN', 'The stored chain has no head.');
+  const body: ReceiptBody = {
+    receiptVersion: RECEIPT_VERSION,
+    streamId: featureId,
+    capsuleVersion,
+    batchId: fields.batchId,
+    outcome: fields.outcome,
+    designDigest: preparedData.planRecordDigest,
+    capsuleDigest: preparedData.capsuleDigest,
+    settlementBundleDigest: fields.settlementBundleDigest,
+    gitRevision: fields.gitRevision,
+    claimedExecutor: fields.claimedExecutor,
+    detectedHarness: typeof preparedData.detectedHarness === 'string' ? preparedData.detectedHarness : null,
+    settled: fields.settled,
+    head: { sequence: head.sequence, rowHash: head.rowHash },
+    notice: BOUND_KNOWLEDGE_NOTICE,
+  };
+  const key = signingKey(ctx.eventStore.dir);
+  return {
+    kind: 'receipt',
+    receipt: {
+      body,
+      chain: chain.map((row) => ({ sequence: row.sequence, payload: row.payload, rowHash: row.rowHash })),
+      signature: {
+        algorithm: 'ed25519',
+        keyId: receiptKeyId(key.publicKeyPem),
+        publicKeyPem: key.publicKeyPem,
+        value: signDetached(key.privateKeyPem, receiptSigningBytes(body)),
+      },
+    },
+  };
+}
+
+/** The public key of the local receipt signer in PEM form, or undefined when no receipt has created it. */
+export function localReceiptPublicKey(stateDir: string): string | undefined {
+  const keyPath = path.join(stateDir, RECEIPT_KEY_PATH);
+  if (!fs.existsSync(keyPath)) return undefined;
+  return createPublicKey(createPrivateKey(fs.readFileSync(keyPath, 'utf8'))).export({ format: 'pem', type: 'spki' }).toString();
+}
 
 /**
  * Writes `<featureId>-receipt.json` or the named file.
@@ -82,66 +185,13 @@ export async function handleReceipt(raw: Record<string, unknown>, ctx: DispatchC
   const parsed = ReceiptArguments.safeParse(raw);
   if (!parsed.success) return refusal('INVALID_INPUT', parsed.error.message);
   const { featureId } = parsed.data;
-  const backend = ctx.eventStore.getReadBackend();
-  if (backend.readEventChain === undefined) return refusal('RECEIPT_UNSUPPORTED', 'This store keeps no hash chain.');
-  const chain = backend.readEventChain(featureId);
-  if (chain.length === 0) {
+  const built = await buildReceipt(ctx, featureId, { requireSettlement: true });
+  if (built.kind === 'absent') {
     return { success: true, data: { featureId, workflowExists: false, written: false }, _meta: { workflowExists: false } };
   }
-  const brokenAt = firstChainBreak(chain);
-  if (brokenAt !== undefined) return refusal('CHAIN_BROKEN', `The stored hash chain of '${featureId}' breaks at sequence ${brokenAt}.`);
-
-  const records = chain.map((row) => ({ row, record: payloadRecordOf(row.payload) }));
-  const settled = records.filter(({ record }) => record.type === 'execution.settled').at(-1);
-  if (settled === undefined) return refusal('NOT_SETTLED', `The workflow '${featureId}' has no settlement to sign.`);
-  const settledData = settled.record.data ?? {};
-  const capsuleVersion = settledData.capsuleVersion;
-  const prepared = records.filter(({ record }) => record.type === 'workflow.prepared' && record.data?.capsuleVersion === capsuleVersion);
-  const preparedData = prepared[0]?.record.data;
-  const settlementBundleDigest = bundleDigestOf(settledData);
-  if (prepared.length !== 1 || preparedData === undefined || typeof capsuleVersion !== 'number'
-    || !isReceiptDigest(preparedData.capsuleDigest) || !isReceiptDigest(preparedData.planRecordDigest)
-    || settlementBundleDigest === undefined || typeof settledData.batchId !== 'string' || typeof settledData.outcome !== 'string') {
-    return refusal('PREPARED_DETAIL_UNAVAILABLE', 'The settlement does not name one prepared capsule with its design digest.');
-  }
-
-  let gitRevision: string | null;
-  try {
-    const bundle = decodeSettlementBundle(await ctx.eventStore.bundleStore.resolve({ algorithm: 'sha256', value: settlementBundleDigest }));
-    gitRevision = bundle.integration?.tip ?? null;
-  } catch (error) {
-    return refusal('CUSTODY_CORRUPT', `The settlement bundle is missing or does not match its digest: ${error instanceof Error ? error.message : String(error)}`);
-  }
-
-  const head = chain[chain.length - 1];
-  if (head === undefined) return refusal('CHAIN_BROKEN', 'The stored chain has no head.');
-  const body: ReceiptBody = {
-    receiptVersion: RECEIPT_VERSION,
-    streamId: featureId,
-    capsuleVersion,
-    batchId: settledData.batchId,
-    outcome: settledData.outcome,
-    designDigest: preparedData.planRecordDigest,
-    capsuleDigest: preparedData.capsuleDigest,
-    settlementBundleDigest,
-    gitRevision,
-    claimedExecutor: claimedExecutorOf(settledData.executor),
-    detectedHarness: typeof preparedData.detectedHarness === 'string' ? preparedData.detectedHarness : null,
-    settled: { sequence: settled.row.sequence, rowHash: settled.row.rowHash },
-    head: { sequence: head.sequence, rowHash: head.rowHash },
-    notice: BOUND_KNOWLEDGE_NOTICE,
-  };
-  const key = signingKey(ctx.eventStore.dir);
-  const receipt: ReceiptFile = {
-    body,
-    chain: chain.map((row) => ({ sequence: row.sequence, payload: row.payload, rowHash: row.rowHash })),
-    signature: {
-      algorithm: 'ed25519',
-      keyId: receiptKeyId(key.publicKeyPem),
-      publicKeyPem: key.publicKeyPem,
-      value: signDetached(key.privateKeyPem, receiptSigningBytes(body)),
-    },
-  };
+  if (built.kind === 'refused') return refusal(built.code, built.message);
+  const { receipt } = built;
+  const body = receipt.body;
   const baseDir = ctx.cwd ?? process.cwd();
   const requested = parsed.data.file ?? `${featureId}-receipt.json`;
   const outputPath = path.isAbsolute(requested) ? requested : path.resolve(baseDir, requested);
@@ -156,7 +206,7 @@ export async function handleReceipt(raw: Record<string, unknown>, ctx: DispatchC
       outputPath,
       keyId: receipt.signature.keyId,
       head: body.head,
-      settled: body.settled,
+      ...(body.settled === null ? {} : { settled: body.settled }),
       notice: BOUND_KNOWLEDGE_NOTICE,
     },
     _meta: { workflowExists: true },
