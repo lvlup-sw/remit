@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { execFileAsync } from '../../tools/test-helpers/spawn.js';
 import {
   implementAndSettleFeature,
   prepareApprovedFeature,
@@ -158,8 +159,5 @@ describe('push and pull outcome', () => {
 
 /** Runs git with text on stdin and returns the trimmed stdout. */
 async function runGitInput(cwd: string, args: readonly string[], input: string): Promise<string> {
-  const { spawnSync } = await import('node:child_process');
-  const result = spawnSync('git', [...args], { cwd, input, encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
-  return result.stdout.trim();
+  return (await execFileAsync('git', args, { cwd, input })).trim();
 }
