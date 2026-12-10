@@ -130,6 +130,21 @@ export interface EventChainRow {
   readonly rowHash: string;
 }
 
+/** Why a chain import refused. `diverged` means that a local row differs from the imported row of the same sequence. */
+export type ChainImportRefusal = 'diverged' | 'hash-mismatch' | 'not-contiguous' | 'malformed-payload';
+
+/** A chain import that wrote nothing. */
+export class ChainImportError extends Error {
+  readonly reason: ChainImportRefusal;
+  readonly sequence: number;
+  constructor(reason: ChainImportRefusal, sequence: number, message: string) {
+    super(message);
+    this.name = 'ChainImportError';
+    this.reason = reason;
+    this.sequence = sequence;
+  }
+}
+
 /**
  * Decouples storage consumers from the backing implementation.
  *
@@ -207,6 +222,14 @@ export interface StorageBackend {
    * Only a backend that stores the hash chain implements it. A receipt refuses a store without it.
    */
   readEventChain?(streamId: string): EventChainRow[];
+
+  /**
+   * Import the rows of one stream from another store (optional). The local rows must be a prefix of `rows`.
+   * Each new row keeps its payload text, and its recomputed row hash must equal the given hash.
+   * The import is one transaction. A refusal throws {@link ChainImportError} and writes nothing.
+   * It returns the number of rows that it inserted.
+   */
+  importEventChain?(streamId: string, rows: readonly EventChainRow[]): number;
 
   /**
    * Register a stream with its workflow type in the `streams` table (optional).
