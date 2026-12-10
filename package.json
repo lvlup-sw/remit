@@ -70,6 +70,7 @@
     "docs:mount": "node tools/release/mount-docs.mjs",
     "docs:unmount": "node tools/release/mount-docs.mjs --unmount",
     "docs:dev": "astro dev --root docs",
+    "website:deploy": "cd docs && cf deploy ./dist --mode production",
     "docs:build": "astro build --root docs && node tools/audit/gates/check-site-output.mjs",
     "docs:stars": "node tools/release/report-site-stars.mjs",
     "docs:preview": "astro preview --root docs",

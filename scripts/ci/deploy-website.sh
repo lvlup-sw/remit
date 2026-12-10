@@ -32,7 +32,7 @@ case "$stage" in
     REMIT_INSTALL_DIR="$target" bash tools/release/get-remit.sh --cli-only
     "$target/remit" --version
     ASTRO_TELEMETRY_DISABLED=1 REMIT_SITE_RELEASE=verified npm run docs:build
-    (cd docs && ../node_modules/.bin/cf deploy ./dist --mode production --dry-run)
+    npm run website:deploy -- --dry-run
     tar -czf "$artifact" -C docs dist
     buildkite-agent artifact upload "$artifact"
     ;;
@@ -42,7 +42,7 @@ case "$stage" in
     rm -rf docs/dist
     tar -xzf "$artifact" -C docs
     : "${CLOUDFLARE_API_TOKEN:?the remit-deploy secret REMIT_CLOUDFLARE_API_TOKEN is not readable}"
-    (cd docs && ../node_modules/.bin/cf deploy ./dist --mode production --tag "${BUILDKITE_COMMIT:?}")
+    npm run website:deploy -- --tag "${BUILDKITE_COMMIT:?}"
     ;;
   verify)
     scratch=$(mktemp -d)

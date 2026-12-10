@@ -22,7 +22,7 @@ The Astro build serves two bootstrap scripts at the root of `remit.lvlup.softwar
 
 1. Check out the tested release revision and install its dependencies with `npm ci`.
 2. Run `npm run docs:build`. Compare each generated installer with its release source.
-3. From `docs/`, run `../node_modules/.bin/cf deploy ./dist --mode production --dry-run`. `cf` is pinned in `package.json`.
+3. Run `npm run website:deploy -- --dry-run`. `cf` is pinned in `package.json`.
 4. Check the target Worker, domain and existing deployment in the organization account. Record the previous Worker version.
 5. Unblock **Publish the website?** in the protected `remit-deploy` Buildkite build of the verified release commit. The build checks the public signed CLI installation before enabling the copyable commands. Only that pipeline can read `REMIT_CLOUDFLARE_API_TOKEN`, a deployment token scoped to the Worker and custom domain.
 6. Fetch both installer URLs without credentials. Compare response bytes to the exact release sources. Run each installer in a clean home. Fetch an unknown path and confirm HTTP 404.
