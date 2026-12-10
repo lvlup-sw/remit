@@ -2,7 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": [
     "tsx",
-    "dependency-cruiser"
+    "dependency-cruiser",
+    "cf"
   ],
   "ignoreExportsUsedInFile": true,
   "tags": [

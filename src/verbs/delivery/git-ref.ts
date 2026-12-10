@@ -89,12 +89,6 @@ export function readRefFile(repoRoot: string, commit: string, filePath: string):
   return git(repoRoot, ['cat-file', 'blob', `${commit}:${filePath}`]);
 }
 
-/** The file names directly under `directory` in a ref commit. */
-export function listRefDirectory(repoRoot: string, commit: string, directory: string): string[] {
-  const listed = gitText(repoRoot, ['ls-tree', '--name-only', `${commit}:${directory}`]);
-  return listed === '' ? [] : listed.split('\n');
-}
-
 /** Writes one tree from `entries` and returns its object id. */
 function writeTree(repoRoot: string, entries: readonly { readonly mode: string; readonly type: 'blob' | 'tree'; readonly id: string; readonly name: string }[]): string {
   const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
