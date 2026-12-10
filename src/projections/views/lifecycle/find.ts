@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod';
+import { capsuleInvariantIds } from '../../../workflow/capsule/invariant-citations.js';
 import type { DispatchContext } from '../../../dispatch/core/dispatch.js';
 import type { ToolResult } from '../../../format.js';
 import { WorkflowPreparedData, type WorkflowEvent } from '../../../events/schemas.js';
@@ -130,10 +131,7 @@ export async function envelopesOf(streamId: string, events: readonly WorkflowEve
       taskIds: tasks.map((task) => task.taskId),
       taskTitles: tasks.map((task) => task.title),
       files: [...new Set(tasks.flatMap((task) => task.taskContext?.files ?? []))].sort(),
-      invariantIds: [...new Set([
-        ...(capsule?.capsule.authority.invariants.flatMap((statement) => (statement.id === undefined ? [] : [statement.id])) ?? []),
-        ...(capsule?.capsule.settlementContract.invariantPolicy?.rules.map((rule) => rule.id) ?? []),
-      ])].sort(),
+      invariantIds: capsule === undefined ? [] : capsuleInvariantIds(capsule.capsule),
       custody: capsule === undefined ? 'CUSTODY_CORRUPT' : 'ok',
     });
   }

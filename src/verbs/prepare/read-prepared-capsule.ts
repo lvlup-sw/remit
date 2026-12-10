@@ -7,6 +7,7 @@ import { canonicalJson } from '../../contract/request-context.js';
 import { getDispatchContext } from '../../dispatch/dispatch-context.js';
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
 import type { ToolResult } from '../../format.js';
+import { capsuleInvariantIds, capsuleTrailerLine } from '../../workflow/capsule/invariant-citations.js';
 import { custodyRefusalOf, loadPreparedCustody, selectPreparedAuthority } from '../../workflow/capsule/prepared-custody.js';
 import { PreparedDetailOutputSchema, ReadPreparedCapsuleArguments } from './schemas.js';
 import { estimateOutputTokens } from '../../dispatch/core/economy.js';
@@ -48,7 +49,8 @@ export async function handleReadPreparedCapsule(raw: Record<string, unknown>, _s
     const ref = selection.record.bundleRefs[0];
     if (ref === undefined || selection.record.bundleRefs.length !== 1) throw new Error('The prepared record must name exactly one custody bundle');
     const metadata: PreparedDetailMetadata = { operationId: selection.record.operationId, capsule: authority.capsule.identity,
-      capsuleDigest: selection.record.capsuleDigest, bundleRefs: [ref], total: items.length };
+      capsuleDigest: selection.record.capsuleDigest, bundleRefs: [ref], total: items.length,
+      invariantIds: capsuleInvariantIds(authority.capsule), trailer: capsuleTrailerLine(selection.record.capsuleDigest) };
     let page = preparedDetailCarrier(metadata, [], offset, limit, correlation, warnings);
     for (let count = 1; count <= Math.min(limit, items.length - offset); count++) {
       const candidate = preparedDetailCarrier(metadata, items.slice(offset, offset + count), offset, limit, correlation, warnings);

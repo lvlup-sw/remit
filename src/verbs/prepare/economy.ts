@@ -15,6 +15,7 @@ import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 import type { BundleRefV1 } from '../../events/bundle/digest-references.js';
 import { ArtifactIdSchema } from '../../workflow/admission/types.js';
 import { estimateOutputTokens, SUMMARY_FIRST_PAGE_ITEMS } from '../../dispatch/core/economy.js';
+import { capsuleInvariantIds, capsuleTrailerLine } from '../../workflow/capsule/invariant-citations.js';
 
 export const PREPARE_ECONOMY_BUDGET_TOKENS = 8000;
 
@@ -282,6 +283,10 @@ export interface PreparedDetailMetadata {
   readonly capsuleDigest: string;
   readonly bundleRefs: readonly [BundleRefV1];
   readonly total: number;
+  /** The sorted invariant ids that the capsule cites. */
+  readonly invariantIds: readonly string[];
+  /** The trailer line that each commit of the feature carries. */
+  readonly trailer: string;
 }
 
 /** Builds the complete measured response, including continuation and envelope fields. */
@@ -290,7 +295,7 @@ export function preparedDetailCarrier(metadata: PreparedDetailMetadata, items: r
   const success: true = true;
   return {
     success,
-    data: { ...metadata, offset, limit, count: items.length, items: [...items],
+    data: { ...metadata, invariantIds: [...metadata.invariantIds], offset, limit, count: items.length, items: [...items],
       ...(nextOffset < metadata.total ? { continuation: preparedDetailInvocation(metadata.capsule.workflowId, metadata.capsule.capsuleVersion, nextOffset, limit) } : {}) },
     ...(warnings.length === 0 ? {} : { warnings: [...warnings] }),
     _meta: { ...correlation }, _perf: { ms: 0, bytes: 0, tokens: 0 },
@@ -315,7 +320,8 @@ export function preparedDetailDeliverable(capsule: RemitCapsuleV1): boolean {
   const maximum = Number.MAX_SAFE_INTEGER;
   const metadata: PreparedDetailMetadata = { operationId: id,
     capsule: { workflowId: id, definitionVersion: 'f'.repeat(64), designVersion: id, capsuleVersion: maximum },
-    capsuleDigest: 'f'.repeat(64), bundleRefs: [{ artifactId: ArtifactIdSchema.parse(id), digest: { algorithm: 'sha256', value: 'f'.repeat(64) } }], total: maximum };
+    capsuleDigest: 'f'.repeat(64), bundleRefs: [{ artifactId: ArtifactIdSchema.parse(id), digest: { algorithm: 'sha256', value: 'f'.repeat(64) } }], total: maximum,
+    invariantIds: capsuleInvariantIds(capsule), trailer: capsuleTrailerLine('f'.repeat(64)) };
   return preparedDetailItems(capsule).every(item => estimateOutputTokens(
     preparedDetailCarrier(metadata, [item], maximum - 2, 10, { operationId: 'x'.repeat(36), correlationId: 'x'.repeat(36) }),
   ) <= PREPARE_ECONOMY_BUDGET_TOKENS);

@@ -2158,7 +2158,7 @@ const BASELINE_DATA_BY_ACTION: Readonly<Record<string, Record<string, unknown>>>
     bundleRefs: [
       { artifactId: 'run-bundle:detail-fixture', digest: { algorithm: 'sha256', value: 'c'.repeat(64) } },
     ],
-    total: 2, offset: 0, limit: 1, count: 1,
+    total: 2, invariantIds: ['INV-1'], trailer: `Remit-Capsule: ${'b'.repeat(64)}`, offset: 0, limit: 1, count: 1,
     items: [
       {
         taskId: 'task-a',
