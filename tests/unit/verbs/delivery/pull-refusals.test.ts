@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GitRefError, capsuleTrailersOf, fetchRemitRef, pushRemitRef, readRefFile, remitRefOf, writeRefCommit } from '../../../../src/verbs/delivery/git-ref.js';
-import { bundleDigestsOf, firstPrefixBreak, sha256Hex } from '../../../../src/verbs/delivery/ref-content.js';
+import { bundleDigestsOf, firstPrefixBreak, partialSettlementOf, sha256Hex } from '../../../../src/verbs/delivery/ref-content.js';
 import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 
@@ -82,5 +82,50 @@ describe('delivery refusal inputs', () => {
     const sibling = await isolatedSync(() => writeRefCommit(repo, [{ path: 'receipt.json', bytes: Buffer.from('3') }], first, 'sibling', '2026-12-10T00:00:02.000Z'));
     await expect(isolatedSync(() => pushRemitRef(repo, 'origin', 'feat', sibling))).rejects.toThrow(GitRefError);
     expect(await git(repo, 'rev-parse', remitRefOf('feat'))).toBe(second);
+  });
+
+  /** A fetch that does not move the ref adds the commit and leaves the local ref where it was. */
+  it('Fetch_WithoutMoveRef_LeavesTheLocalRef', async () => {
+    const { repo } = await repository();
+    const bytes = Buffer.from('1');
+    const first = await isolatedSync(() => writeRefCommit(repo, [{ path: 'receipt.json', bytes }], undefined, 'first', '2026-12-10T00:00:00.000Z'));
+    await isolatedSync(() => pushRemitRef(repo, 'origin', 'feat', first));
+    const second = await isolatedSync(() => writeRefCommit(repo, [{ path: 'receipt.json', bytes: Buffer.from('2') }], first, 'second', '2026-12-10T00:00:01.000Z'));
+    await git(repo, 'push', '-q', 'origin', `${second}:${remitRefOf('feat')}`);
+    expect(await isolatedSync(() => fetchRemitRef(repo, 'origin', 'feat', { moveRef: false }))).toBe(second);
+    expect(await git(repo, 'rev-parse', remitRefOf('feat'))).toBe(first);
+    expect(await isolatedSync(() => fetchRemitRef(repo, 'origin', 'feat'))).toBe(second);
+    expect(await git(repo, 'rev-parse', remitRefOf('feat'))).toBe(second);
+  });
+
+  /** A repository selection in the environment does not redirect Git away from repoRoot. */
+  it('Git_WithGitDirInTheEnvironment_StillUsesRepoRoot', async () => {
+    const { repo } = await repository();
+    const other = await repository();
+    const saved = process.env.GIT_DIR;
+    process.env.GIT_DIR = `${other.repo}/.git`;
+    let commit: string;
+    try {
+      commit = await isolatedSync(() => writeRefCommit(repo, [{ path: 'receipt.json', bytes: Buffer.from('x') }], undefined, 'm', '2026-12-10T00:00:00.000Z'));
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = saved;
+    }
+    expect(await git(repo, 'cat-file', '-t', commit)).toBe('commit');
+    await expect(git(other.repo, 'cat-file', '-t', commit)).rejects.toThrow();
+  });
+
+  /** A held batch, or accepted tasks with open siblings, refuses. A full acceptance, a local settlement or no settlement imports. */
+  it('PartialSettlement_HeldOrPartlyAccepted_Refuses', () => {
+    const row = (sequence: number, record: Record<string, unknown>) => ({ sequence, payload: JSON.stringify({ ...record, sequence }), rowHash: D1 });
+    const settled = (sequence: number, outcome: string, acceptedTasks: string[]) =>
+      row(sequence, { type: 'execution.settled', data: { capsuleVersion: 1, batchId: `b${sequence}`, outcome, acceptedTasks } });
+    const prepared = row(1, { type: 'workflow.prepared', data: { capsuleVersion: 1 } });
+    const tasks = ['t1', 't2'];
+    expect(partialSettlementOf(1, [prepared], tasks, 0)).toBeUndefined();
+    expect(partialSettlementOf(1, [prepared, settled(2, 'deviation-pending', [])], tasks, 0)).toContain('holds batch');
+    expect(partialSettlementOf(1, [prepared, settled(2, 'corrective-capsule', ['t1'])], tasks, 0)).toContain('t2');
+    expect(partialSettlementOf(1, [prepared, settled(2, 'rejected', ['t1'])], tasks, 0)).toBeUndefined();
+    expect(partialSettlementOf(1, [prepared, settled(2, 'corrective-capsule', ['t1']), settled(3, 'settled', ['t2'])], tasks, 0)).toBeUndefined();
+    expect(partialSettlementOf(1, [prepared, settled(2, 'corrective-capsule', ['t1'])], tasks, 2)).toBeUndefined();
   });
 });

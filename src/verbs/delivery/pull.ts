@@ -17,7 +17,7 @@ import { ChainImportError } from '../../storage/backend.js';
 import { localReceiptPublicKey } from '../receipt/handler.js';
 import { GitRefError, capsuleTrailersOf, fetchRemitRef, observeCheckout, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
 import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, receiptOfRef } from './push.js';
-import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
+import { bundleDigestsOf, partialSettlementOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
 
 const HexDigest = z.string().regex(/^[0-9a-f]{64}$/u, 'A digest is 64 lowercase hex characters.');
 
@@ -91,7 +91,7 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
   if ('error' in trusted) return refusal('INVALID_INPUT', trusted.error);
 
   try {
-    const tip = fetchRemitRef(repoRoot, remote, featureId);
+    const tip = fetchRemitRef(repoRoot, remote, featureId, { moveRef: !dryRun });
     if (tip === undefined) return refusal('REF_NOT_FOUND', `The remote '${remote}' holds no ref ${remitRefOf(featureId)}.`);
     const receipt = receiptOfRef(repoRoot, tip);
     if (receipt === undefined) return refusal('RECEIPT_INVALID', `The ref commit ${tip} holds no readable receipt.`);
@@ -151,7 +151,19 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
         { localHead: local.at(-1) ?? null, refHead: receipt.body.head });
     }
 
-    let imported = 0;
+    const partial = partialSettlementOf(receipt.body.capsuleVersion, receipt.chain,
+      Object.keys(preparedBundle.capsule.settlementContract.taskVerification ?? {}), local.length);
+    if (partial !== undefined) return refusal('PARTIAL_SETTLEMENT', partial);
+
+    const scope = preparedBundle.capsule.settlementContract.scope;
+    const observed = observeCheckout(repoRoot);
+    let imported: number;
+    try {
+      imported = backend.importEventChain(featureId, receipt.chain, { checkOnly: true });
+    } catch (error) {
+      if (error instanceof ChainImportError) return refusal(error.reason === 'diverged' ? 'REF_DIVERGED' : 'CUSTODY_CORRUPT', error.message);
+      throw error;
+    }
     if (!dryRun) {
       for (const [digest, bytes] of bundles) await ctx.eventStore.bundleStore.put(bytes, { algorithm: 'sha256', value: digest });
       try {
@@ -165,8 +177,6 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
       if (prepared.workflowType !== undefined) ctx.eventStore.registerStream(featureId, prepared.workflowType);
     }
 
-    const scope = preparedBundle.capsule.settlementContract.scope;
-    const observed = observeCheckout(repoRoot);
     return {
       success: true,
       data: {

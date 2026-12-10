@@ -86,7 +86,7 @@ type SettlementFields = Pick<ReceiptBody, 'batchId' | 'outcome' | 'settlementBun
 /**
  * Builds and signs the receipt of the stored chain of one stream.
  * With `requireSettlement`, a stream with no settlement refuses with `NOT_SETTLED`.
- * Without it, such a stream gives a prepared receipt of its latest prepared capsule, with null settlement fields.
+ * Without it, the receipt always names the latest prepared capsule, with its latest settlement or with null settlement fields.
  */
 export async function buildReceipt(ctx: DispatchContext, featureId: string, options: { readonly requireSettlement: boolean }): Promise<BuiltReceipt> {
   const refused = (code: string, message: string): BuiltReceipt => ({ kind: 'refused', code, message });
@@ -98,11 +98,13 @@ export async function buildReceipt(ctx: DispatchContext, featureId: string, opti
   if (brokenAt !== undefined) return refused('CHAIN_BROKEN', `The stored hash chain of '${featureId}' breaks at sequence ${brokenAt}.`);
 
   const records = chain.map((row) => ({ row, record: payloadRecordOf(row.payload) }));
-  const settled = records.filter(({ record }) => record.type === 'execution.settled').at(-1);
+  const latestPrepared = records.filter(({ record }) => record.type === 'workflow.prepared').at(-1)?.record.data?.capsuleVersion;
+  const settlements = records.filter(({ record }) => record.type === 'execution.settled');
+  const settled = options.requireSettlement
+    ? settlements.at(-1)
+    : settlements.filter(({ record }) => record.data?.capsuleVersion === latestPrepared).at(-1);
   if (settled === undefined && options.requireSettlement) return refused('NOT_SETTLED', `The workflow '${featureId}' has no settlement to sign.`);
-  const capsuleVersion = settled === undefined
-    ? records.filter(({ record }) => record.type === 'workflow.prepared').at(-1)?.record.data?.capsuleVersion
-    : settled.record.data?.capsuleVersion;
+  const capsuleVersion = settled === undefined ? latestPrepared : settled.record.data?.capsuleVersion;
   const prepared = records.filter(({ record }) => record.type === 'workflow.prepared' && record.data?.capsuleVersion === capsuleVersion);
   const preparedData = prepared[0]?.record.data;
   if (prepared.length !== 1 || preparedData === undefined || typeof capsuleVersion !== 'number'

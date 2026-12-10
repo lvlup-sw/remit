@@ -14,7 +14,7 @@ const close: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const fn of close.splice(0).reverse()) await fn(); });
 
 describe('capsule read citations', () => {
-  /** The page names each cited id once, in sorted order, and leaves out a statement with no id. */
+  /** The page names each cited id once, in sorted order, and leaves out a statement with no id or an empty id. */
   it('CapsuleRead_ListsCitedInvariantIdsAndTrailer', async () => {
     const root = makeTempDir('capsule-citations-'); close.push(() => rmrfAsync(root));
     const events = new EventStore(root); await events.initialize(); close.push(() => events.close());
@@ -22,6 +22,7 @@ describe('capsule read citations', () => {
     const bundle = { ...base, capsule: { ...base.capsule, authority: { ...base.capsule.authority, invariants: [
       { id: 'INV-15', statement: 'Remit runs on one machine.' },
       { statement: 'History is append-only.' },
+      { id: '', statement: 'An empty id is not a citation.' },
       { id: 'INV-1', statement: 'Rows keep their hashes.' },
       { id: 'INV-15', statement: 'The frame rejects consensus.' },
     ] } } };

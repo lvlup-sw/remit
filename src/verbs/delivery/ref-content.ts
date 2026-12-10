@@ -51,3 +51,34 @@ export function firstPrefixBreak(prefix: readonly Pick<ReceiptChainRow, 'sequenc
 export function capsuleTrailerLine(capsuleDigest: string): string {
   return `${CAPSULE_TRAILER_KEY}: ${capsuleDigest}`;
 }
+
+/** The outcomes whose accepted tasks complete. A rejected or stale batch lists tasks that did not complete. */
+const COMPLETING_OUTCOMES: ReadonlySet<string> = new Set(['settled', 'accepted-with-rationale', 'corrective-capsule']);
+
+/**
+ * The reason to refuse a chain that settle cannot continue in another store, or undefined.
+ * Settle authenticates a held batch and the standing of an accepted task with operation claims, and a pull carries no claims.
+ * So a pull refuses new settlement rows of the capsule that hold a batch, or that accept some of its tasks and leave others open.
+ * A chain with no settlement row after the local rows, or with every task accepted, imports.
+ */
+export function partialSettlementOf(capsuleVersion: number, chain: readonly ReceiptChainRow[], tasks: readonly string[], localRows: number): string | undefined {
+  const settlements = chain
+    .map((row) => ({ sequence: row.sequence, record: payloadRecordOf(row.payload) }))
+    .filter(({ record }) => record.type === 'execution.settled' && record.data?.capsuleVersion === capsuleVersion);
+  if (!settlements.some(({ sequence }) => sequence > localRows)) return undefined;
+  const latest = settlements.at(-1)?.record.data;
+  if (latest?.outcome === 'deviation-pending') {
+    return `The latest settlement of capsule ${capsuleVersion} holds batch '${String(latest.batchId)}' for a decision. Answer it on the machine that settled it, then push again.`;
+  }
+  const accepted = new Set<string>();
+  for (const { record } of settlements) {
+    const data = record.data;
+    if (data === undefined || typeof data.outcome !== 'string' || !COMPLETING_OUTCOMES.has(data.outcome) || !Array.isArray(data.acceptedTasks)) continue;
+    for (const task of data.acceptedTasks) if (typeof task === 'string') accepted.add(task);
+  }
+  const open = tasks.filter((task) => !accepted.has(task)).sort();
+  if (accepted.size > 0 && open.length > 0) {
+    return `Capsule ${capsuleVersion} has accepted tasks and ${open.length} open task(s): ${open.join(', ')}. Settle them on the machine that settled the others, then push again.`;
+  }
+  return undefined;
+}

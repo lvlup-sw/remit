@@ -227,9 +227,11 @@ export interface StorageBackend {
    * Import the rows of one stream from another store (optional). The local rows must be a prefix of `rows`.
    * Each new row keeps its payload text, and its recomputed row hash must equal the given hash.
    * The import is one transaction. A refusal throws {@link ChainImportError} and writes nothing.
-   * It returns the number of rows that it inserted.
+   * It returns the number of new rows.
+   *
+   * With `checkOnly`, it runs the same checks and writes nothing.
    */
-  importEventChain?(streamId: string, rows: readonly EventChainRow[]): number;
+  importEventChain?(streamId: string, rows: readonly EventChainRow[], options?: { readonly checkOnly?: boolean }): number;
 
   /**
    * Register a stream with its workflow type in the `streams` table (optional).

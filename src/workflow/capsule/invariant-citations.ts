@@ -5,11 +5,11 @@
 
 import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 
-/** The sorted, unique invariant ids that a capsule cites. */
+/** The sorted, unique invariant ids that a capsule cites. An empty id is not a citation, so the list leaves it out. */
 export function capsuleInvariantIds(capsule: RemitCapsuleV1): string[] {
   return [...new Set([
-    ...capsule.authority.invariants.flatMap((statement) => (statement.id === undefined ? [] : [statement.id])),
-    ...(capsule.settlementContract.invariantPolicy?.rules.map((rule) => rule.id) ?? []),
+    ...capsule.authority.invariants.flatMap((statement) => (statement.id === undefined || statement.id === '' ? [] : [statement.id])),
+    ...(capsule.settlementContract.invariantPolicy?.rules.map((rule) => rule.id).filter((id) => id !== '') ?? []),
   ])].sort();
 }
 

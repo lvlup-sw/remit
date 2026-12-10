@@ -44,15 +44,33 @@ function gitPath(): string {
   return found;
 }
 
+/** The time limit of one Git command. A remote that stops responding then gives `GIT_FAILED`, and the call does not block. */
+const GIT_TIMEOUT_MS = 300_000;
+
+/** The variables that select a repository or an object store. Each one can make Git ignore `repoRoot`, so the child gets none of them. */
+const REPOSITORY_VARIABLES: readonly string[] = [
+  'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX',
+];
+
+/** The environment of a Git child: the process environment with no repository selection and no terminal prompt. */
+function gitEnvironment(extra: Readonly<Record<string, string>> | undefined): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of REPOSITORY_VARIABLES) delete env[name];
+  return { ...env, GIT_TERMINAL_PROMPT: '0', ...extra };
+}
+
 /**
- * Runs one Git command in `repoRoot` with no terminal prompt. A non-zero exit throws `GIT_FAILED` with the stderr text.
+ * Runs one Git command in `repoRoot` with no terminal prompt. A non-zero exit or a timeout throws `GIT_FAILED` with the reason.
  * The output is read as latin1, which maps each byte to one character, so the returned bytes are exact.
  */
 function git(repoRoot: string, args: readonly string[], options: { readonly input?: Buffer; readonly env?: Readonly<Record<string, string>> } = {}): Buffer {
   const result = spawnCommandSync(gitPath(), ['-C', repoRoot, ...args], {
     encoding: 'latin1',
     ...(options.input === undefined ? {} : { input: options.input }),
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...options.env },
+    env: gitEnvironment(options.env),
+    timeout: GIT_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
     maxBuffer: 256 * 1024 * 1024,
     windowsHide: true,
   });
@@ -70,16 +88,18 @@ function gitText(repoRoot: string, args: readonly string[], options?: Parameters
 }
 
 /**
- * Fetches the ref of one workflow from `remote` into the same local ref and returns its commit.
- * It returns undefined when the remote holds no such ref.
+ * Fetches the ref of one workflow from `remote` and returns its commit. It returns undefined when the remote holds no such ref.
+ * With `moveRef`, the fetch also moves the local ref. Without it, the fetch only adds objects, so a dry run moves no ref.
  */
-export function fetchRemitRef(repoRoot: string, remote: string, featureId: string): string | undefined {
+export function fetchRemitRef(repoRoot: string, remote: string, featureId: string, options: { readonly moveRef: boolean } = { moveRef: true }): string | undefined {
   const ref = remitRefOf(featureId);
   const listed = gitText(repoRoot, ['ls-remote', '--refs', remote, ref]);
   const line = listed.split('\n').find((entry) => entry.endsWith(`\t${ref}`));
   if (line === undefined) return undefined;
-  git(repoRoot, ['fetch', '--quiet', '--no-tags', remote, `+${ref}:${ref}`]);
-  return gitText(repoRoot, ['rev-parse', '--verify', `${ref}^{commit}`]);
+  const commit = line.slice(0, line.indexOf('\t'));
+  const refspec = options.moveRef ? `+${ref}:${ref}` : ref;
+  git(repoRoot, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', remote, refspec]);
+  return gitText(repoRoot, ['rev-parse', '--verify', `${options.moveRef ? ref : commit}^{commit}`]);
 }
 
 /** The bytes of one file of a ref commit, or undefined when the tree holds no such file. */
