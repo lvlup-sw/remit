@@ -9,11 +9,11 @@ import { z } from 'zod';
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
 import type { ToolResult } from '../../format.js';
 import { EnvelopeSchema } from '../../contract/schemas/envelope.js';
-import { ReceiptFileSchema, type ReceiptFile } from '../../lifecycle/receipt.js';
+import { ReceiptFileSchema, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
 import { BOUND_KNOWLEDGE_NOTICE } from '../../utils/bound-knowledge-notice.js';
 import { buildReceipt } from '../receipt/handler.js';
 import { GitRefError, fetchRemitRef, pushRemitRef, readRefFile, remitRefOf, writeRefCommit, type RefFile } from './git-ref.js';
-import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, RECEIPT_FILE } from './ref-content.js';
+import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, RECEIPT_FILE, sha256Hex } from './ref-content.js';
 
 /** A workflow id. It holds only lowercase letters, digits and hyphens, so it is a safe ref name component. */
 export const DeliveryFeatureIdSchema = z.string().min(1).regex(/^[a-z0-9-]+$/u);
@@ -68,6 +68,21 @@ function headTimestamp(receipt: ReceiptFile): string {
   }
 }
 
+/**
+ * Checks the evidence of a remote ref commit as pull does: the receipt verifies, and each bundle hashes to its name.
+ * It returns the refusal for the first failure, or undefined when the evidence holds.
+ */
+function remoteEvidenceBreak(repoRoot: string, commit: string, remoteReceipt: ReceiptFile): { code: string; message: string } | undefined {
+  if (!verifyReceipt(remoteReceipt).valid) return { code: 'RECEIPT_INVALID', message: `The receipt of the remote ref commit ${commit} does not verify.` };
+  for (const digest of bundleDigestsOf(remoteReceipt.chain)) {
+    const bytes = readRefFile(repoRoot, commit, bundlePathOf(digest));
+    if (bytes === undefined || sha256Hex(bytes) !== digest) {
+      return { code: 'CUSTODY_CORRUPT', message: `The bundle ${digest} of the remote ref is missing or does not hash to its name.` };
+    }
+  }
+  return undefined;
+}
+
 /** Runs `remit push`. Each refusal writes nothing to the ref. */
 export async function handlePush(raw: Record<string, unknown>, ctx: DispatchContext): Promise<ToolResult> {
   const parsed = PushArgumentsSchema.safeParse(raw);
@@ -90,7 +105,7 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
   }
 
   try {
-    const parent = fetchRemitRef(repoRoot, remote, featureId);
+    const parent = fetchRemitRef(repoRoot, remote, featureId, { moveRef: !dryRun });
     if (parent !== undefined) {
       const remoteReceipt = receiptOfRef(repoRoot, parent);
       if (remoteReceipt === undefined) return refusal('REF_DIVERGED', `The remote ref of '${featureId}' holds no readable receipt.`);
@@ -100,7 +115,9 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
           { remoteHead: remoteReceipt.body.head, localHead: receipt.body.head });
       }
       if (remoteReceipt.body.head.sequence === receipt.body.head.sequence && remoteReceipt.body.head.rowHash === receipt.body.head.rowHash) {
-        return success(featureId, receipt, { pushed: false, upToDate: true, commit: parent, parent: null, bundles: files.length - 1, dryRun });
+        const broken = remoteEvidenceBreak(repoRoot, parent, remoteReceipt);
+        if (broken !== undefined) return refusal(broken.code, broken.message);
+        return success(featureId, remoteReceipt, { pushed: false, upToDate: true, commit: parent, parent: null, bundles: files.length - 1, dryRun });
       }
     }
     const commit = writeRefCommit(repoRoot, files, parent, commitMessage(receipt), headTimestamp(receipt));

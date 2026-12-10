@@ -249,7 +249,9 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
       'not a trustedKeys file or the local signer, OUT_OF_SCOPE for another workflow, CUSTODY_CORRUPT when a bundle is missing ' +
       'or does not hash to its name, PLAN_DIGEST_MISMATCH when planDigest differs, TRAILER_MISMATCH when a commit from the ' +
       'capsule base to head carries no Remit-Capsule trailer of the workflow, and REF_DIVERGED when the local chain is not a ' +
-      'prefix of the ref. The rows keep their hashes. The result names the pinned checkout and repository, and whether ' +
+      'prefix of the ref. It refuses PARTIAL_SETTLEMENT for new settlement rows that hold a batch or leave tasks open, ' +
+      'because settle cannot continue them without the operation claims of the other store. ' +
+      'The rows keep their hashes. The result names the pinned checkout and repository, and whether ' +
       'repoRoot matches them. Settle a pulled workflow in a checkout at the pinned path.',
     schema: PullArgumentsSchema,
     phases: ALL_PHASES,

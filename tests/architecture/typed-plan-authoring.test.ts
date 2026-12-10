@@ -375,6 +375,16 @@ it('WritePr_DesignDecisionsComeFromTheExport', () => {
   expect(section).toMatch(/Do not leave out a decision of the export, and do not add a decision that it does not hold\./);
 });
 
+/**
+ * Pull checks the `Remit-Capsule` trailer on each commit from the capsule base. Both copies of write-pr tell the agent to put it there.
+ * The mirror check alone passes when both copies lose the rule, so this test reads the rule itself.
+ */
+it('WritePr_EachCommitCarriesTheCapsuleTrailer', () => {
+  const skill = read(path.join(ROOT, '.agents/skills/write-pr/SKILL.md'));
+  expect(read(path.join(ROOT, '.claude/skills/write-pr/SKILL.md'))).toBe(skill);
+  expect(skill).toMatch(/Put the `Remit-Capsule: <digest>` trailer on each commit\./);
+});
+
 /** The final report of the delegate and oneshot skills lists each delegated point with the choice, so the person can correct one in words. */
 it('FinalReport_ListsEachDelegatedPointWithTheChoice', () => {
   const text = read(path.join(DELEGATE, 'references/settlement.md'));

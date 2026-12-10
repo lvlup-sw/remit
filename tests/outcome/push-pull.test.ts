@@ -81,6 +81,8 @@ describe('push and pull outcome', () => {
       expect(pulled.imported).toBe(pulled.rows);
       const repeat = dataOf(await runCli(wsB, ['pull', '-f', featureId, '--trusted-keys', keyPath, '--json']));
       expect(repeat.imported).toBe(0);
+      const unchanged = dataOf(await runCli(wsB, ['push', '-f', featureId, '--json']));
+      expect(unchanged).toMatchObject({ pushed: false, upToDate: true, commit: pushedA.commit, keyId: pushedA.keyId });
 
       const settled = await implementAndSettleFeature(wsB, featureId, capsuleVersion, capsule);
       expect(settled.result.status, `${settled.result.stdout}\n${settled.result.stderr}`).toBe(0);
@@ -129,7 +131,8 @@ describe('push and pull outcome', () => {
       await runGit(ws.repo, ['reset', '-q', '--soft', 'HEAD~2']);
       await runGit(ws.repo, ['commit', '-q', '--allow-empty', '-m', `work under the capsule\n\n${String(pushed.trailer)}`]);
       const trailed = dataOf(await runCli(wsB, ['pull', '-f', featureId, '--trusted-keys', keyPath, '--head', 'HEAD', '--dry-run', '--json']));
-      expect(trailed).toMatchObject({ pulled: false, imported: 0, trailerCommits: 1 });
+      expect(trailed).toMatchObject({ pulled: false, trailerCommits: 1 });
+      expect(trailed.imported).toBe(trailed.rows);
       expect(snapshot(wsB.stateDir)).toEqual(before);
 
       const commit = String(pushed.commit);

@@ -114,4 +114,16 @@ describe('chain import', () => {
     importInto(storeB, 's', rows);
     expect(refusalOf(storeB, 's', rows.slice(0, 2))).toBe('diverged');
   });
+
+  /** A check-only import runs every check, returns the count that an import inserts, and writes nothing. */
+  it('Import_CheckOnly_RefusesTheSameRowsAndWritesNothing', async () => {
+    const rows = await seedA();
+    const backend = storeB.getReadBackend();
+    if (backend.importEventChain === undefined) throw new Error('The SQLite backend imports no chain.');
+    expect(backend.importEventChain('s', rows, { checkOnly: true })).toBe(3);
+    expect(chainOf(storeB, 's')).toEqual([]);
+    const noTimestamp = rows.map((row) => row.sequence === 2 ? { ...row, payload: row.payload.replace(/"timestamp":"[^"]*",?/u, '') } : row);
+    expect(() => backend.importEventChain?.('s', noTimestamp, { checkOnly: true })).toThrow(ChainImportError);
+    expect(chainOf(storeB, 's')).toEqual([]);
+  });
 });

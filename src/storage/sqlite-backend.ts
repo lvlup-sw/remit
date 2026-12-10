@@ -573,8 +573,10 @@ export class SqliteBackend implements StorageBackend {
    * Imports the rows of one stream in one immediate transaction. The local chain must be a prefix of `rows`.
    * Each new row is inserted with its exact payload text, and its recomputed hash must equal the given hash.
    * The index columns come from the payload record. Any refusal rolls the transaction back.
+   *
+   * With `checkOnly`, it runs every check and writes nothing. It still returns the number of new rows.
    */
-  importEventChain(streamId: string, rows: readonly EventChainRow[]): number {
+  importEventChain(streamId: string, rows: readonly EventChainRow[], options: { readonly checkOnly?: boolean } = {}): number {
     if (streamId === SEGMENT_INPUT_CLAIM_STREAM) throw new Error('Reserved input binding namespace');
     let inserted = 0;
     const transaction = this.db.transaction(() => {
@@ -597,7 +599,7 @@ export class SqliteBackend implements StorageBackend {
         if (rowHash !== row.rowHash) {
           throw new ChainImportError('hash-mismatch', row.sequence, `The imported row ${row.sequence} does not hash to its row hash.`);
         }
-        this.stmts.insertEventStrict.run(streamId, insert.sequence, insert.type, insert.timestamp, insert.data, insert.payload,
+        if (options.checkOnly !== true) this.stmts.insertEventStrict.run(streamId, insert.sequence, insert.type, insert.timestamp, insert.data, insert.payload,
           insert.operationId ?? null, insert.correlationId ?? null, insert.causationId ?? null, rowHash);
         previous = rowHash;
         inserted += 1;
@@ -606,7 +608,7 @@ export class SqliteBackend implements StorageBackend {
         throw new ChainImportError('diverged', rows.length + 1, `The local stream '${streamId}' has rows after the imported head.`);
       }
       const head = rows.at(-1);
-      if (head !== undefined && inserted > 0) this.stmts.upsertSequence.run(streamId, head.sequence);
+      if (head !== undefined && inserted > 0 && options.checkOnly !== true) this.stmts.upsertSequence.run(streamId, head.sequence);
     });
     if (!hasImmediateTransaction(transaction)) throw new SqliteImmediateUnsupportedError();
     transaction.immediate();
