@@ -197,7 +197,7 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
     };
   } catch (error) {
     if (error instanceof GitRefError) return refusal(error.code, error.message);
-    throw error;
+    return refusal('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
   }
 }
 

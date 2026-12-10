@@ -108,7 +108,7 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
     return success(featureId, receipt, { pushed: !dryRun, upToDate: false, commit, parent: parent ?? null, bundles: files.length - 1, dryRun });
   } catch (error) {
     if (error instanceof GitRefError) return refusal(error.code, error.message);
-    throw error;
+    return refusal('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
   }
 }
 
