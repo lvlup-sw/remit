@@ -1,0 +1,62 @@
+{
+  "body": {
+    "receiptVersion": 1,
+    "streamId": "feat-scope-same-name-tag",
+    "capsuleVersion": 1,
+    "batchId": "batch-same-name-tag",
+    "outcome": "corrective-capsule",
+    "designDigest": "4ddb387a156518436cb8bca9c3860b0a27a7714132bc477d1b930cdd761d45c0",
+    "capsuleDigest": "d74bc56fe9dc5553e72ab1a1e887ece6faef1f530b6998369552e686e2ff3d0e",
+    "settlementBundleDigest": "dd1580d3ac47423a25a8c64512047aca5cc862011236758944485dfa2dfb577c",
+    "gitRevision": null,
+    "claimedExecutor": null,
+    "detectedHarness": null,
+    "settled": {
+      "sequence": 6,
+      "rowHash": "cb09564c01a1bf7e09dd1fb3550c770180587f4327099c36ccffa16b8893fb1f"
+    },
+    "head": {
+      "sequence": 6,
+      "rowHash": "cb09564c01a1bf7e09dd1fb3550c770180587f4327099c36ccffa16b8893fb1f"
+    },
+    "notice": "This file holds the bound knowledge and the design-record text as authored. A public destination publishes that text. Remit does not redact it. Keep the file private unless you reviewed it."
+  },
+  "chain": [
+    {
+      "sequence": 1,
+      "payload": "{\"streamId\":\"feat-scope-same-name-tag\",\"timestamp\":\"2026-12-11T21:55:04.300Z\",\"type\":\"workflow.started\",\"schemaVersion\":\"1.0\",\"data\":{\"featureId\":\"feat-scope-same-name-tag\",\"workflowType\":\"feature\"},\"sequence\":1,\"eventId\":\"aea8de89-9460-487e-9e11-eecd5cf7a0b7\"}",
+      "rowHash": "22d8310ff00eee9afedc0eb31b359774b9d0216f0d88e695fef056c38517bef6"
+    },
+    {
+      "sequence": 2,
+      "payload": "{\"streamId\":\"feat-scope-same-name-tag\",\"timestamp\":\"2026-12-11T21:55:04.313Z\",\"type\":\"workflow.transition\",\"schemaVersion\":\"1.0\",\"data\":{\"from\":\"plan-review\",\"to\":\"delegate\"},\"sequence\":2,\"eventId\":\"3c3ab871-9b9d-47bd-9d49-117e292bc944\"}",
+      "rowHash": "d5bae4167100239adcc8ad8a62a56fecde9e1e0ac2fbd6e66ff0ad1a82a4e1d2"
+    },
+    {
+      "sequence": 3,
+      "payload": "{\"streamId\":\"feat-scope-same-name-tag\",\"timestamp\":\"2026-12-11T21:55:04.313Z\",\"type\":\"state.patched\",\"schemaVersion\":\"1.0\",\"data\":{\"patch\":{\"synthesis.integrationBranch\":\"feature/same-name-tag\",\"tasks\":[{\"id\":\"task-a\",\"title\":\"task-a\",\"status\":\"pending\",\"blockedBy\":[],\"riskTier\":\"low\",\"boundaryTouching\":false}]}},\"sequence\":3,\"eventId\":\"2a33c17b-28f9-46ce-b0c9-1771a72744f6\"}",
+      "rowHash": "44af859ef6cbc98e7af7ce97d5dc117e00d466f74f045749aaad410f91b422f9"
+    },
+    {
+      "sequence": 4,
+      "payload": "{\"type\":\"task.assigned\",\"data\":{\"taskId\":\"task-a\",\"title\":\"task-a\"},\"timestamp\":\"2026-12-11T21:55:04.337Z\",\"operationId\":\"1ca99269-9194-4ea8-b2c1-114369c53f09\",\"correlationId\":\"1ca99269-9194-4ea8-b2c1-114369c53f09\",\"streamId\":\"feat-scope-same-name-tag\",\"sequence\":4,\"eventId\":\"6df8f57a-07f8-4060-83a0-f8948e1dd498\"}",
+      "rowHash": "a5fb202138e5d93e2d3d42b5cc2954fbfaa6799f1c8b91f48a8f567ab54ee592"
+    },
+    {
+      "sequence": 5,
+      "payload": "{\"type\":\"workflow.prepared\",\"data\":{\"operationId\":\"prepare:d02d9d2509e43a6a5bfe3db248275d8559cc95fd70a66ba78f5497c9f7d99260\",\"workflowId\":\"feat-scope-same-name-tag\",\"workflowType\":\"feature\",\"capsuleVersion\":1,\"definitionVersion\":\"1e92abbc52a59ad3b094809c02feb963f807eccf9e38821d68b9813e8613c1eb\",\"designVersion\":\"design-v1\",\"capsuleDigest\":\"d74bc56fe9dc5553e72ab1a1e887ece6faef1f530b6998369552e686e2ff3d0e\",\"planRecordDigest\":\"4ddb387a156518436cb8bca9c3860b0a27a7714132bc477d1b930cdd761d45c0\",\"track\":null,\"compilerVersion\":\"remit-prepare-10\",\"taskCount\":1,\"requestDigest\":\"sha256:d02d9d2509e43a6a5bfe3db248275d8559cc95fd70a66ba78f5497c9f7d99260\",\"bundleRefs\":[{\"artifactId\":\"run-bundle:prepared-capsule:feat-scope-same-name-tag:1\",\"digest\":{\"algorithm\":\"sha256\",\"value\":\"023188bace7286866c4e6fd529cef6f0d6db000c1cf086ae875f1ca86cc63878\"}}]},\"timestamp\":\"2026-12-11T21:55:04.337Z\",\"schemaVersion\":\"1.0\",\"operationId\":\"1ca99269-9194-4ea8-b2c1-114369c53f09\",\"correlationId\":\"1ca99269-9194-4ea8-b2c1-114369c53f09\",\"streamId\":\"feat-scope-same-name-tag\",\"sequence\":5,\"eventId\":\"47396ad4-5955-4fcd-9f80-9d3166625974\"}",
+      "rowHash": "ff74f1f527137f6e7c27412da165fc8145eb914a72374c29c19283914a1a6ec6"
+    },
+    {
+      "sequence": 6,
+      "payload": "{\"type\":\"execution.settled\",\"data\":{\"operationId\":\"settle:2fe4cadc0c803e4aff0919bd2f89cdfcfb995c917f943b9647423a9ec513b286\",\"workflowId\":\"feat-scope-same-name-tag\",\"capsuleVersion\":1,\"batchId\":\"batch-same-name-tag\",\"definitionVersion\":\"1e92abbc52a59ad3b094809c02feb963f807eccf9e38821d68b9813e8613c1eb\",\"outcome\":\"corrective-capsule\",\"acceptedTasks\":[],\"unresolvedTasks\":[{\"taskId\":\"task-a\",\"cause\":\"worktree-out-of-scope\"}],\"findingCounts\":[{\"kind\":\"worktree-out-of-scope\",\"count\":1}],\"adjudicated\":{\"claims\":1,\"requiredResults\":1,\"fields\":8,\"evidence\":0,\"deviations\":0,\"verification\":0,\"decisions\":0},\"requestDigest\":\"sha256:820c7709fa4ce41f9d60d2dce02d2cf907f1dfe5380e7561333819b55b852358\",\"bundleRefs\":[{\"artifactId\":\"run-bundle:settlement-adjudication:batch-same-name-tag:1\",\"digest\":{\"algorithm\":\"sha256\",\"value\":\"dd1580d3ac47423a25a8c64512047aca5cc862011236758944485dfa2dfb577c\"}}]},\"timestamp\":\"2026-12-11T21:55:04.432Z\",\"schemaVersion\":\"1.0\",\"operationId\":\"29d11e0e-1989-4790-ac5f-a693d6451701\",\"correlationId\":\"29d11e0e-1989-4790-ac5f-a693d6451701\",\"streamId\":\"feat-scope-same-name-tag\",\"sequence\":6,\"eventId\":\"e98f39e9-bedb-4fca-890d-0062fab46474\"}",
+      "rowHash": "cb09564c01a1bf7e09dd1fb3550c770180587f4327099c36ccffa16b8893fb1f"
+    }
+  ],
+  "signature": {
+    "algorithm": "ed25519",
+    "keyId": "d0b240695c2c1888cff057a5f5ff4c7d3d2d5a4dbc763108a19c3640018308d0",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAIOlwQh4uGTqcki8RanpE8ZC1fSTAD0l1kuwPZ10LtiU=\n-----END PUBLIC KEY-----\n",
+    "value": "jrB9/yb67HNd1oEPnrTgkKc7/AhgnOMe9w6NmCypLwU67ZFgWF7zCfwMTG5YMpzD6boz/aPDVvob0aJK7c30AA=="
+  }
+}
