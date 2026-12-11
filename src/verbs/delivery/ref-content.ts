@@ -39,6 +39,46 @@ export function bundleDigestsOf(chain: readonly ReceiptChainRow[]): string[] {
   return [...digests].sort();
 }
 
+/** The facts of two chains that forked, and the three ways to continue without merging them. */
+export function divergenceFacts(
+  featureId: string,
+  local: readonly Pick<ReceiptChainRow, 'sequence' | 'rowHash'>[],
+  remote: readonly Pick<ReceiptChainRow, 'sequence' | 'rowHash'>[],
+  signerKeyId: string,
+): {
+  readonly forkSequence: number;
+  readonly localHead: { readonly sequence: number; readonly rowHash: string } | null;
+  readonly remoteHead: { readonly sequence: number; readonly rowHash: string } | null;
+  readonly signerKeyId: string;
+  readonly localOnly: number;
+  readonly remoteOnly: number;
+  readonly nextSteps: readonly string[];
+} {
+  let index = 0;
+  while (index < local.length && index < remote.length) {
+    const left = local[index];
+    const right = remote[index];
+    if (left === undefined || right === undefined || left.sequence !== right.sequence || left.rowHash !== right.rowHash) break;
+    index += 1;
+  }
+  const fork = local[index] ?? remote[index];
+  const point = (row: Pick<ReceiptChainRow, 'sequence' | 'rowHash'> | undefined) =>
+    row === undefined ? null : { sequence: row.sequence, rowHash: row.rowHash };
+  return {
+    forkSequence: fork?.sequence ?? 0,
+    localHead: point(local.at(-1)),
+    remoteHead: point(remote.at(-1)),
+    signerKeyId,
+    localOnly: local.length - index,
+    remoteOnly: remote.length - index,
+    nextSteps: [
+      `Keep the remote history. Run remit export -f ${featureId}, then remit pull into a new state directory and settle there.`,
+      `Keep the local history. Run remit push -f ${featureId} --delete, then remit push -f ${featureId}.`,
+      'Prepare a new feature id.',
+    ],
+  };
+}
+
 /** The position of the first row where `prefix` differs from `chain`, or undefined when `prefix` is a prefix of `chain`. */
 export function firstPrefixBreak(prefix: readonly Pick<ReceiptChainRow, 'sequence' | 'rowHash'>[], chain: readonly Pick<ReceiptChainRow, 'sequence' | 'rowHash'>[]): number | undefined {
   for (const [index, row] of prefix.entries()) {

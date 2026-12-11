@@ -19,7 +19,7 @@ import { localReceiptPublicKey } from '../receipt/handler.js';
 import { GitRefError, capsuleTrailersOf, commitsMissingCapsule, fetchRemitRef, observeCheckout, publicRemoteOf, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
 import { CLAIMS_FILE, ClaimTransferSchema, claimHandoff, type ClaimTransfer } from './claims.js';
 import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, deliveryFor, receiptOfRef } from './push.js';
-import { bundleDigestsOf, malformedEventOf, partialSettlementOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
+import { bundleDigestsOf, divergenceFacts, malformedEventOf, partialSettlementOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
 
 const HexDigest = z.string().regex(/^[0-9a-f]{64}$/u, 'A digest is 64 lowercase hex characters.');
 
@@ -156,7 +156,7 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
     const breakAt = firstPrefixBreak(local, receipt.chain);
     if (breakAt !== undefined) {
       return refusal('REF_DIVERGED', `The local chain of '${featureId}' differs from the ref at sequence ${breakAt}.`,
-        { localHead: local.at(-1) ?? null, refHead: receipt.body.head });
+        { ...divergenceFacts(featureId, local, receipt.chain, receipt.signature.keyId), refHead: receipt.body.head });
     }
 
     const malformed = malformedEventOf(featureId, receipt.chain);

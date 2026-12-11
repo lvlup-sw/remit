@@ -2,6 +2,7 @@
  * `remit push` writes the evidence of one workflow to its Remit ref and pushes the ref without force.
  * The ref commit holds the signed receipt of the local chain, the operation claims, and every run bundle that the chain references.
  * Its parent is the remote tip, so the ref history is the chain of receipts. It changes no branch, index or working tree.
+ * A delete removes that ref with a lease and leaves the event store unchanged.
  */
 
 import * as path from 'node:path';
@@ -15,9 +16,9 @@ import { buildReceipt } from '../receipt/handler.js';
 import { deliverySettings } from '../../config/remit-config-schema.js';
 import { loadRemitConfigOutcome } from '../../config/load-remit-config.js';
 import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/capsule/prepared-bundle.js';
-import { GitRefError, capsuleTrailersOf, commitsMissingCapsule, fetchRemitRef, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, resolveCommit, writeRefCommit, type RefFile } from './git-ref.js';
+import { GitRefError, capsuleTrailersOf, commitsMissingCapsule, deleteRemitRef, fetchRemitRef, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, resolveCommit, writeRefCommit, type RefFile } from './git-ref.js';
 import { CLAIMS_FILE, claimFileBytes } from './claims.js';
-import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, RECEIPT_FILE, sha256Hex, trailerFlagOf } from './ref-content.js';
+import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, divergenceFacts, firstPrefixBreak, RECEIPT_FILE, sha256Hex, trailerFlagOf } from './ref-content.js';
 
 /** A workflow id. It holds only lowercase letters, digits and hyphens, so it is a safe ref name component. */
 export const DeliveryFeatureIdSchema = z.string().min(1).regex(/^[a-z0-9-]+$/u);
@@ -34,6 +35,8 @@ export const PushArgumentsSchema = z.object({
   repoRoot: RepoRootSchema.optional().describe('The absolute path of a work tree of the repository. The default is the working directory.'),
   dryRun: z.boolean().optional().describe('Report the commit that push would write, and move no ref.'),
   head: z.string().min(1).optional().describe('Compare Remit-Capsule trailers from the capsule base to this revision before writing the ref.'),
+  delete: z.boolean().optional().describe('Delete the Remit ref on the remote and the local ref. The event store keeps the workflow.'),
+  discardUnpushed: z.boolean().optional().describe('Delete the ref even when the local chain holds rows the remote receipt does not.'),
 }).strict();
 
 /** The delivery block of the checkout, or the error when the config file does not load. */
@@ -121,6 +124,9 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
       return refusal('CUSTODY_CORRUPT', `The bundle ${digest} is missing or does not match its digest: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  if (parsed.data.delete === true) {
+    return deleteWorkflowRef(ctx, featureId, repoRoot, remote, published, dryRun, parsed.data.discardUnpushed === true);
+  }
   const claimBytes = claimFileBytes(ctx.eventStore.getReadBackend().readWorkflowClaims?.(featureId) ?? { claims: [], inputs: [] });
   if (claimBytes !== undefined) files.push({ path: CLAIMS_FILE, bytes: claimBytes });
   if (parsed.data.head !== undefined) {
@@ -136,7 +142,7 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
       const breakAt = firstPrefixBreak(remoteReceipt.chain, receipt.chain);
       if (breakAt !== undefined) {
         return refusal('REF_DIVERGED', `The remote chain of '${featureId}' differs from the local chain at sequence ${breakAt}. Pull or start a new workflow.`,
-          { remoteHead: remoteReceipt.body.head, localHead: receipt.body.head });
+          { ...divergenceFacts(featureId, receipt.chain, remoteReceipt.chain, remoteReceipt.signature.keyId) });
       }
       if (remoteReceipt.body.head.sequence === receipt.body.head.sequence && remoteReceipt.body.head.rowHash === receipt.body.head.rowHash) {
         const remoteClaims = readRefFile(repoRoot, parent, CLAIMS_FILE);
@@ -155,6 +161,52 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
     if (error instanceof GitRefError) return refusal(error.code, error.message);
     return refusal('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
   }
+}
+
+/**
+ * Deletes the remote ref when the fetch still matches, then deletes the local ref.
+ * A local chain that holds rows the remote receipt does not refuses unless `discardUnpushed` is set.
+ * A dry run reports the commit and moves no ref. The event store keeps the stream.
+ */
+function deleteWorkflowRef(
+  ctx: DispatchContext,
+  featureId: string,
+  repoRoot: string,
+  remote: string,
+  published: { readonly remote: string; readonly remoteUrl: string },
+  dryRun: boolean,
+  discardUnpushed: boolean,
+): ToolResult {
+  const backend = ctx.eventStore.getReadBackend();
+  if (backend.readEventChain === undefined) return refusal('RECEIPT_UNSUPPORTED', 'This store keeps no hash chain.');
+  let fetched: string | undefined;
+  try {
+    fetched = fetchRemitRef(repoRoot, remote, featureId, { moveRef: false });
+  } catch (error) {
+    if (error instanceof GitRefError) return refusal(error.code, error.message);
+    return refusal('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
+  }
+  if (fetched === undefined) return refusal('REF_NOT_FOUND', `The remote ref ${remitRefOf(featureId)} does not exist.`);
+  const remoteReceipt = receiptOfRef(repoRoot, fetched);
+  if (remoteReceipt === undefined) return refusal('REF_DIVERGED', `The remote ref of '${featureId}' holds no readable receipt.`);
+  const local = backend.readEventChain(featureId);
+  const facts = divergenceFacts(featureId, local, remoteReceipt.chain, remoteReceipt.signature.keyId);
+  if (facts.localOnly > 0 && !discardUnpushed) {
+    return refusal('REF_AHEAD_LOCAL', `The local chain of '${featureId}' holds ${facts.localOnly} row(s) the remote receipt does not.`, { ...facts });
+  }
+  const data = {
+    featureId, workflowExists: local.length > 0, pushed: false, deleted: !dryRun, dryRun, commit: fetched,
+    ref: remitRefOf(featureId), ...published,
+  };
+  if (!dryRun) {
+    try {
+      deleteRemitRef(repoRoot, remote, featureId, fetched);
+    } catch (error) {
+      if (error instanceof GitRefError) return refusal(error.code, error.message);
+      return refusal('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
+    }
+  }
+  return { success: true, data, _meta: { workflowExists: local.length > 0 } };
 }
 
 /**
@@ -255,6 +307,7 @@ const PushData = z.object({
   keyId: z.string().optional(),
   publicKeyPem: z.string().optional(),
   notice: z.string().optional(),
+  deleted: z.boolean().optional(),
 }).strict();
 
 /** `push` success: the ref commit, or the shape of an unknown workflow. */

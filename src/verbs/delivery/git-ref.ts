@@ -41,7 +41,7 @@ export function incomingRefOf(featureId: string): string {
 
 /** A Git call that failed. `stderr` holds the message of Git. */
 export class GitRefError extends Error {
-  readonly code: 'GIT_UNAVAILABLE' | 'GIT_FAILED' | 'REF_DIVERGED';
+  readonly code: 'GIT_UNAVAILABLE' | 'GIT_FAILED' | 'REF_DIVERGED' | 'REF_MOVED';
   constructor(code: GitRefError['code'], message: string) {
     super(message);
     this.name = 'GitRefError';
@@ -82,7 +82,7 @@ function gitEnvironment(extra: Readonly<Record<string, string>> | undefined): No
  * Runs one Git command in `repoRoot` with no terminal prompt. A non-zero exit or a timeout throws `GIT_FAILED` with the reason.
  * The output is read as latin1, which maps each byte to one character, so the returned bytes are exact.
  */
-function git(repoRoot: string, args: readonly string[], options: { readonly input?: Buffer; readonly env?: Readonly<Record<string, string>> } = {}): Buffer {
+function git(repoRoot: string, args: readonly string[], options: { readonly input?: Buffer; readonly env?: Readonly<Record<string, string>>; readonly reportStdout?: boolean } = {}): Buffer {
   const result = spawnCommandSync(gitPath(), ['-C', repoRoot, ...args], {
     encoding: 'latin1',
     ...(options.input === undefined ? {} : { input: options.input }),
@@ -95,7 +95,9 @@ function git(repoRoot: string, args: readonly string[], options: { readonly inpu
   if (result.error !== undefined) throw new GitRefError('GIT_FAILED', `git ${args[0] ?? ''} did not run: ${result.error.message}`);
   if (result.status !== 0) {
     const stderr = Buffer.from(result.stderr, 'latin1').toString('utf8').trim();
-    throw new GitRefError('GIT_FAILED', `git ${args[0] ?? ''} exited ${String(result.status)}: ${stderr}`);
+    const stdout = options.reportStdout === true ? Buffer.from(result.stdout, 'latin1').toString('utf8').trim() : '';
+    const detail = [stderr, stdout].filter((part) => part !== '').join('\n');
+    throw new GitRefError('GIT_FAILED', `git ${args[0] ?? ''} exited ${String(result.status)}: ${detail}`);
   }
   return Buffer.from(result.stdout, 'latin1');
 }
@@ -213,6 +215,22 @@ export function pushRemitRef(repoRoot: string, remote: string, featureId: string
     throw error;
   }
   git(repoRoot, ['update-ref', ref, commit]);
+}
+
+/**
+ * Deletes the remote ref when it still points at `expected`, then deletes the local ref.
+ * A remote that moved since `expected` was read throws `REF_MOVED` and leaves both refs in place.
+ */
+export function deleteRemitRef(repoRoot: string, remote: string, featureId: string, expected: string): void {
+  const ref = remitRefOf(featureId);
+  try {
+    git(repoRoot, ['push', '--quiet', '--porcelain', '--no-follow-tags', `--force-with-lease=${ref}:${expected}`, remote, `:${ref}`], { reportStdout: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/stale info/iu.test(message)) throw new GitRefError('REF_MOVED', `The remote ref ${ref} moved since the fetch.`);
+    throw error;
+  }
+  if (localRemitCommit(repoRoot, featureId) !== undefined) git(repoRoot, ['update-ref', '-d', ref]);
 }
 
 /** One commit of a range with the values of its capsule trailer. */
