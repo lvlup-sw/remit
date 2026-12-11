@@ -1058,7 +1058,7 @@
         "date": "2026-12-11",
         "schemaVersion": 9,
         "source": "Delivery parity: settle reports a missing Remit-Capsule trailer",
-        "decision": "SCHEMA_VERSION stays 9. SettlementReceiptData gains the optional list trailerFindings, and the settlement bundle that embeds the receipt moves with it. Each stored receipt and settlement bundle of an earlier build has no such list and keeps its reading. No stored row changes its form.",
+        "decision": "SCHEMA_VERSION stays 9. SettlementReceiptData gains the optional bounded object trailerGap, and the settlement bundle that embeds the receipt moves with it. Each stored receipt and settlement bundle of an earlier build has no such object and keeps its reading. No stored row changes its form.",
         "shapes": {
           "ClaimTraceSchema": "sha256:6a9d3c0453fa0a2a8b75927d4b662e02949c4e7c589e73ce414b40e182ea78b0",
           "ExecutionSettledData": "sha256:f7b6464879818f2edc2f53df39da1f8d8780193dfc4ab4fff4cb31208fdab893",
@@ -1072,7 +1072,7 @@
           "DurableWorkflowTypeSchema": "sha256:8a5c8b3a04cb3ffd7ae3a08086dec6e5a4a9ed6cb0545baa0c343ee7508e328a",
           "CapsuleSettlementContractSchema": "sha256:b8ba6257cc9a1b4647f43175931e1bf693e863a9fa56c15a7c2ce906cad81638",
           "RemitCapsuleV1Schema": "sha256:41965e0c2ec4e07108e5b3546ed51cc794f28956087f61c3e93faf76b552e0b5",
-          "SettlementReceiptData": "sha256:decf52a8dd78ec305f8f20af404561e81f5f949a6d1be521509ed89a5a17db20",
+          "SettlementReceiptData": "sha256:8cca2d2c40c094890152b266beefcbf9a581ddf52b9611716a1a17d40b9ad588",
           "ExecuteIntentRunBundleV1Schema": "sha256:b3fb2aac71827fe1c905a2ac36be558deef55e5e7cab893ec80223da29464450",
           "ExecuteIntentInputSchema": "sha256:4c41965375099ee2114e3bdbdd0e6e5e3189a9b2f8ba0eb667ac1f9660980782",
           "SegmentInputBindingV1Schema": "sha256:c6548f7acc5619f3d761ca50ad4bcd53fd28d4dfb30b65e9f04d89b8cd785f96",

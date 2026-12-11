@@ -8,7 +8,7 @@ import type { InvariantEvidence } from '../../contract/capsule/invariant-policy.
 import type { BundleRefV1 } from '../../events/bundle/digest-references.js';
 import type { HarnessId, SettlementExecutor } from '../../events/schemas.js';
 import type { GateAdvisorySkip } from '../gates/gate-utils.js';
-import type { TrailerFinding } from '../delivery/trailers.js';
+import type { TrailerAdvisory, TrailerFinding } from '../delivery/trailers.js';
 
 /** The verdict of one stage edge. An empty list means the stage did not move. */
 export interface EdgeVerdict {
@@ -183,7 +183,7 @@ export type PhaseMove =
         | 'off-batch-step';
     };
 
-export type { TrailerFinding };
+export type { TrailerAdvisory, TrailerFinding };
 
 /** What one `settle` call returns, on every outcome. */
 export interface SettlementReceipt {
@@ -255,8 +255,8 @@ export interface SettlementReceipt {
   /** The harness that prepare detected for the capsule. It is a separate field from the claim. */
   readonly detectedHarness?: HarnessId;
   /**
-   * Trailer gaps that do not block the batch.
+   * The trailer gap that does not block the batch, in a bounded form.
    * Present when a claimed commit lacks the capsule trailer and delivery.requireTrailers is not set.
    */
-  readonly trailerFindings?: readonly TrailerFinding[];
+  readonly trailerGap?: TrailerAdvisory;
 }

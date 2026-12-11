@@ -24,7 +24,7 @@ import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow'
 
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
 import { deliveryFor } from '../delivery/push.js';
-import { gapOfRange, trailerMessage, type TrailerFinding } from '../delivery/trailers.js';
+import { gapOfRange, trailerAdvisoryOf, trailerMessage, type TrailerAdvisory, type TrailerFinding } from '../delivery/trailers.js';
 import { trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
 import { resolvePreparedCapsuleReferences } from '../../contract/capsule/capsule-references.js';
 import {
@@ -1145,8 +1145,8 @@ interface SettlementCall {
   checkedDecisions?: SettlementBundleV1['checkedDecisions'];
   /** The executor that the batch claims. It is recorded and not judged. */
   readonly executor?: SettlementExecutor;
-  /** Trailer gaps that do not block. The receipt names them and the verdict stays. */
-  trailerAdvisory?: readonly TrailerFinding[];
+  /** The trailer gap that does not block. The receipt names it and the verdict stays. */
+  trailerAdvisory?: TrailerAdvisory;
 }
 
 /** The integration record of one settlement bundle. */
@@ -1583,7 +1583,10 @@ async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
       trailerGaps: new Map(trailers.findings.map((finding) => [finding.taskId, { message: finding.message }])),
     };
     judgement = (await readAndJudge(call)).judgement;
-  } else if (!trailers.block && trailers.findings.length > 0) call.trailerAdvisory = trailers.findings;
+  } else if (!trailers.block) {
+    const advisory = trailerAdvisoryOf(trailers.findings);
+    if (advisory !== undefined) call.trailerAdvisory = advisory;
+  }
   const gatedCapsule = call.namedAuthority.capsule;
   const laterStages = gatedCapsule.graph.tasks.length > 0 && call.inputs.documents !== undefined;
   if (gatedCapsule.settlementContract.integration !== undefined
@@ -2243,7 +2246,7 @@ async function commitJudgement(
                 acceptedTasks: verdict.acceptedTasks,
                 ...(unresolved.length > 0 ? { unresolved } : {}),
                 findings: verdict.findings,
-                ...(call.trailerAdvisory === undefined || call.trailerAdvisory.length === 0 ? {} : { trailerFindings: call.trailerAdvisory }),
+                ...(call.trailerAdvisory === undefined ? {} : { trailerGap: call.trailerAdvisory }),
                 adjudicated: verdict.adjudicated,
                 requestDigest,
                 tailSequence: snapshot.version + events.length,

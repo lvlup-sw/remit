@@ -56,6 +56,8 @@ interface SummaryUnresolvedTask {
 interface SettlementSummaryCore {
   /** Which settlement round of the batch this is. */
   readonly round: unknown;
+  /** The bounded advisory trailer gap, kept whole because the settle result is the one place it shows. */
+  readonly trailerGap?: unknown;
   /** Each deviation that a held batch waits on, as its id and its kind. */
   readonly pendingDeviations?: ReadonlyArray<{
     readonly deviationId: unknown;
@@ -128,6 +130,7 @@ export interface SettlementReceiptSummary extends SettlementSummaryCore {
  * from the claim of an earlier build carries fewer fields.
  */
 interface CappableReceipt {
+  readonly trailerGap?: unknown;
   readonly operationId?: unknown;
   readonly outcome?: unknown;
   readonly streamId?: unknown;
@@ -227,6 +230,7 @@ function summaryCoreOf(receipt: CappableReceipt): SettlementSummaryCore {
         }
       : {}),
     ...(phaseMove !== undefined ? { phaseMove } : {}),
+    ...(receipt.trailerGap !== undefined ? { trailerGap: receipt.trailerGap } : {}),
   };
 }
 
