@@ -218,6 +218,13 @@ const ROLES: readonly RoleEntry[] = [
   },
   {
     file: HANDLER,
+    fn: 'proposeDecisionBatch',
+    read: 'event:deviation.proposed',
+    role: 'not-a-verdict-read',
+    reason: 'chooses the text of a BATCH_NOT_HELD refusal for a propose-decision escalation, and the refusal stays the same code',
+  },
+  {
+    file: HANDLER,
     fn: 'replaySettlement',
     read: 'event:*',
     role: 'not-a-verdict-read',

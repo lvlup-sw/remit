@@ -91,6 +91,31 @@ describe('stateless pre-approval validator (validate-plan, P4a)', () => {
     expect(data.issues.filter((issue) => issue.code === 'FILE_ENTRY_NOT_EXACT').map((issue) => issue.path)).toEqual(['src/feature']);
   });
 
+  /** A task that lists more than 64 files, or more than 64 testFiles, fails before approval. */
+  it('ValidatePlan_ATaskOverTheFileCap_FailsBeforeApproval', () => {
+    const over = Array.from({ length: 65 }, (_item, index) => `src/file-${index}.ts`);
+    const tooMany = validatePlanBytes(Buffer.from(buildDesign({ tasks: [baseTask({ files: over })] }), 'utf8'), 'draft.md');
+    expect(tooMany.valid).toBe(false);
+    expect(tooMany.issues).toContainEqual(expect.objectContaining({
+      code: 'TASK_FILE_CAP',
+      unitId: 'T-01',
+      severity: 'error',
+    }));
+    expect(tooMany.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.message).toContain('65');
+    expect(tooMany.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.fix).toContain('testFiles');
+
+    const tests = over.map((file) => file.replace('src/', 'tests/'));
+    const atCap = validatePlanBytes(Buffer.from(buildDesign({
+      tasks: [baseTask({ files: over.slice(0, 64), testFiles: tests.slice(0, 64) })],
+    }), 'utf8'), 'draft.md');
+    expect(atCap.issues.filter((issue) => issue.code === 'TASK_FILE_CAP')).toEqual([]);
+
+    const tooManyTests = validatePlanBytes(Buffer.from(buildDesign({
+      tasks: [baseTask({ files: over.slice(0, 1), testFiles: tests })],
+    }), 'utf8'), 'draft.md');
+    expect(tooManyTests.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.message).toContain('65 paths in testFiles');
+  });
+
   it('validates a conformant draft and computes exact approval and profile digests without writing events', async () => {
     const repoRoot = await mkdtemp(path.join(tmpdir(), 'validate-plan-ok-'));
     tempDirs.push(repoRoot);

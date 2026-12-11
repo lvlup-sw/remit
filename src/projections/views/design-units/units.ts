@@ -14,7 +14,7 @@ import {
 import { contentDigest } from '../../../contract/capsule/capsule-digest.js';
 import type { PreparedBundleV1 } from '../../../contract/capsule/prepared-bundle.js';
 import { readDesignRecord } from '../../../workflow/design-record/read.js';
-import { boundDecisionText, delegatedDecisionStatement, designUnitReference } from '../../../workflow/design-record/schema.js';
+import { boundDecisionText, delegatedDecisionStatement, designUnitReference, type DesignRecordSnapshot } from '../../../workflow/design-record/schema.js';
 import { designSectionsOf } from '../../../workflow/design-record/sections.js';
 
 /** A repository path in the form that a task of the plan writes: no leading `./`. */
@@ -52,15 +52,30 @@ function taskText(instructions: string, acceptance: readonly string[]): string {
   return `${instructions}\n\nAcceptance:\n${acceptance.map(line => `- ${line}`).join('\n')}`;
 }
 
+/**
+ * The units and links of one design record, or `undefined` when the text is not a typed plan.
+ * `designVersion` is the version the references use.
+ */
+export function designUnitsOfText(
+  feature: string, designVersion: number, reference: string, text: string,
+): PreparedDesignUnits | undefined {
+  const read = readDesignRecord(Buffer.from(text, 'utf8'), reference);
+  if (read.kind !== 'typed') return undefined;
+  return unitsOfSnapshot(feature, designVersion, text, read.snapshot);
+}
+
 /** The units and links of a prepared bundle, or `undefined` when the bundle holds no typed design record. */
 export function designUnitsOfBundle(feature: string, bundle: PreparedBundleV1): PreparedDesignUnits | undefined {
   const record = bundle.designRecord;
   const designVersion = designVersionNumber(bundle.capsule.identity.designVersion);
   if (record === undefined || designVersion === undefined) return undefined;
-  const read = readDesignRecord(Buffer.from(record.text, 'utf8'), record.reference);
-  if (read.kind !== 'typed') return undefined;
-  const { snapshot } = read;
-  const text = record.text;
+  return designUnitsOfText(feature, designVersion, record.reference, record.text);
+}
+
+/** The units and links of one typed snapshot. */
+function unitsOfSnapshot(
+  feature: string, designVersion: number, text: string, snapshot: DesignRecordSnapshot,
+): PreparedDesignUnits {
   const ref = (id: string) => designUnitReference(feature, id, designVersion);
   const base = (id: string, title: string, body: string) =>
     ({ reference: ref(id), feature, id, designVersion, title, text: body, digest: unitDigest(body) });

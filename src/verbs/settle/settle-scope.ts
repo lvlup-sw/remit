@@ -211,6 +211,12 @@ function recoveryOf(cause: ScopeCause, terms: ScopeTerms): string {
         `Fork a worktree for this task from ${quoted(terms.baseRef)} at ${terms.baseCommit}, do the work of the ` +
         'task there, then claim the task in a new batch.'
       );
+    case 'base-not-held':
+      return (
+        'Record the moved base with prepare and rebindBase on this workflow. ' +
+        'The approved plan digest stays when the plan bytes did not change. ' +
+        'Fork a worktree from the recorded base, do the work of the task there, then claim the task in a new batch.'
+      );
     default:
       return (
         `Fork a worktree of its own from ${quoted(terms.baseRef)} at ${terms.baseCommit}, do the work of the ` +

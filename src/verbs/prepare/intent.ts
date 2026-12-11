@@ -76,6 +76,9 @@ export const PrepareIntentSchema = z.discriminatedUnion('mode', [
     mode: z.literal('compile'),
     workflowType: DurableWorkflowTypeSchema.optional(),
     baseRef: CapsuleBaseRefSchema.optional(),
+    rebindBase: z.boolean().optional().describe(
+      'Record a moved base on this workflow. The approved plan digest stays when the plan bytes did not change.',
+    ),
     overlayOf: PrepareOverlaySchema.optional(),
     ...intentFields,
   }).strict(),
