@@ -5,7 +5,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { GitRefError, capsuleTrailersOf, fetchRemitRef, pushRemitRef, readRefFile, remitRefOf, writeRefCommit } from '../../../../src/verbs/delivery/git-ref.js';
+import { GitRefError, capsuleTrailersOf, fetchRemitRef, incomingRefOf, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, writeRefCommit } from '../../../../src/verbs/delivery/git-ref.js';
 import { bundleDigestsOf, firstPrefixBreak, malformedEventOf, partialSettlementOf, sha256Hex } from '../../../../src/verbs/delivery/ref-content.js';
 import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
@@ -92,8 +92,10 @@ describe('delivery refusal inputs', () => {
     expect(await isolatedSync(() => fetchRemitRef(repo, 'origin', 'feat', { moveRef: false }))).toBe(first);
     expect(await git(repo, 'rev-parse', 'refs/heads/feat')).toBe(base);
     await expect(git(repo, 'rev-parse', '--verify', '--quiet', remitRefOf('feat'))).rejects.toThrow();
+    await expect(git(repo, 'rev-parse', '--verify', '--quiet', incomingRefOf('feat'))).rejects.toThrow();
     expect(await isolatedSync(() => fetchRemitRef(repo, 'origin', 'feat'))).toBe(first);
     expect(await git(repo, 'rev-parse', 'refs/heads/feat')).toBe(base);
+    await expect(git(repo, 'rev-parse', '--verify', '--quiet', incomingRefOf('feat'))).rejects.toThrow();
   });
 
   /** With push.followTags on, a push of the Remit ref sends no tag. */
@@ -148,8 +150,55 @@ describe('delivery refusal inputs', () => {
     await git(repo, 'push', '-q', 'origin', `${second}:${remitRefOf('feat')}`);
     expect(await isolatedSync(() => fetchRemitRef(repo, 'origin', 'feat', { moveRef: false }))).toBe(second);
     expect(await git(repo, 'rev-parse', remitRefOf('feat'))).toBe(first);
+    await expect(git(repo, 'rev-parse', '--verify', '--quiet', incomingRefOf('feat'))).rejects.toThrow();
     expect(await isolatedSync(() => fetchRemitRef(repo, 'origin', 'feat'))).toBe(second);
     expect(await git(repo, 'rev-parse', remitRefOf('feat'))).toBe(second);
+    await expect(git(repo, 'rev-parse', '--verify', '--quiet', incomingRefOf('feat'))).rejects.toThrow();
+  });
+
+  /**
+   * An exact fetch sends the remit ref prefix. The other refs of the remote stay out of the advertisement.
+   * A dry run deletes the scratch ref.
+   */
+  it('Fetch_ExactRef_AdvertisesOnlyThatRef', async () => {
+    const { repo } = await repository();
+    const head = await git(repo, 'rev-parse', 'HEAD');
+    for (let index = 1; index <= 20; index += 1) await git(repo, 'push', '-q', 'origin', `${head}:refs/pull/${index}`);
+    const first = await isolatedSync(() => writeRefCommit(repo, [{ path: 'receipt.json', bytes: Buffer.from('1') }], undefined, 'first', '2026-12-10T00:00:00.000Z'));
+    await git(repo, 'push', '-q', 'origin', `${first}:${remitRefOf('feat')}`);
+    const trace = path.join(path.dirname(repo), 'trace');
+    const saved = process.env.GIT_TRACE_PACKET;
+    process.env.GIT_TRACE_PACKET = trace;
+    try {
+      expect(await isolatedSync(() => fetchRemitRef(repo, 'origin', 'feat', { moveRef: false }))).toBe(first);
+    } finally {
+      if (saved === undefined) delete process.env.GIT_TRACE_PACKET;
+      else process.env.GIT_TRACE_PACKET = saved;
+    }
+    const text = fs.readFileSync(trace, 'utf8');
+    expect(text).toContain(`ref-prefix ${remitRefOf('feat')}`);
+    expect(text).not.toContain('refs/pull/');
+    await expect(git(repo, 'rev-parse', '--verify', '--quiet', incomingRefOf('feat'))).rejects.toThrow();
+    await expect(git(repo, 'rev-parse', '--verify', '--quiet', remitRefOf('feat'))).rejects.toThrow();
+  });
+
+  /** A URL keeps its host and path, and it loses the user and the password. A remote name resolves through Git. */
+  it('PublicRemote_DropsUserinfo', async () => {
+    const { repo } = await repository();
+    expect(publicRemoteOf(repo, 'https://user:secret@example.test/repo.git')).toEqual({
+      remote: 'https://user:secret@example.test/repo.git',
+      remoteUrl: 'https://example.test/repo.git',
+    });
+    const named = publicRemoteOf(repo, 'origin');
+    expect(named.remote).toBe('origin');
+    expect(named.remoteUrl).not.toContain('secret');
+    expect(named.remoteUrl.length).toBeGreaterThan(0);
+  });
+
+  /** A remote that is not a repository stays a Git failure. Absence is only the missing-ref exit. */
+  it('Fetch_AMissingRepository_StaysGitFailed', async () => {
+    const { repo } = await repository();
+    await expect(isolatedSync(() => fetchRemitRef(repo, path.join(repo, 'missing.git'), 'feat'))).rejects.toMatchObject({ code: 'GIT_FAILED' });
   });
 
   /** A repository selection in the environment does not redirect Git away from repoRoot. */

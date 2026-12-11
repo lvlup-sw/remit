@@ -10,6 +10,9 @@ import { spawnCommandSync } from '../../utils/process.js';
 /** The ref namespace of Remit. One ref holds the evidence of one workflow. */
 const REF_NAMESPACE = 'refs/remit/';
 
+/** The scratch namespace of one fetch. A real run and a dry run both delete the scratch ref. */
+const INCOMING_NAMESPACE = 'refs/remit-incoming/';
+
 /** The trailer key that names the capsule of a commit. */
 export const CAPSULE_TRAILER_KEY = 'Remit-Capsule';
 
@@ -19,6 +22,11 @@ const REF_IDENTITY: { readonly name: string; readonly email: string } = { name: 
 /** The full ref name of one workflow. The feature id schema admits only lowercase letters, digits and hyphens. */
 export function remitRefOf(featureId: string): string {
   return `${REF_NAMESPACE}${featureId}`;
+}
+
+/** The scratch ref of one fetch. Push and pull read it, then the fetch deletes it. */
+export function incomingRefOf(featureId: string): string {
+  return `${INCOMING_NAMESPACE}${featureId}`;
 }
 
 /** A Git call that failed. `stderr` holds the message of Git. */
@@ -88,19 +96,53 @@ function gitText(repoRoot: string, args: readonly string[], options?: Parameters
 }
 
 /**
- * Fetches the ref of one workflow from `remote` and returns its commit. It returns undefined when the remote holds no such ref.
- * With `moveRef`, the fetch also moves the local ref. Without it, the fetch only adds objects, so a dry run moves no ref.
- * An empty refmap stops a configured fetch mapping of the remote, so the fetch moves no other ref.
+ * Fetches one exact ref into the scratch namespace and returns its commit.
+ * It returns undefined when Git exits 128 because the remote holds no such ref.
+ * A real run then moves the confirmed ref to that commit and deletes the scratch ref.
+ * A dry run deletes the scratch ref and moves nothing.
+ * An empty refmap stops a configured fetch mapping, so the fetch moves no other ref.
  */
 export function fetchRemitRef(repoRoot: string, remote: string, featureId: string, options: { readonly moveRef: boolean } = { moveRef: true }): string | undefined {
   const ref = remitRefOf(featureId);
-  const listed = gitText(repoRoot, ['ls-remote', '--refs', remote, ref]);
-  const line = listed.split('\n').find((entry) => entry.endsWith(`\t${ref}`));
-  if (line === undefined) return undefined;
-  const commit = line.slice(0, line.indexOf('\t'));
-  const refspec = options.moveRef ? `+${ref}:${ref}` : ref;
-  git(repoRoot, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--refmap=', remote, refspec]);
-  return gitText(repoRoot, ['rev-parse', '--verify', `${options.moveRef ? ref : commit}^{commit}`]);
+  const incoming = incomingRefOf(featureId);
+  try {
+    git(repoRoot, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--refmap=', remote, `+${ref}:${incoming}`], { env: { LC_ALL: 'C' } });
+  } catch (error) {
+    if (missingRemoteRef(error, ref)) return undefined;
+    throw error;
+  }
+  try {
+    const commit = gitText(repoRoot, ['rev-parse', '--verify', `${incoming}^{commit}`]);
+    if (options.moveRef) moveConfirmedRef(repoRoot, ref, commit);
+    return commit;
+  } finally {
+    git(repoRoot, ['update-ref', '-d', incoming]);
+  }
+}
+
+/** Exit 128 with the missing-ref text means the remote holds no such ref. Any other failure stays a Git failure. */
+function missingRemoteRef(error: unknown, ref: string): boolean {
+  return error instanceof GitRefError
+    && error.code === 'GIT_FAILED'
+    && error.message.includes('exited 128')
+    && error.message.includes(`couldn't find remote ref ${ref}`);
+}
+
+/** The commit of a local ref, or undefined when the repository holds no such ref. */
+function confirmedRef(repoRoot: string, ref: string): string | undefined {
+  try {
+    return gitText(repoRoot, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  } catch (error) {
+    if (error instanceof GitRefError) return undefined;
+    throw error;
+  }
+}
+
+/** Moves the confirmed ref to `commit`. The old value is the compare-and-swap when the ref already exists. */
+function moveConfirmedRef(repoRoot: string, ref: string, commit: string): void {
+  const old = confirmedRef(repoRoot, ref);
+  if (old === commit) return;
+  git(repoRoot, old === undefined ? ['update-ref', ref, commit] : ['update-ref', ref, commit, old]);
 }
 
 /** The bytes of one file of a ref commit, or undefined when the tree holds no such file. */
@@ -177,6 +219,38 @@ export function capsuleTrailersOf(repoRoot: string, base: string, head: string):
     const [commit = '', values = ''] = entry.split('\x1f');
     return { commit, capsuleDigests: values.split('\x1e').map((value) => value.trim()).filter((value) => value !== '') };
   });
+}
+
+/**
+ * The remote name and its URL with any user and password removed.
+ * A name that is already a URL is redacted and is not looked up.
+ */
+export function publicRemoteOf(repoRoot: string, remote: string): { readonly remote: string; readonly remoteUrl: string } {
+  const raw = /^[a-z][a-z0-9+.-]*:\/\//iu.test(remote) ? remote : remoteUrlOf(repoRoot, remote);
+  return { remote, remoteUrl: redactUserinfo(raw ?? remote) };
+}
+
+/** The URL of a configured remote, or undefined when Git cannot read it. */
+function remoteUrlOf(repoRoot: string, remote: string): string | undefined {
+  try {
+    return gitText(repoRoot, ['remote', 'get-url', remote]);
+  } catch (error) {
+    if (error instanceof GitRefError) return undefined;
+    throw error;
+  }
+}
+
+/** Removes the user and the password from an http or ssh URL. A name that is not a URL stays as it is. */
+function redactUserinfo(value: string): string {
+  try {
+    const url = new URL(value);
+    if (url.username === '' && url.password === '') return value;
+    url.username = '';
+    url.password = '';
+    return url.toString();
+  } catch {
+    return value;
+  }
 }
 
 /** The commit of a revision in `repoRoot`. */

@@ -12,7 +12,9 @@ import { EnvelopeSchema } from '../../contract/schemas/envelope.js';
 import { ReceiptFileSchema, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
 import { BOUND_KNOWLEDGE_NOTICE } from '../../utils/bound-knowledge-notice.js';
 import { buildReceipt } from '../receipt/handler.js';
-import { GitRefError, fetchRemitRef, pushRemitRef, readRefFile, remitRefOf, writeRefCommit, type RefFile } from './git-ref.js';
+import { deliverySettings } from '../../config/remit-config-schema.js';
+import { loadRemitConfigOutcome } from '../../config/load-remit-config.js';
+import { GitRefError, fetchRemitRef, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, writeRefCommit, type RefFile } from './git-ref.js';
 import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, RECEIPT_FILE, sha256Hex } from './ref-content.js';
 
 /** A workflow id. It holds only lowercase letters, digits and hyphens, so it is a safe ref name component. */
@@ -26,10 +28,17 @@ export const RepoRootSchema = z.string().regex(/^(?:\/|[A-Za-z]:[\\/])/u, 'repoR
 
 export const PushArgumentsSchema = z.object({
   featureId: DeliveryFeatureIdSchema,
-  remote: RemoteSchema.default('origin').describe('The Git remote that receives the ref. The default is origin.'),
+  remote: RemoteSchema.optional().describe('The Git remote that receives the ref. The default is delivery.remote, and that defaults to origin.'),
   repoRoot: RepoRootSchema.optional().describe('The absolute path of a work tree of the repository. The default is the working directory.'),
   dryRun: z.boolean().optional().describe('Report the commit that push would write, and move no ref.'),
 }).strict();
+
+/** The delivery block of the checkout, or the error when the config file does not load. */
+export function deliveryFor(repoRoot: string): { readonly settings: ReturnType<typeof deliverySettings> } | { readonly error: string } {
+  const loaded = loadRemitConfigOutcome(repoRoot);
+  if (loaded.kind === 'invalid') return { error: loaded.message };
+  return { settings: deliverySettings(loaded.kind === 'loaded' ? loaded.result.config : undefined) };
+}
 
 /** Returns a typed refusal. */
 function refusal(code: string, message: string, details?: Record<string, unknown>): ToolResult {
@@ -87,9 +96,13 @@ function remoteEvidenceBreak(repoRoot: string, commit: string, remoteReceipt: Re
 export async function handlePush(raw: Record<string, unknown>, ctx: DispatchContext): Promise<ToolResult> {
   const parsed = PushArgumentsSchema.safeParse(raw);
   if (!parsed.success) return refusal('INVALID_INPUT', parsed.error.message);
-  const { featureId, remote } = parsed.data;
+  const { featureId } = parsed.data;
   const dryRun = parsed.data.dryRun ?? false;
   const repoRoot = path.resolve(parsed.data.repoRoot ?? ctx.cwd ?? process.cwd());
+  const delivery = deliveryFor(repoRoot);
+  if ('error' in delivery) return refusal('CONFIG_INVALID', delivery.error);
+  const remote = parsed.data.remote ?? delivery.settings.remote;
+  const published = publicRemoteOf(repoRoot, remote);
   const built = await buildReceipt(ctx, featureId, { requireSettlement: false });
   if (built.kind === 'absent') return { success: true, data: { featureId, workflowExists: false, pushed: false }, _meta: { workflowExists: false } };
   if (built.kind === 'refused') return refusal(built.code, built.message);
@@ -117,12 +130,12 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
       if (remoteReceipt.body.head.sequence === receipt.body.head.sequence && remoteReceipt.body.head.rowHash === receipt.body.head.rowHash) {
         const broken = remoteEvidenceBreak(repoRoot, parent, remoteReceipt);
         if (broken !== undefined) return refusal(broken.code, broken.message);
-        return success(featureId, remoteReceipt, { pushed: false, upToDate: true, commit: parent, parent: null, bundles: files.length - 1, dryRun });
+        return success(featureId, remoteReceipt, { pushed: false, upToDate: true, commit: parent, parent: null, bundles: files.length - 1, dryRun, ...published });
       }
     }
     const commit = writeRefCommit(repoRoot, files, parent, commitMessage(receipt), headTimestamp(receipt));
     if (!dryRun) pushRemitRef(repoRoot, remote, featureId, commit);
-    return success(featureId, receipt, { pushed: !dryRun, upToDate: false, commit, parent: parent ?? null, bundles: files.length - 1, dryRun });
+    return success(featureId, receipt, { pushed: !dryRun, upToDate: false, commit, parent: parent ?? null, bundles: files.length - 1, dryRun, ...published });
   } catch (error) {
     if (error instanceof GitRefError) return refusal(error.code, error.message);
     return refusal('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
@@ -130,7 +143,10 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
 }
 
 /** The success envelope of a push. */
-function success(featureId: string, receipt: ReceiptFile, result: { pushed: boolean; upToDate: boolean; commit: string; parent: string | null; bundles: number; dryRun: boolean }): ToolResult {
+function success(featureId: string, receipt: ReceiptFile, result: {
+  pushed: boolean; upToDate: boolean; commit: string; parent: string | null; bundles: number; dryRun: boolean;
+  remote: string; remoteUrl: string;
+}): ToolResult {
   const { body } = receipt;
   return {
     success: true,
@@ -166,6 +182,8 @@ const PushData = z.object({
   parent: z.string().nullable().optional(),
   bundles: z.number().optional(),
   ref: z.string().optional(),
+  remote: z.string().optional(),
+  remoteUrl: z.string().optional(),
   capsuleVersion: z.number().optional(),
   capsuleDigest: z.string().optional(),
   designDigest: z.string().optional(),

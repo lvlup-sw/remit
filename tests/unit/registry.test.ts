@@ -2151,7 +2151,9 @@ const BASELINE_DATA_BY_ACTION: Readonly<Record<string, Record<string, unknown>>>
   'remit.receipt': { featureId: 'f', workflowExists: false, written: false },
   'remit.push': { featureId: 'f', workflowExists: false, pushed: false },
   'remit.pull': {
-    featureId: 'f', pulled: true, dryRun: false, commit: 'a'.repeat(40), ref: 'refs/remit/f', imported: 3, rows: 3, bundles: 1,
+    featureId: 'f', pulled: true, dryRun: false, commit: 'a'.repeat(40), ref: 'refs/remit/f',
+    remote: 'origin', remoteUrl: 'https://example.test/repo.git',
+    imported: 3, rows: 3, bundles: 1,
     capsuleVersion: 1, capsuleDigest: 'b'.repeat(64), designDigest: 'c'.repeat(64), trailer: `Remit-Capsule: ${'b'.repeat(64)}`,
     trailerCommits: 0, head: { sequence: 3, rowHash: 'd'.repeat(64) }, settled: null, outcome: null, keyId: 'e'.repeat(64),
     checkout: { pinned: '/repo', repository: '/repo/.git', matches: true },

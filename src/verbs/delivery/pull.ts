@@ -15,18 +15,18 @@ import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/caps
 import { payloadRecordOf, receiptKeyId, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
 import { ChainImportError } from '../../storage/backend.js';
 import { localReceiptPublicKey } from '../receipt/handler.js';
-import { GitRefError, capsuleTrailersOf, fetchRemitRef, observeCheckout, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
-import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, receiptOfRef } from './push.js';
+import { GitRefError, capsuleTrailersOf, fetchRemitRef, observeCheckout, publicRemoteOf, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
+import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, deliveryFor, receiptOfRef } from './push.js';
 import { bundleDigestsOf, malformedEventOf, partialSettlementOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
 
 const HexDigest = z.string().regex(/^[0-9a-f]{64}$/u, 'A digest is 64 lowercase hex characters.');
 
 export const PullArgumentsSchema = z.object({
   featureId: DeliveryFeatureIdSchema,
-  remote: RemoteSchema.default('origin').describe('The Git remote that holds the ref. The default is origin.'),
+  remote: RemoteSchema.optional().describe('The Git remote that holds the ref. The default is delivery.remote, and that defaults to origin.'),
   repoRoot: RepoRootSchema.optional().describe('The absolute path of a work tree of the repository. The default is the working directory.'),
-  trustedKeys: z.array(z.string().min(1)).max(32).default([])
-    .describe('Public key files in PEM form of the trusted authors. The key of the local receipt signer is also trusted.'),
+  trustedKeys: z.array(z.string().min(1)).max(32).optional()
+    .describe('Public key files in PEM form of the trusted authors. The default is delivery.trustedKeys. The local receipt signer is also trusted.'),
   planDigest: HexDigest.optional().describe('The approved SHA-256 of the typed plan. Pull refuses a capsule of another plan.'),
   head: z.string().min(1).regex(/^[^-\s][^\s]*$/u).optional()
     .describe('A revision. Each commit from the capsule base to it must carry a Remit-Capsule trailer that names a capsule of the workflow.'),
@@ -79,15 +79,20 @@ function baseCommitOf(bundle: PreparedBundleV1): string | undefined {
 export async function handlePull(raw: Record<string, unknown>, ctx: DispatchContext): Promise<ToolResult> {
   const parsed = PullArgumentsSchema.safeParse(raw);
   if (!parsed.success) return refusal('INVALID_INPUT', parsed.error.message);
-  const { featureId, remote, planDigest, head } = parsed.data;
+  const { featureId, planDigest, head } = parsed.data;
   const dryRun = parsed.data.dryRun ?? false;
   const baseDir = ctx.cwd ?? process.cwd();
   const repoRoot = path.resolve(parsed.data.repoRoot ?? baseDir);
+  const delivery = deliveryFor(repoRoot);
+  if ('error' in delivery) return refusal('CONFIG_INVALID', delivery.error);
+  const remote = parsed.data.remote ?? delivery.settings.remote;
+  const published = publicRemoteOf(repoRoot, remote);
+  const keyFiles = parsed.data.trustedKeys ?? delivery.settings.trustedKeys;
   const backend = ctx.eventStore.getReadBackend();
   if (backend.readEventChain === undefined || backend.importEventChain === undefined) {
     return refusal('RECEIPT_UNSUPPORTED', 'This store keeps no hash chain.');
   }
-  const trusted = trustedKeyIds(parsed.data.trustedKeys, baseDir, ctx.eventStore.dir);
+  const trusted = trustedKeyIds(keyFiles, baseDir, ctx.eventStore.dir);
   if ('error' in trusted) return refusal('INVALID_INPUT', trusted.error);
 
   try {
@@ -188,6 +193,8 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
         dryRun,
         commit: tip,
         ref: remitRefOf(featureId),
+        remote: published.remote,
+        remoteUrl: published.remoteUrl,
         imported,
         rows: receipt.chain.length,
         bundles: bundles.size,
@@ -222,6 +229,8 @@ const PullData = z.object({
   dryRun: z.boolean(),
   commit: z.string(),
   ref: z.string(),
+  remote: z.string(),
+  remoteUrl: z.string(),
   imported: z.number(),
   rows: z.number(),
   bundles: z.number(),
