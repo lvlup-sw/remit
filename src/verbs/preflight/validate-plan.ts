@@ -1,8 +1,10 @@
 /**
- * Stateless pre-approval validator (`validate-plan`).
+ * Pre-approval validator (`validate-plan`).
  * Validates a draft design record before human approval and appends zero ledger events.
  * Checks Markdown heading boundaries, including fenced `remit-plan-v1` blocks bleeding into the last section.
  * Also validates `CheckDomain` limits, `tier: 'fork'` explicit-answer rules, boundary limit coverage, and `testFiles` against `.remit.yml`.
+ * When the plan names a featureId, the check reads that workflow.
+ * It reports a changed approved unit, a refused supersedes value, and a check that the revision drops.
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
@@ -34,6 +36,7 @@ import {
   type ValidatePlanIssue,
   type ValidatePlanOutput,
 } from './schemas.js';
+import { reviewStoredWorkflow, storedPlanIssues, type StoredWorkflow } from './stored-plan.js';
 
 export {
   ValidatePlanByteSpanSchema,
@@ -49,6 +52,8 @@ export {
 /** Optional test seams for `validate-plan`. */
 export interface ValidatePlanDeps {
   readonly verificationProfile?: VerificationProfile;
+  /** Supplies the stored workflow in place of the event store. Undefined means the stream is new. */
+  readonly loadWorkflow?: (featureId: string) => Promise<StoredWorkflow | undefined>;
 }
 
 /** Format one uncovered domain limit into concise repair instructions. */
@@ -366,14 +371,32 @@ export function validatePlanBytes(
   };
 }
 
+/** The draft plus the stored-workflow findings. When the store adds nothing, the byte result stays. */
+function withStoredIssues(result: ValidatePlanOutput, extra: readonly ValidatePlanIssue[], reference: string): ValidatePlanOutput {
+  if (extra.length === 0) return result;
+  const issues = [...result.issues, ...extra];
+  const errorCount = issues.filter((item) => item.severity === 'error').length;
+  const warningCount = issues.filter((item) => item.severity === 'warning').length;
+  const valid = errorCount === 0;
+  return {
+    ...result,
+    valid,
+    issues,
+    summary: valid
+      ? `Draft '${reference}' is valid for human approval (${warningCount} warning(s)).`
+      : `Draft '${reference}' failed pre-approval validation with ${errorCount} error(s) and ${warningCount} warning(s).`,
+  };
+}
+
 /**
- * Stateless pre-approval handler (`validate-plan`).
+ * Pre-approval handler (`validate-plan`).
  * Reads the draft design file and checkout `.remit.yml` with zero ledger mutations.
+ * When the input names a featureId, it also reads that workflow.
  */
 export async function handleValidatePlan(
   raw: Record<string, unknown>,
   _stateDir: string,
-  _ctx?: DispatchContext,
+  ctx?: DispatchContext,
   deps: ValidatePlanDeps = {},
 ): Promise<ToolResult> {
   const parsed = ValidatePlanInputSchema.safeParse(raw);
@@ -457,18 +480,35 @@ export async function handleValidatePlan(
     ...(profile === undefined ? {} : { verificationProfile: profile }),
   });
 
-  if (configIssue !== undefined) {
-    const issues = [configIssue, ...result.issues];
-    return {
-      success: true,
-      data: {
-        ...result,
-        valid: false,
-        issues,
-        summary: `Draft '${reference}' failed validation due to invalid .remit.yml and ${result.issues.length} plan issue(s).`,
-      } satisfies ValidatePlanOutput,
-    };
-  }
+  const drafted = configIssue === undefined ? result : {
+    ...result,
+    valid: false,
+    issues: [configIssue, ...result.issues],
+    summary: `Draft '${reference}' failed validation due to invalid .remit.yml and ${result.issues.length} plan issue(s).`,
+  } satisfies ValidatePlanOutput;
+  const stored = await storedIssues(input.featureId, reference, bytes, ctx, deps);
+  return { success: true, data: withStoredIssues(drafted, stored, reference) };
+}
 
-  return { success: true, data: result };
+/** The stored-workflow findings. When the plan names no feature, or the stream is empty, there are no findings. */
+async function storedIssues(
+  featureId: string | undefined,
+  reference: string,
+  bytes: Uint8Array,
+  ctx: DispatchContext | undefined,
+  deps: ValidatePlanDeps,
+): Promise<readonly ValidatePlanIssue[]> {
+  if (featureId === undefined) return [];
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return [];
+  }
+  if (deps.loadWorkflow !== undefined) {
+    const loaded = await deps.loadWorkflow(featureId);
+    return loaded === undefined ? [] : reviewStoredWorkflow(loaded, featureId, reference, text);
+  }
+  if (ctx === undefined) return [];
+  return storedPlanIssues(ctx.eventStore, featureId, reference, text);
 }

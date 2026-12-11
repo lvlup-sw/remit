@@ -229,7 +229,8 @@ export const settleActions: readonly BuiltinToolAction[] = [
           )
           .optional()
           .describe(
-            'One decision per pending deviation. Omit claims.',
+            'One decision per pending deviation of a held settle batch. Omit claims. ' +
+              'Answer a propose-decision escalation with prepare --overlay-of.',
           ),
         executor: SettlementExecutorSchema.optional(),
         taskSlice: z

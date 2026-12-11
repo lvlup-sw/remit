@@ -2292,6 +2292,24 @@ async function replaySettlement(request: ReplayRequest): Promise<ToolResult | un
 }
 
 /**
+ * This batch is a propose-decision escalation.
+ * That verb writes an escalation, not a held settle batch.
+ * The answer is prepare --overlay-of.
+ */
+async function proposeDecisionBatch(
+  ctx: DispatchContext, streamId: string, capsuleVersion: number, batchId: string,
+): Promise<boolean> {
+  const rows = await ctx.eventStore.query(streamId, { type: 'deviation.proposed' });
+  return rows.some((row) => {
+    const parsed = DeviationProposedData.safeParse(row.data);
+    return parsed.success
+      && parsed.data.batchId === batchId
+      && parsed.data.capsuleVersion === capsuleVersion
+      && parsed.data.operationId.startsWith('propose-decision:');
+  });
+}
+
+/**
  * Settle one batch, or decide the deviations of a held batch.
  *
  * Before any effect, it refuses a malformed request, and a capsule that is invalid, not prepared,
@@ -2518,6 +2536,13 @@ export async function handleSettle(
         catch (error) { return (await replay()) ?? refused('CAPSULE_UNRESOLVED', `Held origin is unavailable or invalid: ${String(error)}`); }
       }
       if (held.kind === 'not-settled') {
+        if (await proposeDecisionBatch(ctx, streamId, identity.capsuleVersion, identity.batchId)) {
+          return refused(
+            'BATCH_NOT_HELD',
+            `${batchLabel} is an escalation from propose-decision. ` +
+              'Answer it with prepare --overlay-of. settle --decisions accepts a deviation only when a settle batch holds it.',
+          );
+        }
         return refused(
           'BATCH_NOT_HELD',
           `${batchLabel} has not been settled, so there is nothing to decide. A decision ` +
