@@ -68,6 +68,7 @@ import {
 import type { SettlementReceipt } from '../../../../src/verbs/settle/types.js';
 import { createInMemoryResolver } from '../../../../src/workflow/capabilities/resolver.js';
 import { seedLegacyStateFile } from '../../../helpers/seed-workflow.js';
+import { execFileAsync } from '../../../../tools/test-helpers/spawn.js';
 import { rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 import { inScopeObserver } from '../../../helpers/scoped-capsule.js';
 import { approvedProfileDigest, task, textOf } from '../../../helpers/capsule/prepared-authority.js';
@@ -838,6 +839,43 @@ describe('prepare — the compilation endpoint', () => {
     const moved = await prepare({ featureId: STREAM, intent: { ...approvedIntentOf(STREAM), baseRef: 'feature/elsewhere' } });
     expect(moved).toMatchObject({ success: false, error: { code: 'BASE_UNRESOLVED' } });
     expect(await preparedRows()).toHaveLength(1);
+  });
+
+  /**
+   * A base that is not an ancestor stays refused until the compile intent sets rebindBase.
+   * The plan digest stays, and the new capsule pins the moved commit.
+   */
+  it('Prepare_AMovedBase_RecordsTheNewCommitWhenRebindBaseIsSet', async () => {
+    await seedDelegatingFeature(PLAN);
+    const first = receiptOf(await prepare({ featureId: STREAM }));
+    const tree = (await execFileAsync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: checkout })).trim();
+    const moved = (await execFileAsync('git', ['commit-tree', tree, '-m', 'moved base'], { cwd: checkout })).trim();
+    const git: ScopeGit = {
+      observe: async () => ({ kind: 'repository', toplevel: checkout, repository: `${checkout}/.git` }),
+      commitOf: async (_tree, ref) =>
+        ref.startsWith('refs/tags/') ? { kind: 'absent' } : { kind: 'commit', commit: moved },
+      isAncestor: async () => ({ kind: 'not-ancestor' }),
+    };
+    const prepareWithGit = (raw: Record<string, unknown>) => runWithDispatchContext(correlation(), () =>
+      handlePrepare(withRoot(raw), stateDir, wiring(), {
+        catalogInvariants: () => [],
+        now: () => COMPILED_AT,
+        scopeGit: git,
+      }));
+    const refused = await prepareWithGit({ featureId: STREAM });
+    expect(refused).toMatchObject({ success: false, error: { code: 'BASE_UNRESOLVED' } });
+    if (!refused.success) expect(refused.error.message).toContain('rebindBase');
+
+    const rebound = receiptOf(await prepareWithGit({
+      featureId: STREAM,
+      intent: { ...approvedIntentOf(STREAM), rebindBase: true },
+    }));
+    expect(rebound.capsuleVersion).toBe(first.capsuleVersion + 1);
+    const bases = Object.values(rebound.capsule.settlementContract.taskVerification ?? {}).map((task) => task.baseCommit);
+    expect(bases).toEqual(PLAN.map(() => moved));
+    const digestOf = (receipt: PreparedCapsuleReceipt) =>
+      receipt.capsule.provenance.sources.find((source) => source.sourceId === 'design-record')?.digest;
+    expect(digestOf(rebound)).toBe(digestOf(first));
   });
 
   /**

@@ -70,6 +70,25 @@ function buildDesign(options: {
 }
 
 describe('stateless pre-approval validator (validate-plan, P4a)', () => {
+  /** A task that lists more than 64 files fails before approval. testFiles do not count. */
+  it('ValidatePlan_ATaskOverTheFileCap_FailsBeforeApproval', () => {
+    const over = Array.from({ length: 65 }, (_item, index) => `src/file-${index}.ts`);
+    const tooMany = validatePlanBytes(Buffer.from(buildDesign({ tasks: [baseTask({ files: over })] }), 'utf8'), 'draft.md');
+    expect(tooMany.valid).toBe(false);
+    expect(tooMany.issues).toContainEqual(expect.objectContaining({
+      code: 'TASK_FILE_CAP',
+      unitId: 'T-01',
+      severity: 'error',
+    }));
+    expect(tooMany.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.message).toContain('65');
+    expect(tooMany.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.fix).toContain('testFiles');
+
+    const atCap = validatePlanBytes(Buffer.from(buildDesign({
+      tasks: [baseTask({ files: over.slice(0, 64), testFiles: over })],
+    }), 'utf8'), 'draft.md');
+    expect(atCap.issues.filter((issue) => issue.code === 'TASK_FILE_CAP')).toEqual([]);
+  });
+
   it('validates a conformant draft and computes exact approval and profile digests without writing events', async () => {
     const repoRoot = await mkdtemp(path.join(tmpdir(), 'validate-plan-ok-'));
     tempDirs.push(repoRoot);

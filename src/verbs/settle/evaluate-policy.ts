@@ -1,4 +1,8 @@
-/** Evaluate approved policy from capsule custody and observed Git input. */
+/**
+ * Evaluate approved policy from capsule custody and observed Git input.
+ * A diff over 512 KiB is judged in pieces, one task or one path group at a time.
+ * One piece that cannot fit leaves only its rule unresolved.
+ */
 import { evaluatePolicyTree } from '../../workflow/policy/check-evaluator.js';
 import { MatchBudget } from '../../workflow/policy/check-pattern.js';
 import { CheckNodeSchema, EvidenceCheckSchema } from '../../workflow/policy/invariant-schema.js';
@@ -12,8 +16,63 @@ import type { CriticClaim } from './critic.js';
 type Evaluation = { failure?: string; evidence?: InvariantEvidence };
 type RuleResult = InvariantEvidence['results'][number];
 
+/** One policy diff stays at or under this size. A larger diff is split by path. */
 const MAX_INPUT_BYTES = 512 * 1024;
+/** The evidence record holds at most this many diffs. */
+const MAX_EVIDENCE_INPUTS = 64;
 const MAX_PATHS = 4096;
+
+type PolicyGit = Pick<Awaited<ReturnType<typeof createGitObserver>>, 'nameStatus' | 'policyDiff'>;
+type PolicyIdentity = { checkout: string; repository: string; branch: string };
+
+/**
+ * Groups changed paths by the task that lists them.
+ * A path that no task lists stays in one group of its own.
+ */
+function pathsByTask(capsule: RemitCapsuleV1, paths: readonly string[]): string[][] {
+  const groups = new Map<string, string[]>();
+  const loose: string[] = [];
+  for (const file of paths) {
+    const owner = capsule.graph.tasks.find((task) => {
+      const listed = task.taskContext?.files ?? [];
+      const tests = task.taskContext?.testFiles ?? [];
+      return listed.includes(file) || tests.includes(file);
+    });
+    if (owner === undefined) {
+      loose.push(file);
+      continue;
+    }
+    const list = groups.get(owner.taskId);
+    if (list === undefined) groups.set(owner.taskId, [file]);
+    else list.push(file);
+  }
+  const ordered = [...groups.values()];
+  if (loose.length > 0) ordered.push(loose);
+  return ordered;
+}
+
+/**
+ * Reads one policy diff.
+ * A diff over 512 KiB is split by path until each piece fits.
+ * A single path that still exceeds the cap throws.
+ */
+async function boundedPolicyDiffs(
+  read: Pick<PolicyGit, 'policyDiff'>,
+  identity: PolicyIdentity,
+  base: string,
+  tip: string,
+  paths: readonly string[],
+): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const diff = await read.policyDiff(identity, base, tip, paths);
+  if (diff.kind !== 'observed') throw new Error(diff.reason);
+  if (Buffer.byteLength(diff.value, 'utf8') <= MAX_INPUT_BYTES) return [diff.value];
+  if (paths.length === 1) throw new Error('The retained policy input exceeds 512 KiB.');
+  const mid = Math.ceil(paths.length / 2);
+  const left = await boundedPolicyDiffs(read, identity, base, tip, paths.slice(0, mid));
+  const right = await boundedPolicyDiffs(read, identity, base, tip, paths.slice(mid));
+  return [...left, ...right];
+}
 
 function observedPaths(text: string): string[] {
   if (text.length === 0) return [];
@@ -64,6 +123,7 @@ export async function evaluatePinnedPolicy(input: {
   tip: string;
   phase: string;
   integrationSuite?: { passed: boolean; digest: string };
+  readGit?: PolicyGit;
 }): Promise<Evaluation> {
   const { capsule, scope, ref, base, tip, phase, claim } = input;
   const { invariantPolicy: policy, invariantPolicyApproval: policyDigest } = capsule.settlementContract;
@@ -73,7 +133,7 @@ export async function evaluatePinnedPolicy(input: {
     return { failure, ...(evidence === undefined ? {} : { evidence }) };
   };
   try {
-    const observer = await createGitObserver(input.gitPath);
+    const observer = input.readGit ?? await createGitObserver(input.gitPath);
     const identity = { checkout: scope.checkout, repository: scope.repository, branch: ref };
     const names = await observer.nameStatus(identity, base, tip);
     if (names.kind !== 'observed') return failBeforeChecks(names.reason);
@@ -81,13 +141,12 @@ export async function evaluatePinnedPolicy(input: {
     const envelope = new Set(capsule.graph.tasks.flatMap(task => [...(task.taskContext?.files ?? []), ...(task.taskContext?.testFiles ?? [])]));
     if (policy.scoped && paths.some(file => !envelope.has(file))) {
       const outside = paths.filter(file => !envelope.has(file));
-      return failBeforeChecks(`Changed paths exceed the approved policy scope: ${JSON.stringify(outside.slice(0, 8))}. Reconcile scope and prepare again.`, paths);
+      return failBeforeChecks(`Changed paths exceed the approved policy scope: ${JSON.stringify(outside)}. Reconcile scope and prepare again.`, paths);
     }
     const evidence: InvariantEvidence = { policyDigest, base, tip, paths, inputs: [], results: [] };
-    const grouped = new Map<string, InvariantEvidence['inputs'][number]>();
+    const grouped = new Map<string, InvariantEvidence['inputs']>();
     const budget = new MatchBudget();
     const blocking: string[] = [];
-    let size = 0;
     const audit = claim.invariantAudit;
     const auditDigest = audit === undefined ? undefined : contentDigest({ policyDigest, tip, results: audit.results });
     const audited = audit !== undefined && input.localOperator && auditDigest === audit.approvalDigest
@@ -108,37 +167,53 @@ export async function evaluatePinnedPolicy(input: {
           result = { id: rule.id, outcome: 'not_applicable' };
         } else {
           const key = JSON.stringify(matched);
-          let recorded = grouped.get(key);
-          if (recorded === undefined) {
-            const diff = matched.length === 0
-              ? { kind: 'observed' as const, value: '' }
-              : await observer.policyDiff(identity, base, tip, matched);
-            if (diff.kind !== 'observed') throw new Error(diff.reason);
-            size += Buffer.byteLength(diff.value, 'utf8');
-            if (size > MAX_INPUT_BYTES) throw new Error('The retained policy input exceeds 512 KiB.');
-            recorded = { ids: [], diff: diff.value };
-            evidence.inputs.push(recorded);
-            grouped.set(key, recorded);
+          let records = grouped.get(key);
+          if (records === undefined) {
+            const pieces = matched.length === 0
+              ? ['']
+              : (await Promise.all(pathsByTask(capsule, matched).map((group) =>
+                boundedPolicyDiffs(observer, identity, base, tip, group)))).flat();
+            if (evidence.inputs.length + pieces.length > MAX_EVIDENCE_INPUTS) {
+              throw new Error('The retained policy input exceeds 512 KiB.');
+            }
+            records = pieces.map((diff) => ({ ids: [], diff }));
+            for (const record of records) evidence.inputs.push(record);
+            grouped.set(key, records);
           }
-          recorded.ids.push(rule.id);
+          for (const record of records) record.ids.push(rule.id);
           result = { id: rule.id, outcome: 'passed' };
           if (rule.enforcement.mode === 'audit') {
             const answer = audit?.results.find(candidate => candidate.id === rule.id);
+            const cited = answer?.quote !== undefined
+              && records.some((record) => record.diff.split('\n').some((line) => line === answer.quote));
             if (!audited || answer?.quote === undefined || answer.verdict === 'insufficient'
                 || !/^[+ -]\s*\S/u.test(answer.quote) || /^(?:\+\+\+|---) /.test(answer.quote)
-                || !recorded.diff.split('\n').some(line => line === answer.quote)) {
+                || !cited) {
               throw new Error(auditDigest === undefined
                 ? 'This rubric needs a local operator judgment with an exact line from the reviewed diff.'
                 : `Review the rubric and exact cited line. Local operator approval digest: ${auditDigest}.`);
             }
             if (answer.verdict === 'violated') result.outcome = 'failed';
           } else {
-            const findings = evaluatePolicyTree(CheckNodeSchema.parse(check), recorded.diff, phase, budget);
-            if (findings === undefined) {
-              result.outcome = 'not_applicable';
-            } else if (findings.length !== 0) {
+            let applicable = false;
+            let failed = false;
+            let detail: string | undefined;
+            const node = CheckNodeSchema.parse(check);
+            for (const record of records) {
+              const findings = evaluatePolicyTree(node, record.diff, phase, budget);
+              if (findings === undefined) continue;
+              applicable = true;
+              if (findings.length !== 0) {
+                failed = true;
+                detail = findings[0]?.message?.slice(0, 4096);
+                break;
+              }
+            }
+            if (failed) {
               result.outcome = 'failed';
-              result.detail = findings[0]?.message?.slice(0, 4096);
+              if (detail !== undefined) result.detail = detail;
+            } else if (!applicable) {
+              result.outcome = 'not_applicable';
             }
           }
         }
