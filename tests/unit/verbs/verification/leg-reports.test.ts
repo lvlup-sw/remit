@@ -89,6 +89,11 @@ describe('namedFailuresOf', () => {
     expect(namedFailuresOf(exited(2, stdout), '/repo')).toEqual(['Bifrost.Tests.Churn']);
   });
 
+  /** Microsoft.Testing.Platform prints only the method name. Two failures with one name identify no test, so the run names nothing. */
+  it('NamedFailuresOf_TwoFailuresWithOneName_NamesNothing', () => {
+    expect(namedFailuresOf(exited(2, 'failed Churn (1ms)\nfailed Churn (2ms)\n  failed: 2\n'), '/repo')).toBeUndefined();
+  });
+
   /** A TRX report wins over the console. A crashed run names nothing. */
   it('NamedFailuresOf_ANamedReportOrACrash_ReadsTheReportOrNothing', () => {
     expect(namedFailuresOf({ ...exited(1, ''), named: ['X.Y'] }, '/repo')).toEqual(['X.Y']);

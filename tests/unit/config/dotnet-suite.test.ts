@@ -84,6 +84,16 @@ describe('affectedLegs', () => {
     expect(affectedLegs(split.legs, split.projects, ['src/Web/B.cs']).map(leg => leg.project)).toEqual(['tests/Web.Tests/Web.Tests.csproj']);
   });
 
+  /** A test project with no project reference can read any file, so each change selects it. */
+  it('AffectedLegs_ATestProjectWithNoReference_IsAlwaysSelected', () => {
+    const split = dotnetSuiteSplit(rootWith({ ...SOLUTION,
+      'app.slnx': (SOLUTION['app.slnx'] ?? '').replace('</Solution>', '<Project Path="tests/Arch.Tests/Arch.Tests.csproj" /></Solution>'),
+      'tests/Arch.Tests/Arch.Tests.csproj': project() }));
+    if (split === undefined) throw new Error('no split');
+    expect(affectedLegs(split.legs, split.projects, ['src/Web/B.cs']).map(leg => leg.project))
+      .toEqual(['tests/Arch.Tests/Arch.Tests.csproj', 'tests/Web.Tests/Web.Tests.csproj']);
+  });
+
   /** A file outside every project, such as a shared props file, selects each leg. */
   it('AffectedLegs_AFileOutsideEachProject_SelectsEachLeg', () => {
     const split = dotnetSuiteSplit(rootWith(SOLUTION));

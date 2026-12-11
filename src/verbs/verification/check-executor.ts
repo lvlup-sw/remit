@@ -864,10 +864,15 @@ function plainText(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/gu, '');
 }
 
+/** The sorted names, or undefined when two failures print the same name, because then one name cannot identify one test. */
+function unique(names: readonly string[]): string[] | undefined {
+  return new Set(names).size === names.length ? [...names].sort() : undefined;
+}
+
 /**
  * The failed tests of a .NET console report. VSTest prints `Failed <name> [<time>]` and one `Failed!` summary for each assembly.
  * Microsoft.Testing.Platform prints `failed <name> (<time>)` and a `failed: <n>` count for each assembly.
- * The names must equal the summed count. Output on stderr does not matter.
+ * The names must equal the summed count, and each name must be unique. Output on stderr does not matter.
  */
 function dotnetFailures(stdout: string): string[] | undefined {
   const text = plainText(stdout);
@@ -878,8 +883,8 @@ function dotnetFailures(stdout: string): string[] | undefined {
   if (/\berror [A-Z]+\d+:/u.test(text)) return undefined;
   const complete = (names: readonly string[], counts: readonly number[]) =>
     counts.length > 0 && names.length > 0 && names.length === counts.reduce((sum, count) => sum + count, 0);
-  if (complete(vstest, vstestCounts)) return [...new Set(vstest)].sort();
-  if (complete(platform, platformCounts)) return [...new Set(platform)].sort();
+  if (complete(vstest, vstestCounts)) return unique(vstest);
+  if (complete(platform, platformCounts)) return unique(platform);
   return undefined;
 }
 

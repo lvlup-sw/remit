@@ -682,6 +682,7 @@ function within(file: string, directory: string): boolean {
 /**
  * The legs that a task head runs for its changed files. A changed file in no project directory selects each leg.
  * A file in a project directory selects each leg that reaches the deepest such directory.
+ * A test project with no project reference reaches only itself. It can read any file, so each task head runs it.
  */
 export function affectedLegs<T extends { readonly reaches: readonly string[] }>(
   legs: readonly T[], projects: readonly string[], changed: readonly string[],
@@ -692,5 +693,5 @@ export function affectedLegs<T extends { readonly reaches: readonly string[] }>(
     if (owner === undefined) return [...legs];
     owners.add(owner);
   }
-  return legs.filter(leg => leg.reaches.some(directory => owners.has(directory)));
+  return legs.filter(leg => leg.reaches.length === 1 || leg.reaches.some(directory => owners.has(directory)));
 }

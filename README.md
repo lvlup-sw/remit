@@ -78,7 +78,7 @@ Settlement works with no `.remit.yml` keys. Remit detects these defaults, and yo
 - **Setup.** Each lockfile at the root and two levels below gives its install command, for example `npm ci --prefix contracts`. Settle runs setup in each task worktree and in the integration checkout before the checks.
 - **Timeouts.** Each integration leg has 30 minutes. Other checks have 10 minutes. The maximum is 60 minutes.
 - **Split .NET suites.** With one `.sln` or `.slnx` at the root and no configured integration command, each test project of the solution is one leg.
-- **Affected tests.** A task head runs only the legs whose project its changed files reach through `ProjectReference`. A change outside every project runs each leg. Without a split, a task head runs the full suite, because remit cannot compute the reach of a change. A configured `integration.affected` command or `tests.probe` narrows it. The integration tip always runs the full suite.
+- **Affected tests.** A task head runs only the legs whose project its changed files reach through `ProjectReference`. A change outside every project runs each leg. A test project with no `ProjectReference` runs on each task head, because it can read any file. Without a split, a task head runs the full suite, because remit cannot compute the reach of a change. A configured `integration.affected` command or `tests.probe` narrows it. The integration tip always runs the full suite.
 
 Set keys only to replace a default:
 
