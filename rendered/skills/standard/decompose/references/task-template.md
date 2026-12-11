@@ -1,6 +1,6 @@
 # Typed task objects
 
-Copy the objects from the JSON examples into the `tasks` array of the [unified spec template](./spec-template.md). Separate objects with commas. Every field shown is required. Give each task a unique ID and list exact requirement IDs and prerequisite task IDs. Use checkout-relative POSIX paths without traversal. Put source paths in `files` and test paths in `testFiles`. High-risk tasks require test paths. An empty `blockedBy` array marks a task with no prerequisite.
+Copy the objects from the JSON examples into the `tasks` array of the [unified spec template](./spec-template.md). Separate objects with commas. Every field shown is required. Give each task a unique ID and list exact requirement IDs and prerequisite task IDs. Use checkout-relative POSIX paths without traversal. Put source paths in `files` and test paths in `testFiles`. List each file by its exact path: settle compares exact paths, so a directory or a glob matches no changed file, and `validate-plan` refuses it. Both lists bound the scope that settle accepts and hold at most 64 paths each. Only `files` decides which parallel tasks overlap. Only `testFiles` must match the test globs of `.remit.yml`. High-risk tasks require test paths. An empty `blockedBy` array marks a task with no prerequisite.
 
 ```json
 {

@@ -3,7 +3,7 @@
  * @oracle-sources: ../../../../src/verbs/preflight/validate-plan.ts, ../../../../.remit/invariants.md
  */
 import { createHash } from 'node:crypto';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -70,6 +70,27 @@ function buildDesign(options: {
 }
 
 describe('stateless pre-approval validator (validate-plan, P4a)', () => {
+  /** A directory or a pattern in files or testFiles fails before approval, and the repair states what each list changes. */
+  it('ValidatePlan_ADirectoryOrPatternEntry_FailsBeforeApproval', async () => {
+    const draft = buildDesign({ tasks: [baseTask({ files: ['src/feature/', 'src/kept.ts'], testFiles: ['tests/**/*.test.ts'] })] });
+    const result = validatePlanBytes(Buffer.from(draft, 'utf8'), 'draft.md');
+    const found = result.issues.filter((issue) => issue.code === 'FILE_ENTRY_NOT_EXACT');
+    expect(found.map((issue) => issue.path)).toEqual(['src/feature/', 'tests/**/*.test.ts']);
+    expect(found[0]?.message).toContain('a directory');
+    expect(found[1]?.message).toContain('a pattern');
+    expect(found[0]?.fix).toContain('Only files decides which parallel tasks overlap');
+    expect(result.valid).toBe(false);
+
+    const repoRoot = await mkdtemp(path.join(tmpdir(), 'validate-plan-dir-'));
+    tempDirs.push(repoRoot);
+    await mkdir(path.join(repoRoot, 'src', 'feature'), { recursive: true });
+    await writeFile(path.join(repoRoot, 'src', 'kept.ts'), 'export {};\n');
+    await writeFile(path.join(repoRoot, 'draft.md'), buildDesign({ tasks: [baseTask({ files: ['src/feature', 'src/kept.ts'] })] }));
+    const handled = await handleValidatePlan({ repoRoot, designRef: 'draft.md' }, repoRoot);
+    const data = handled.data as { issues: { code: string; path?: string }[] };
+    expect(data.issues.filter((issue) => issue.code === 'FILE_ENTRY_NOT_EXACT').map((issue) => issue.path)).toEqual(['src/feature']);
+  });
+
   it('validates a conformant draft and computes exact approval and profile digests without writing events', async () => {
     const repoRoot = await mkdtemp(path.join(tmpdir(), 'validate-plan-ok-'));
     tempDirs.push(repoRoot);
