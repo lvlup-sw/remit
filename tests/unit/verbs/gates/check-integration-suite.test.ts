@@ -141,6 +141,7 @@ describe('handleCheckIntegrationSuite', () => {
     expect(mockStore.append).not.toHaveBeenCalled();
   });
 
+  /** A red suite runs once more to tell a flaky test from a real failure. Both runs use the resolved root. */
   it('CheckIntegrationSuite_RunsAgainstResolvedRepoRoot', async () => {
     const runner = stubRunnerReturning(vitestLoadFailureJson());
 
@@ -151,9 +152,8 @@ describe('handleCheckIntegrationSuite', () => {
       fakeExecutor(runner).executor,
     );
 
-    expect(runner).toHaveBeenCalledTimes(1);
-    const opts = runner.mock.calls[0]?.[2];
-    expect(opts?.cwd).toBe('/worktrees/agent-x');
+    expect(runner).toHaveBeenCalledTimes(2);
+    expect(runner.mock.calls.map(call => call[2]?.cwd)).toEqual(['/worktrees/agent-x', '/worktrees/agent-x']);
   });
 
   /**

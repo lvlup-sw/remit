@@ -18,14 +18,15 @@
 import { decisionReachesTask } from '../../workflow/design-record/schema.js';
 import { getDispatchContext } from '../../dispatch/dispatch-context.js';
 import { createGitObserver } from '../../utils/git-observer.js';
-import { resolveProgram, runApprovedCheck } from '../verification/check-executor.js';
+import { recordSetupEnv, resolveProgram, runApprovedCheck } from '../verification/check-executor.js';
+import type { CheckPlan } from '../../contract/verification/harness-verification.js';
 import { runMockBoundary } from '../gates/mock-boundary-handler.js';
 import { runLocalSuite } from '../gates/check-integration-suite.js';
 import { runDrift } from '../gates/contract-drift-handler.js';
 import { runProfiledAnalysis } from '../gates/static-analysis.js';
 import { resolveVerificationPolicy } from '../../workflow/verification-policy-resolver.js';
 import { outsideScope, evaluatePinnedPolicy, unevaluatedPolicy } from './evaluate-policy.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
@@ -1155,6 +1156,7 @@ interface SettlementCall {
   /** The trailer gap that does not block. The receipt names it and the verdict stays. */
   trailerAdvisory?: TrailerAdvisory;
   inherited?: string | undefined;
+  flaky?: string | undefined;
 }
 
 /** The integration record of one settlement bundle. */
@@ -1231,24 +1233,43 @@ async function coordinateFor(call: SettlementCall, task: CompiledVerification, p
     rootBaseCommit: terms.baseCommit, diffBaseCommit: fork, observedHeadCommit: tree.head, blockers: references };
 }
 
+/**
+ * The identity of the setup runs of this process. Setup starts services, so a new process runs it again and never replays a stored run.
+ */
+const SETUP_RUN = randomUUID();
+
+/** The kind of each setup leg. */
+const SETUP_LEG_KIND: CheckPlan['legs'][number]['kind'] = 'command';
+
 /** Run approved setup in the registered checkout and check the runner before starting the gates. */
 async function prepareChecks(call: SettlementCall, checkout: string, head: string, task: boolean): Promise<ToolResult | undefined> {
   const profile = call.inputs.capsule.settlementContract.verificationProfile;
   if (!profile) return undefined;
-  const setup = profile.setup;
-  if (setup?.state === 'unresolved') return integrationRefusal(setup.reason);
-  if (setup) {
+  const setup = profile.setup ?? [];
+  const unresolved = setup.find(term => term.state === 'unresolved');
+  if (unresolved?.state === 'unresolved') return integrationRefusal(unresolved.reason);
+  if (setup.length > 0) {
+    const legs = setup.flatMap(term => term.state === 'resolved' ? [{ name: 'setup', kind: SETUP_LEG_KIND, argv: term.argv }] : []);
     const result = await runApprovedCheck({
       eventStore: call.ctx.eventStore, streamId: call.streamId, operation: 'lifecycle', head, checkout,
-      workspace: 'checkout', profileDigest: contentDigest(profile),
-      plan: { operation: 'lifecycle', legs: [{ name: 'setup', kind: 'command', argv: setup.argv }] },
-    }, session => session.run({ leg: 0 }));
+      workspace: 'checkout', profileDigest: contentDigest(profile), selection: [SETUP_RUN],
+      plan: { operation: 'lifecycle', legs },
+    }, async session => {
+      let exported: Record<string, string> = {};
+      for (const [leg, term] of legs.entries()) {
+        const ran = await session.run({ leg, exportEnv: true });
+        if (ran.exitCode !== 0) return { failed: `${term.argv.join(' ')}: ${ran.end} ${ran.detail ?? ''} ${ran.stderr.slice(-512)}`.trim() };
+        exported = { ...exported, ...ran.exported };
+      }
+      return { exported };
+    });
     if (result.kind === 'refused') return integrationRefusal(result.reason);
-    if (result.value.exitCode !== 0) return integrationRefusal(`verification.setup failed in ${checkout}: ${result.value.end} ${result.value.stderr.slice(-512)}`);
+    if ('failed' in result.value) return integrationRefusal(`Setup failed in ${checkout}: ${result.value.failed}`);
+    await recordSetupEnv(checkout, result.value.exported);
   }
   const command = task ? profile.integration.affected ?? profile.integration.command : profile.integration.command;
   if (command.state === 'resolved') {
-    const program = await resolveProgram(command.argv[0] ?? '', checkout);
+    const program = await resolveProgram(profile.integration.legs?.[0]?.argv[0] ?? command.argv[0] ?? '', checkout);
     if (program.kind !== 'resolved') return integrationRefusal(`Integration preflight in ${checkout}: ${program.detail}`);
   }
   return undefined;
@@ -1813,6 +1834,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       ?? await prepareChecks(call, scope.checkout, first.tip, false);
     if (problem) return { kind: 'refused', result: problem };
     call.inherited = undefined;
+    call.flaky = undefined;
     let failure: IntegrationFailure | undefined;
     let checkedDecisions: SettlementCall['checkedDecisions'];
     let bound: { readonly attemptId: string; readonly request: string; readonly evidenceDigest: string } | undefined;
@@ -1833,7 +1855,10 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
         } else {
           bound = { attemptId: binding.attemptId, request: binding.request, evidenceDigest: outcome.evidenceDigest };
           if (outcome.kind !== 'passed') failure = { ref, message: outcome.message };
-          else call.inherited = outcome.inherited;
+          else {
+            call.inherited = outcome.inherited;
+            call.flaky = outcome.flaky;
+          }
         }
       }
       if (bound !== undefined && stopped === undefined) {
@@ -2371,6 +2396,7 @@ async function commitJudgement(
                 ...(unresolved.length > 0 ? { unresolved } : {}),
                 findings: verdict.findings,
                 ...(call.inherited ? { inherited: call.inherited } : {}),
+                ...(call.flaky ? { flaky: call.flaky } : {}),
                 ...(call.trailerAdvisory === undefined ? {} : { trailerGap: call.trailerAdvisory }),
                 adjudicated: verdict.adjudicated,
                 requestDigest,

@@ -213,8 +213,8 @@ function recoveryOf(cause: ScopeCause, terms: ScopeTerms): string {
       );
     case 'base-not-held':
       return (
-        'Record the moved base with prepare and rebindBase on this workflow. ' +
-        'The approved plan digest stays when the plan bytes did not change. ' +
+        'Run prepare with the intent {"mode":"rebase"} to record the moved base. ' +
+        'It keeps the approved digests when the plan bytes did not change. ' +
         'Fork a worktree from the recorded base, do the work of the task there, then claim the task in a new batch.'
       );
     default:

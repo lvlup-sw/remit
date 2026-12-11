@@ -8,7 +8,7 @@
  * A retry of an attempt with no terminal observation records that attempt as incomplete, then starts the next attempt.
  */
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants as fsConstants, mkdtempSync, rmSync, statSync, type RmOptions } from 'node:fs';
+import { accessSync, constants as fsConstants, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, type RmOptions } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import os from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -80,7 +80,16 @@ export function removeProbeScratch(scratchDir: string): void {
 export const DEFAULT_LEG_TIMEOUT_MS = 600_000;
 
 /** The largest time cap of one leg. A larger request gets this cap. */
-export const MAXIMUM_LEG_TIMEOUT_MS = 900_000;
+export const MAXIMUM_LEG_TIMEOUT_MS = 3_600_000;
+
+/** The placeholder of a leg that names its report directory. The executor makes a new directory outside the checkout for each run. */
+export const REPORT_DIR_PLACEHOLDER = '@reportDir@';
+
+/** The environment key that names the file in which a setup leg writes `KEY=VALUE` lines for the later legs. */
+export const SETUP_ENV_FILE_KEY = 'REMIT_ENV';
+
+/** The number of crashed runs of one leg that settle reports as an interruption. The next crash is the result of the leg. */
+const MAXIMUM_CRASH_RETRIES = 2;
 
 /** The output cap of one leg, over stdout and stderr together. */
 export const LEG_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;
@@ -98,6 +107,8 @@ export type CheckOperation = 'static-analysis' | 'contract-drift' | 'integration
 export const LegObservation = z.object({
   argv: z.array(z.string()).min(1),
   inherited: z.object({ base: z.string(), evidence: z.string(), failures: z.array(z.string()) }).optional(),
+  named: z.array(z.string()).max(4096).optional(),
+  exported: z.record(z.string(), z.string()).optional(),
   end: z.enum(['exited', 'timeout', 'output-limit', 'unavailable', 'signal', 'refused']),
   exitCode: z.number().int().nullable(),
   signal: z.string().optional(),
@@ -176,7 +187,20 @@ export interface ApprovedCheckRequest {
   /** The integration subject of a suite at the integration tip. */
   readonly integration?: IntegrationCheckSubject;
   readonly legTimeoutMs?: number;
-  readonly baseline?: { base: string; capsule: string; setup?: readonly string[] };
+  readonly baseline?: { base: string; capsule: string; setup?: readonly (readonly string[])[] };
+}
+
+/** The pairs that the setup legs of this process exported, by canonical checkout. Each later leg in that checkout gets them. */
+const exportedByCheckout = new Map<string, Readonly<Record<string, string>>>();
+
+/** Records the pairs that the setup of one checkout exported. A later call for the same checkout replaces them. */
+export async function recordSetupEnv(checkout: string, pairs: Readonly<Record<string, string>>): Promise<void> {
+  exportedByCheckout.set(await realpath(checkout).catch(() => checkout), { ...pairs });
+}
+
+/** The pairs that the setup of one canonical checkout exported in this process, or none. */
+function setupEnvOf(checkout: string): Readonly<Record<string, string>> {
+  return exportedByCheckout.get(checkout) ?? {};
 }
 
 /** One leg of the plan, its commit substitutions and the operands that the gate appends, such as declared test files. */
@@ -185,6 +209,10 @@ export interface LegRequest {
   readonly substitute?: Readonly<Record<string, string>>;
   readonly append?: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
+  /** True when a red run of this leg compares its named failures with a run of the same leg at the base. */
+  readonly compare?: boolean;
+  /** True for a setup leg: it gets {@link SETUP_ENV_FILE_KEY}, and the observation keeps the pairs that it wrote. */
+  readonly exportEnv?: boolean;
 }
 
 /** The workspace of one attempt. A replay gives the stored legs in order and starts no process. */
@@ -322,11 +350,79 @@ function stopGroup(pid: number | undefined): void {
   }
 }
 
+/** The environment keys that a setup leg cannot set: the program search path, the store keys and the plugin keys. */
+function reservedEnvKey(key: string): boolean {
+  const reserved = ['PATH', SETUP_ENV_FILE_KEY, ...PLUGIN_MODE_ENV_KEYS, ...Object.values(STORE_LOCATION_ENV_KEYS)];
+  return reserved.some(name => name.toUpperCase() === key.toUpperCase());
+}
+
+/**
+ * The pairs of one environment file of a setup leg, or the reason of the first line that does not parse.
+ * A blank line and a line that starts with `#` are skipped. Each other line is `KEY=VALUE` with a plain key.
+ */
+export function parseExportedEnv(text: string): { readonly pairs: Record<string, string> } | { readonly problem: string } {
+  const pairs: Record<string, string> = {};
+  const lines = text.split(/\r?\n/u);
+  for (const [index, line] of lines.entries()) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/u.exec(line);
+    if (match === null) return { problem: `${SETUP_ENV_FILE_KEY} line ${index + 1} is not KEY=VALUE with a plain key.` };
+    const key = match[1] ?? '';
+    if (reservedEnvKey(key)) return { problem: `${SETUP_ENV_FILE_KEY} line ${index + 1} sets the reserved key ${key}.` };
+    pairs[key] = match[2] ?? '';
+  }
+  return { pairs };
+}
+
+/** Decodes the five XML entities of an attribute value. */
+function xmlText(value: string): string {
+  return value.replace(/&(lt|gt|quot|apos|amp);/gu, (_, name: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[name] ?? '');
+}
+
+/**
+ * The names of the failed tests of the TRX reports in one directory, or undefined when no report reads completely.
+ * Each report must give a failed count, and the failed results must equal it.
+ */
+export function trxFailures(directory: string): string[] | undefined {
+  let files: string[];
+  try {
+    files = readdirSync(directory, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.trx'));
+  } catch {
+    return undefined;
+  }
+  if (files.length === 0) return undefined;
+  const names = new Set<string>();
+  for (const file of files) {
+    const text = readFileSync(join(directory, file), 'utf8');
+    const counted = /<Counters\b[^>]*\bfailed="(\d+)"/u.exec(text);
+    if (counted === null) return undefined;
+    let failed = 0;
+    for (const match of text.matchAll(/<UnitTestResult\b([^>]*)>/gu)) {
+      const attributes = match[1] ?? '';
+      if (!/\boutcome="Failed"/u.test(attributes)) continue;
+      const name = /\btestName="([^"]*)"/u.exec(attributes)?.[1];
+      if (name === undefined) return undefined;
+      names.add(xmlText(name));
+      failed++;
+    }
+    if (failed !== Number(counted[1])) return undefined;
+  }
+  return names.size > 4096 ? undefined : [...names].sort();
+}
+
+/** The extra terms of one run: whether the leg writes an environment file. */
+interface SpawnTerms {
+  readonly exportEnv?: boolean;
+}
+
 /**
  * Run one resolved leg in its own process group, with a new scratch store directory for each run.
  * A timeout or an output overrun stops the whole group. The output keeps the bytes up to the cap.
+ * A leg that names the report directory gets a new directory, and the observation keeps the failed tests of its TRX reports.
+ * A setup leg gets an environment file, and the observation keeps its pairs.
  */
-function spawnLeg(path: string, argv: readonly string[], cwd: string, timeoutMs: number, extraEnv: NodeJS.ProcessEnv): Promise<LegObservation> {
+function spawnLeg(path: string, argv: readonly string[], cwd: string, timeoutMs: number, extraEnv: NodeJS.ProcessEnv,
+  terms: SpawnTerms = {}): Promise<LegObservation> {
   let scratch: string;
   try {
     scratch = mkdtempSync(join(os.tmpdir(), PROBE_SCRATCH_PREFIX));
@@ -334,15 +430,20 @@ function spawnLeg(path: string, argv: readonly string[], cwd: string, timeoutMs:
     return Promise.resolve({ argv: [...argv], end: 'unavailable', exitCode: null, stdout: '', stderr: '',
       detail: `The scratch directory of the leg was not made: ${error instanceof Error ? error.message : String(error)}` });
   }
+  const reportDir = join(scratch, 'report');
+  const envFile = join(scratch, 'remit.env');
+  const args = argv.slice(1).map(token => token === REPORT_DIR_PLACEHOLDER ? reportDir : token);
+  const reporting = argv.includes(REPORT_DIR_PLACEHOLDER);
+  const legEnv: NodeJS.ProcessEnv = terms.exportEnv === true ? { ...extraEnv, [SETUP_ENV_FILE_KEY]: envFile } : extraEnv;
   const batch = isWindowsBatchFile(path);
-  const launch = batch ? windowsBatchLaunch(path, argv.slice(1)) : { file: path, args: argv.slice(1) };
+  const launch = batch ? windowsBatchLaunch(path, args) : { file: path, args };
   return new Promise<LegObservation>((settle) => {
     const chunks: { readonly stream: 'stdout' | 'stderr'; readonly bytes: Buffer }[] = [];
     let total = 0;
     let stopped: 'timeout' | 'output-limit' | undefined;
     let failure: { readonly message: string; readonly code?: string } | undefined;
     const child = spawnCommand(launch.file, launch.args, {
-      cwd, env: { ...probeTestEnvironment(process.env, scratch), ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'],
+      cwd, env: { ...probeTestEnvironment(process.env, scratch), ...legEnv }, stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32', windowsHide: true, windowsVerbatimArguments: batch,
     });
     const stop = (end: 'timeout' | 'output-limit') => {
@@ -366,9 +467,23 @@ function spawnLeg(path: string, argv: readonly string[], cwd: string, timeoutMs:
     });
     child.once('close', (code, signal) => {
       clearTimeout(timer);
+      const named = reporting ? trxFailures(reportDir) : undefined;
+      let exported: ReturnType<typeof parseExportedEnv> | undefined;
+      if (terms.exportEnv === true) {
+        try {
+          exported = parseExportedEnv(readFileSync(envFile, 'utf8'));
+        } catch {
+          exported = { pairs: {} };
+        }
+      }
       removeProbeScratch(scratch);
       const text = (stream: 'stdout' | 'stderr') => Buffer.concat(chunks.filter(chunk => chunk.stream === stream).map(chunk => chunk.bytes)).toString('utf8');
-      const output = { argv: [...argv], stdout: text('stdout'), stderr: text('stderr') };
+      const output = { argv: [...argv], stdout: text('stdout'), stderr: text('stderr'),
+        ...(named === undefined ? {} : { named }), ...(exported !== undefined && 'pairs' in exported ? { exported: exported.pairs } : {}) };
+      if (exported !== undefined && 'problem' in exported && stopped === undefined && code === 0) {
+        settle({ ...output, end: 'refused', exitCode: null, detail: exported.problem });
+        return;
+      }
       if (stopped !== undefined) settle({ ...output, end: stopped, exitCode: null });
       else if (failure !== undefined && code === null) {
         settle({ ...output, end: 'unavailable', exitCode: null, detail: failure.message, ...(failure.code === undefined ? {} : { code: failure.code }) });
@@ -557,7 +672,8 @@ function liveSession(plan: CheckPlan, root: string, checkout: string, timeoutMs:
       let observation: LegObservation;
       if (resolved.kind === 'resolved') {
         const legEnv = request.env === undefined ? env : { ...env, ...request.env };
-        observation = await spawnLeg(resolved.path, argv, root, legTimeout(plan.legs[request.leg]?.timeout ?? timeoutMs), legEnv);
+        observation = await spawnLeg(resolved.path, argv, root, legTimeout(plan.legs[request.leg]?.timeout ?? timeoutMs), legEnv,
+          request.exportEnv === true ? { exportEnv: true } : {});
       } else {
         observation = { argv: [...argv], end: resolved.kind, exitCode: null, stdout: '', stderr: '', detail: resolved.detail };
       }
@@ -585,10 +701,10 @@ async function runAttempt<T>(
     const source = { checkout: read.checkout, gitDir: read.gitDir, repository: read.repository, head: read.head, reads: read.reads.observer.reads };
     value = await withDisposableCopy(source, (copy) => {
       root = copy;
-      return body(liveSession(request.plan, copy, read.checkout, timeoutMs, { GIT_CEILING_DIRECTORIES: dirname(copy) }, legs), legs);
+      return body(liveSession(request.plan, copy, read.checkout, timeoutMs, { ...setupEnvOf(read.checkout), GIT_CEILING_DIRECTORIES: dirname(copy) }, legs), legs);
     });
   } else {
-    value = await body(liveSession(request.plan, read.checkout, read.checkout, timeoutMs, {}, legs), legs);
+    value = await body(liveSession(request.plan, read.checkout, read.checkout, timeoutMs, { ...setupEnvOf(read.checkout) }, legs), legs);
   }
   const unchanged = await cleanAt(read);
   return { value, observation: { version: 1, root, legs, tree: unchanged ? 'unchanged' : 'changed' } };
@@ -673,8 +789,19 @@ export const runApprovedCheck: CheckExecutor = async <T>(request: ApprovedCheckR
         }
         backend.bindSegmentInput(key + ':started', canonicalJson({ attempt: attempt + 1, position }));
         const result = await session.run(leg);
+        const crash = request.operation === 'integration-suite' ? hostCrashOf(result) : undefined;
+        if (crash !== undefined) {
+          const crashKey = (count: number) => `local-check:${requestKey}:crash:${position}:${count}`;
+          let count = 1;
+          while (count <= MAXIMUM_CRASH_RETRIES && backend.lookupSegmentInput(crashKey(count)) !== undefined) count++;
+          if (count <= MAXIMUM_CRASH_RETRIES) {
+            backend.bindSegmentInput(crashKey(count), canonicalJson({ version: 1, attempt: attempt + 1, position, crash }));
+            throw new HostedAdequacyPending(`The test process of leg ${request.plan.legs[leg.leg]?.name ?? leg.leg} stopped: ${crash}. ` +
+              'This is an interruption, not a test failure. Settle again to continue from this leg. Each earlier leg keeps its result.');
+          }
+        }
         if (!await cleanAt(read)) return result;
-        if (request.baseline && leg.leg === 0 && result.end === 'exited' && result.exitCode !== 0) {
+        if (request.baseline && leg.compare === true && result.end === 'exited' && result.exitCode !== 0) {
           const inherited = await compareBase(request, read, result);
           if (inherited) result.inherited = inherited;
         }
@@ -714,12 +841,60 @@ export async function runStandaloneCheck<T>(request: StandaloneCheckRequest, bod
   return { kind: 'ran', value: await body(liveSession(request.plan, read.checkout, read.checkout, legTimeout(request.legTimeoutMs), {}, legs)) };
 }
 
+/** The text that a test host prints when it stops before the end of its run. */
+const HOST_CRASH_TEXT = /Test host process crashed|The active test run was aborted|Test application process didn't exit gracefully|System\.OutOfMemoryException|Fatal error\. Internal CLR error/u;
+
+/** The exit codes of a process that a signal stopped, as a shell reports them: abort, kill and segmentation fault. */
+const SIGNAL_EXIT_CODES: readonly number[] = [134, 137, 139];
+
+/**
+ * The cause of a run that stopped before it gave a test verdict, or undefined.
+ * A signal, the exit code of a signal and the crash text of a test host are interruptions. A timeout is not.
+ */
+export function hostCrashOf(leg: LegObservation): string | undefined {
+  if (leg.end === 'signal') return `the signal ${leg.signal ?? 'SIGKILL'}, often the out-of-memory killer`;
+  if (leg.end !== 'exited') return undefined;
+  if (leg.exitCode !== null && SIGNAL_EXIT_CODES.includes(leg.exitCode)) return `exit ${leg.exitCode}, the code of a process that a signal stopped`;
+  const text = HOST_CRASH_TEXT.exec(`${leg.stdout}\n${leg.stderr}`)?.[0];
+  return text === undefined ? undefined : `the test host printed "${text}"`;
+}
+
+/** The output of a run with no terminal color codes. */
+function plainText(text: string): string {
+  return text.replace(/\u001b\[[0-9;]*m/gu, '');
+}
+
+/**
+ * The failed tests of a .NET console report. VSTest prints `Failed <name> [<time>]` and one `Failed!` summary for each assembly.
+ * Microsoft.Testing.Platform prints `failed <name> (<time>)` and a `failed: <n>` count for each assembly.
+ * The names must equal the summed count. Output on stderr does not matter.
+ */
+function dotnetFailures(stdout: string): string[] | undefined {
+  const text = plainText(stdout);
+  const vstest = [...text.matchAll(/^\s*Failed (.+?) \[[^\r\n\]]+\]\s*$/gmu)].map(match => match[1] ?? '');
+  const vstestCounts = [...text.matchAll(/^\s*Failed!\s+-\s+Failed:\s*(\d+),\s+Passed:.*Total:\s*\d+.*$/gmu)].map(match => Number(match[1]));
+  const platform = [...text.matchAll(/^\s*failed (.+?) \(\d[^)\r\n]*\)\s*$/gmu)].map(match => match[1] ?? '');
+  const platformCounts = [...text.matchAll(/^\s*failed:\s*(\d+)\s*$/gmu)].map(match => Number(match[1]));
+  if (/\berror [A-Z]+\d+:/u.test(text)) return undefined;
+  const complete = (names: readonly string[], counts: readonly number[]) =>
+    counts.length > 0 && names.length > 0 && names.length === counts.reduce((sum, count) => sum + count, 0);
+  if (complete(vstest, vstestCounts)) return [...new Set(vstest)].sort();
+  if (complete(platform, platformCounts)) return [...new Set(platform)].sort();
+  return undefined;
+}
+
+/** The named failures of one run, as the base comparison reads them. Undefined when the run names no complete set. */
+export function namedFailuresOf(leg: LegObservation, root: string): string[] | undefined {
+  return failureNames(leg, root);
+}
+
 /** Only complete named failures qualify. Never infer identity from counts or a red exit. */
-function failureNames(stdout: string, root: string): string[] | undefined {
-  const dotnet = [...stdout.matchAll(/^\s*Failed (.+?) \[[^\r\n\]]+\]\s*$/gm)].map(match => match[1] ?? '');
-  const summaries = [...stdout.matchAll(/^Failed!\s+- Failed:\s*(\d+),\s+Passed:.*Total:\s*\d+.*$/gm)];
-  if (summaries.length === 1 && dotnet.length && dotnet.length === Number(summaries[0]?.[1])
-    && new Set(dotnet).size === dotnet.length && !/\berror [A-Z]+\d+|aborted|crashed/i.test(stdout)) return dotnet.sort();
+function failureNames(leg: LegObservation, root: string): string[] | undefined {
+  if (hostCrashOf(leg) !== undefined) return undefined;
+  if (leg.named !== undefined) return leg.named.length > 0 ? leg.named : undefined;
+  const stdout = leg.stdout;
+  const dotnet = dotnetFailures(stdout);
+  if (dotnet !== undefined) return dotnet;
   const report = z.object({
     numFailedTests: z.number().int().positive(), numFailedTestSuites: z.number().int().positive(),
     testResults: z.array(z.object({
@@ -745,8 +920,8 @@ function failureNames(stdout: string, root: string): string[] | undefined {
 async function compareBase(request: ApprovedCheckRequest, read: Extract<CheckoutRead, { kind: 'observed' }>,
   result: LegObservation): Promise<LegObservation['inherited']> {
   const baseline = request.baseline;
-  if (!baseline || result.stderr.trim() || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(baseline.base)) return undefined;
-  const failures = failureNames(result.stdout, read.checkout);
+  if (!baseline || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(baseline.base)) return undefined;
+  const failures = failureNames(result, read.checkout);
   if (!failures) return undefined;
   const backend = request.eventStore.getAppender().ensureSqliteBackendSync();
   const key = 'suite-base:' + verificationValueDigest({ baseline, profile: request.profileDigest, argv: result.argv,
@@ -756,12 +931,18 @@ async function compareBase(request: ApprovedCheckRequest, read: Extract<Checkout
     const source = { checkout: read.checkout, gitDir: read.gitDir, repository: read.repository,
       head: baseline.base, isolateModules: baseline.setup !== undefined, reads: read.reads.observer.reads };
     stored = await withDisposableCopy(source, async root => {
-      const run = async (argv: readonly string[]) => {
+      let env: NodeJS.ProcessEnv = { ...setupEnvOf(read.checkout), GIT_CEILING_DIRECTORIES: dirname(root) };
+      const run = async (argv: readonly string[], terms: SpawnTerms = {}) => {
         const program = await resolveProgram(argv[0] ?? '', root);
         if (program.kind !== 'resolved') return undefined;
-        return spawnLeg(program.path, argv, root, legTimeout(request.plan.legs[0]?.timeout), { GIT_CEILING_DIRECTORIES: dirname(root) });
+        const timeout = request.plan.legs.find(leg => verificationJson(leg.argv) === verificationJson(argv))?.timeout;
+        return spawnLeg(program.path, argv, root, legTimeout(timeout), env, terms);
       };
-      if (baseline.setup && (await run(baseline.setup))?.exitCode !== 0) return undefined;
+      for (const setup of baseline.setup ?? []) {
+        const ran = await run(setup, { exportEnv: true });
+        if (ran?.exitCode !== 0) return undefined;
+        env = { ...env, ...ran.exported };
+      }
       const leg = await run(result.argv);
       if (leg?.end !== 'exited') return undefined;
       const digest = await request.eventStore.bundleStore.put(Buffer.from(canonicalJson({ root, leg })));
@@ -772,7 +953,7 @@ async function compareBase(request: ApprovedCheckRequest, read: Extract<Checkout
   const { digest } = ObservationBinding.parse(JSON.parse(stored));
   const prior = z.object({ root: z.string(), leg: LegObservation }).parse(
     JSON.parse((await request.eventStore.bundleStore.resolve(digest)).toString()));
-  const names = failureNames(prior.leg.stdout, prior.root);
-  if (prior.leg.stderr.trim() || prior.leg.exitCode !== result.exitCode || !names || !failures.every(name => names.includes(name))) return undefined;
+  const names = failureNames(prior.leg, prior.root);
+  if (prior.leg.exitCode !== result.exitCode || !names || !failures.every(name => names.includes(name))) return undefined;
   return { base: baseline.base, evidence: digest.value, failures };
 }

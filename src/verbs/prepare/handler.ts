@@ -22,7 +22,7 @@
  */
 
 import { bindInvariantPolicy, capturePolicySources } from './bind-policy.js';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import path from 'node:path';
 
 import { deepenForPrepare } from '../delivery/git-ref.js';
@@ -766,6 +766,13 @@ export async function handlePrepare(
   const parsedTopOverlay = PrepareOverlaySchema.optional().safeParse(raw.overlayOf);
   if (!parsedTopOverlay.success) return invalid(parsedTopOverlay.error.message);
   const intent = parsedIntent.data;
+  if (intent?.mode === 'rebase') {
+    if (parsedTopOverlay.data !== undefined) return invalid('A rebase takes no overlay.');
+    const rows = await ctx.eventStore.query(streamId);
+    const rebase = await rebaseIntentOf(rows, streamId, deps.bundleStore ?? ctx.eventStore.bundleStore);
+    if (!rebase.ok) return refused(rebase.refusal);
+    return prepareFromSnapshot(rebase.intent, streamId, repoRoot, rows, ctx, deps);
+  }
   if (intent?.mode !== 'bootstrap') {
     if (intent?.overlayOf !== undefined && parsedTopOverlay.data !== undefined) {
       return invalid('Supply overlayOf either on intent or at top level, not both.');
@@ -804,6 +811,44 @@ export async function handlePrepare(
   if (current.length === 0) return result;
   const original = result.error?.code === 'CONCURRENCY_CONFLICT' ? undefined : result;
   return replayBootstrap(ctx, bootstrap, current, original);
+}
+
+/** The planning depths that a rebase reads from the stream. */
+const DesignDepthSchema = z.enum(['thin', 'standard', 'deep']);
+
+/**
+ * The compile intent of a rebase: the design reference and the approvals of the last prepared capsule, with `rebindBase`.
+ * The compile then refuses when the design file, the verification profile or the effective policy differs from those approvals.
+ * So a rebase records only a moved base. A changed plan needs a compile intent with new approvals.
+ */
+async function rebaseIntentOf(rows: readonly WorkflowEvent[], streamId: string, bundles: Pick<RunBundleStore, 'resolve'>):
+  Promise<{ readonly ok: true; readonly intent: CompileIntent } | { readonly ok: false; readonly refusal: PrepareRefusal }> {
+  let prior: Awaited<ReturnType<typeof loadPreparedCustody>>;
+  try {
+    const authority = selectPreparedAuthority(rows, streamId);
+    if (authority === undefined) {
+      return { ok: false, refusal: { code: 'PREPARE_INTENT_REQUIRED', message: 'A rebase needs a prepared capsule. Prepare the workflow first.' } };
+    }
+    prior = await loadPreparedCustody(authority, bundles);
+  } catch (error) {
+    return { ok: false, refusal: { code: 'PREPARED_AUTHORITY_INVALID', message: error instanceof Error ? error.message : String(error) } };
+  }
+  if (prior.kind !== 'typed') {
+    return { ok: false, refusal: { code: 'PREPARE_INTENT_REQUIRED', message: 'A rebase needs a capsule of a typed plan.' } };
+  }
+  const contract = prior.capsule.settlementContract;
+  const depths = rows.flatMap(row => {
+    const depth = row.type === 'phase.entered' ? DesignDepthSchema.safeParse(row.data?.designDepth) : undefined;
+    return depth?.success === true ? [depth.data] : [];
+  });
+  const designDepth = depths[depths.length - 1];
+  return { ok: true, intent: {
+    mode: 'compile', designRef: prior.snapshot.reference, rebindBase: true,
+    ...(designDepth === undefined ? {} : { designDepth }),
+    approval: { decision: 'approved', designDigest: prior.snapshot.digest,
+      ...(contract.verificationProfileApproval === undefined ? {} : { verificationProfileDigest: contract.verificationProfileApproval }),
+      ...(contract.invariantPolicyApproval === undefined ? {} : { invariantPolicyDigest: contract.invariantPolicyApproval }) },
+  } };
 }
 
 interface ResolvedOverlayContext {
@@ -1119,14 +1164,13 @@ async function prepareFromSnapshot(
     if (root !== undefined && root !== integrationTip) {
       const ancestry = await git.isAncestor(checkout, root, integrationTip);
       const rebind = approvedIntent?.mode === 'compile' && approvedIntent.rebindBase === true;
-      if (ancestry.kind === 'not-ancestor' && rebind) {
+      if (rebind && ancestry.kind !== 'unobservable') {
         baseCommit = integrationTip;
       } else if (ancestry.kind !== 'ancestor') {
         return refused({
           code: 'BASE_UNRESOLVED',
           message: `The integration branch '${baseRef}' at ${integrationTip} does not prove ancestry from the workflow base ${root}. ` +
-            'Pass rebindBase on the compile intent to record the moved base on this workflow. ' +
-            'The approved plan digest stays when the plan bytes did not change.',
+            'Run prepare with the intent {"mode":"rebase"} to record the moved base. It keeps the approved digests when the plan bytes did not change.',
         });
       } else {
         baseCommit = root;

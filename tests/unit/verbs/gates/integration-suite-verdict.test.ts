@@ -321,7 +321,7 @@ describe('the input of the gate', () => {
     expect(runner).not.toHaveBeenCalled();
   });
 
-  /** A high-tier task is in the sequence of the policy, so the same call runs the suite. */
+  /** A high-tier task is in the sequence of the policy, so the same call runs the suite. A red suite runs once more before it fails. */
   it('CheckIntegrationSuite_AHighTierTask_RunsTheSuite', async () => {
     const runner = stubRunner({ exitCode: 1 });
 
@@ -340,7 +340,7 @@ describe('the input of the gate', () => {
 
     expect(carrierOf(result)).toMatchObject({ passed: false, verdict: 'fail' });
     expect(carrierOf(result)).not.toHaveProperty('skipped');
-    expect(runner).toHaveBeenCalledOnce();
+    expect(runner).toHaveBeenCalledTimes(2);
   });
 });
 

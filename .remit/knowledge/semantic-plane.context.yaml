@@ -17,7 +17,7 @@
 packet:
   id: remit-semantic-plane
   version: 2
-  as_of: 2026-12-10
+  as_of: 2026-12-11
   main_at: 605bfac8
   owner_issue: 1875            # the decision record and build-order log
   roadmap_issue: 1599
@@ -1548,6 +1548,17 @@ decisions:
       The delete refuses REF_AHEAD_LOCAL when the local chain holds rows the remote receipt does not, unless --discard-unpushed is set. A dry run reports the commit and moves no ref.
       REF_DIVERGED keeps the refusal and adds the fork sequence, both heads, the remote signer key id, the local-only count, the remote-only count and three next steps. There is no merge of two chains.
     status: "Built on the pull request of this entry. Tests: tests/unit/verbs/delivery/trailer-flag.test.ts, tests/unit/verbs/delivery/delete-ref.test.ts, tests/unit/verbs/delivery/after-verb.test.ts and tests/unit/verbs/delivery/claim-handoff.test.ts."
+  - date: "2026-12-11"
+    source: "Reed, 2026-12-11, on #2438: close the remaining #2433 gaps, with the best settlement behavior on by default and config only as an override."
+    decision: >-
+      The profile detects setup from lockfiles, splits a .NET solution suite into one leg for each test project, and gives each integration leg 30 minutes.
+      A task head runs only the legs that its changed projects reach. Without a split it runs the full suite, because only the project graph gives a reach. The tip runs the full suite.
+      A failed leg runs once more. A pass on the rerun is flaky and does not block. The rerun compares named failures with the base.
+      A signal, an exit code of a signal or a crashed test host is an interruption. Settle asks for a retry and resumes at that leg. The third crash is the result.
+      Setup writes KEY=VALUE lines to the REMIT_ENV file, and each later leg gets them. Setup runs live once in each settle process.
+      prepare takes the intent mode rebase. It recompiles with the approvals of the last capsule and records the new base. A changed plan, profile or policy refuses.
+      The base commit is a task term, so a rebase keeps no accepted standing. Each task is judged again at its new head, because a rebase rewrites the head that a standing proof names.
+    status: "Built on #2438. Tests: tests/unit/config/dotnet-suite.test.ts, tests/unit/verbs/verification/check-executor.test.ts, tests/unit/verbs/gates/suite-legs.test.ts and tests/unit/verbs/prepare/handler.test.ts."
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:

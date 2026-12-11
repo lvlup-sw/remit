@@ -260,4 +260,6 @@ export interface SettlementReceipt {
    */
   readonly trailerGap?: TrailerAdvisory;
   readonly inherited?: string;
+  /** The legs that failed once and passed on a rerun. They do not block the batch. */
+  readonly flaky?: string;
 }

@@ -247,6 +247,7 @@ export const SettlementReceiptData = z
     executor: SettlementExecutorSchema.optional(),
     detectedHarness: HarnessIdSchema.optional(),
     inherited: z.string().optional(),
+    flaky: z.string().optional(),
     trailerGap: z.object({
       code: z.literal('TRAILER_MISSING'),
       flag: z.string(),

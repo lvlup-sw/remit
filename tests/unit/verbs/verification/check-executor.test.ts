@@ -297,7 +297,7 @@ it('compares complete named failures with the pinned base and caches its observa
     legs: [{ name: 'integration', kind: 'integration', argv: ['node', '-e', script] }] };
   const run = (taskId: string) => runAsTrustedCaller(root, () => runApprovedCheck(requestOf(plan, {
     taskId, operation: 'integration-suite', baseline: { base: repo.baseCommit, capsule: '1' },
-  }), everyLeg(plan)));
+  }), async (session) => [await session.run({ leg: 0, compare: true })]));
   expect(await run('one')).toMatchObject({ kind: 'ran', value: [{ inherited: { base: repo.baseCommit } }] });
   expect(await run('two')).toMatchObject({ kind: 'ran', value: [{ inherited: { base: repo.baseCommit } }] });
   expect(await markerLines('baseline')).toBe(3);

@@ -83,7 +83,13 @@ export const PrepareIntentSchema = z.discriminatedUnion('mode', [
     overlayOf: PrepareOverlaySchema.optional(),
     ...intentFields,
   }).strict(),
+  z.object({
+    mode: z.literal('rebase').describe(
+      'Record the moved base of this workflow with the approvals of its last capsule. The design file must hold the approved bytes.',
+    ),
+  }).strict(),
 ]).superRefine((intent, ctx) => {
+  if (intent.mode === 'rebase') return;
   if (intent.mode === 'bootstrap' && COMMIT_LIKE_BASE.test(intent.baseRef)) {
     ctx.addIssue({
       code: 'custom', path: ['baseRef'],

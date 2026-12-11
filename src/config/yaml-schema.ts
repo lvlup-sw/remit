@@ -245,7 +245,7 @@ const VerificationConfig = z
     tests: VerificationTestsConfig.optional(),
     staticAnalysis: VerificationStaticAnalysisConfig.optional(),
     delegableAudits: z.array(z.string().min(1).max(128)).max(64).optional(),
-    setup: safeCommand.optional(),
+    setup: z.union([safeCommand, z.array(safeCommand).min(1).max(8)]).optional(),
     integration: VerificationIntegrationConfig.optional(),
     prValidation: VerificationPrValidationConfig.optional(),
     boundaryChecks: z.array(VerificationBoundaryCheckConfig).max(MAX_BOUNDARY_CHECKS).optional(),

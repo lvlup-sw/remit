@@ -102,7 +102,7 @@ export type VerificationRequestCarrier = VerificationKeyTerms & { readonly key: 
 
 /** One approved leg. The verifier maps the argv to its own pinned executable and never runs a checkout program. */
 export const CheckLeg = z.object({
-  timeout: z.number().int().min(1).max(900_000).optional(),
+  timeout: z.number().int().min(1).max(3_600_000).optional(),
   name, kind: z.enum(['command', 'dependency-cruiser', 'semgrep-taint', 'codegen', 'typecheck', 'diff', 'integration', 'probe']),
   argv: z.array(z.string().min(1).max(1024)).min(1).max(64),
   config: z.string().min(1).max(300).optional(),
@@ -112,7 +112,7 @@ export type CheckLeg = z.infer<typeof CheckLeg>;
 /** The reviewed typed scope of one check. Its digest binds the request to the operator command policy. */
 export const CheckPlan = z.object({
   operation: z.enum([...HOSTED_CHECK_OPERATIONS]),
-  legs: z.array(CheckLeg).max(20),
+  legs: z.array(CheckLeg).max(66),
   report: z.enum(['exit-code', 'vitest-json']).optional(),
   files: z.enum(['as-arguments', 'after-separator', 'none']).optional(),
   firstParty: z.array(z.string().min(1).max(300)).max(64).optional(),
