@@ -3,7 +3,7 @@
  * One piece that fits does not make another rule unresolved.
  * The scope finding names every path outside the plan.
  *
- * @oracle-sources: ../../../../src/verbs/settle/evaluate-policy.ts
+ * @oracle-sources: ../../../../src/verbs/settle/evaluate-policy.ts, literal diffs with the finding for each split written by hand
  */
 import { describe, expect, it } from 'vitest';
 
