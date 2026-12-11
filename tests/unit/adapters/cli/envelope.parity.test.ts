@@ -308,10 +308,10 @@ async function makeArm(label: string, readonlyCapability: boolean): Promise<Arm>
   return arm;
 }
 
-/** Drops `_perf`, and replaces the clock-dependent `minutesSinceActivity` and `durationMs`. */
+/** Drops `_perf`, and replaces the clock-dependent `minutesSinceActivity`, `durationMs` and row hash. */
 function normalizeEnvelope(value: unknown): unknown {
   return normalize(value, {
-    keyPlaceholders: { minutesSinceActivity: '<MINUTES>', durationMs: '<MS>' },
+    keyPlaceholders: { minutesSinceActivity: '<MINUTES>', durationMs: '<MS>', rowHash: '<HASH>' },
     dropKeys: new Set(['_perf']),
   });
 }

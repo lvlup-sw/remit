@@ -44,7 +44,8 @@ export function pushRequested(verb: 'prepare' | 'settle', flag: boolean | undefi
 
 /** The local chain head and the head recorded on the local Remit ref. */
 export function outgoingOf(repoRoot: string, featureId: string, chain: readonly ChainHead[]): OutgoingWorkflow {
-  const localHead = chain.at(-1) ?? null;
+  const last = chain.at(-1);
+  const localHead = last === undefined ? null : { sequence: last.sequence, rowHash: last.rowHash };
   const commit = localRemitCommit(repoRoot, featureId);
   const receipt = commit === undefined ? undefined : receiptOfRef(repoRoot, commit);
   const refHead = receipt === undefined ? null : receipt.body.head;
