@@ -295,75 +295,77 @@ export async function handleMockBoundary(
       stateDir,
       eventStore,
     },
-    async () => {
-      const policySkip = resolvePolicySkip({
-        gateName: 'check_mock_boundary',
-        riskTier: args.riskTier,
-        boundaryTouching: args.boundaryTouching,
-        config: args.projectConfig,
-      });
-      if (policySkip) {
-        return {
-          success: true,
-          data: {
-            passed: true,
-            skipped: true,
-            findings: [],
-            report: policySkip.reason,
-            discriminant: SKIPPED_BY_POLICY,
-          },
-        };
-      }
-
-      if (baseRef === undefined && args.coordinate === undefined) {
-        return {
-          success: true,
-          data: {
-            passed: true,
-            verdict: 'indeterminate',
-            findings: [],
-            report: BASE_MISSING_REPORT,
-            discriminant: BASE_MISSING,
-          },
-        };
-      }
-
-      const { profile, severityConfig, configLoadError } = readTerms(args, repoRoot);
-      const globTerm = profile?.tests.globs;
-      if (globTerm?.state === 'unresolved') return unresolvedTermSkip(args, repoRoot, globTerm.reason);
-      const firstPartyTerm = profile?.firstParty;
-      if (firstPartyTerm?.state === 'unresolved') return unresolvedTermSkip(args, repoRoot, firstPartyTerm.reason);
-
-      const severity = resolveGateSeverity('mock-boundary', 'D1', severityConfig);
-
-      const reading = await constrainedDiff(repoRoot, args, baseRef);
-      if (reading.kind === 'failed') return reading.result;
-      const findings = detectMockFindings(reading.files, {
-        firstPartyGlobs: firstPartyTerm?.globs ?? DEFAULT_FIRST_PARTY_GLOBS,
-        ...(globTerm === undefined ? {} : { testGlobs: globTerm.globs }),
-      });
-
-      const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
-      const escapeHatch = reason.length > 0 ? { acknowledged: true, reason } : undefined;
-
-      const hasFindings = findings.length > 0;
-      const passed = !hasFindings || escapeHatch !== undefined || severity !== 'blocking';
-
-      const recommendations =
-        hasFindings && escapeHatch === undefined ? findings.map(steerForFinding) : [];
-
-      return {
-        success: true,
-        data: {
-          passed,
-          findings,
-          severity,
-          profilePath: profilePathOf(args, repoRoot),
-          ...(escapeHatch ? { escapeHatch } : {}),
-          ...(recommendations.length > 0 ? { recommendations: recommendations } : {}),
-          ...(configLoadError === undefined ? {} : { configLoadError }),
-        },
-      };
-    },
+    () => runMockBoundary(args, repoRoot, baseRef),
   );
+}
+
+export async function runMockBoundary(args: MockBoundaryHandlerArgs, repoRoot: string, baseRef?: string): Promise<ToolResult> {
+  const policySkip = resolvePolicySkip({
+    gateName: 'check_mock_boundary',
+    riskTier: args.riskTier,
+    boundaryTouching: args.boundaryTouching,
+    config: args.projectConfig,
+  });
+  if (policySkip) {
+    return {
+      success: true,
+      data: {
+        passed: true,
+        skipped: true,
+        findings: [],
+        report: policySkip.reason,
+        discriminant: SKIPPED_BY_POLICY,
+      },
+    };
+  }
+
+  if (baseRef === undefined && args.coordinate === undefined) {
+    return {
+      success: true,
+      data: {
+        passed: true,
+        verdict: 'indeterminate',
+        findings: [],
+        report: BASE_MISSING_REPORT,
+        discriminant: BASE_MISSING,
+      },
+    };
+  }
+
+  const { profile, severityConfig, configLoadError } = readTerms(args, repoRoot);
+  const globTerm = profile?.tests.globs;
+  if (globTerm?.state === 'unresolved') return unresolvedTermSkip(args, repoRoot, globTerm.reason);
+  const firstPartyTerm = profile?.firstParty;
+  if (firstPartyTerm?.state === 'unresolved') return unresolvedTermSkip(args, repoRoot, firstPartyTerm.reason);
+
+  const severity = resolveGateSeverity('mock-boundary', 'D1', severityConfig);
+
+  const reading = await constrainedDiff(repoRoot, args, baseRef);
+  if (reading.kind === 'failed') return reading.result;
+  const findings = detectMockFindings(reading.files, {
+    firstPartyGlobs: firstPartyTerm?.globs ?? DEFAULT_FIRST_PARTY_GLOBS,
+    ...(globTerm === undefined ? {} : { testGlobs: globTerm.globs }),
+  });
+
+  const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
+  const escapeHatch = reason.length > 0 ? { acknowledged: true, reason } : undefined;
+
+  const hasFindings = findings.length > 0;
+  const passed = !hasFindings || escapeHatch !== undefined || severity !== 'blocking';
+
+  const recommendations =
+    hasFindings && escapeHatch === undefined ? findings.map(steerForFinding) : [];
+
+  return {
+    success: true,
+    data: {
+      passed,
+      findings,
+      severity,
+      profilePath: profilePathOf(args, repoRoot),
+      ...(escapeHatch ? { escapeHatch } : {}),
+      ...(recommendations.length > 0 ? { recommendations: recommendations } : {}),
+      ...(configLoadError === undefined ? {} : { configLoadError }),
+    },
+  };
 }

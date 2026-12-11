@@ -9,6 +9,7 @@
  * The suite runs in the local approved-check executor, read-only in the checkout. The verdict reads the stored run.
  */
 
+import { probeArgv } from '../../config/verification-profile.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -226,7 +227,7 @@ function suiteCarrier(
 export function integrationSuitePlan(integration: VerificationProfile['integration']): CheckPlan {
   return {
     operation: 'integration-suite',
-    legs: integration.command.state === 'resolved' ? [{ name: 'integration', kind: 'integration', argv: [...integration.command.argv] }] : [],
+    legs: integration.command.state === 'resolved' ? [{ name: 'integration', ...(integration.timeout === undefined ? {} : { timeout: integration.timeout }), kind: 'integration', argv: [...integration.command.argv] }] : [],
     report: integration.report,
   };
 }
@@ -235,22 +236,43 @@ export function integrationSuitePlan(integration: VerificationProfile['integrati
  * Runs a resolved term as the one approved leg of the local executor, then judges the stored run with the pure interpreter.
  * An unresolved term starts no executor. A refusal of the executor is a failed carrier, which the producer records with no verdict.
  */
-async function runLocalSuite(
+export function judgeSuiteLeg(repoRoot: string, integration: VerificationProfile['integration'],
+  leg: import('../verification/check-executor.js').LegObservation): RunIntegrationSuiteResult {
+  const suite = runIntegrationSuite({ repoRoot, integration, runCommand: () => commandResultOf(leg) });
+  if (!leg.inherited || suite.verdict !== 'fail' || suite.loadFailures || (integration.report === 'vitest-json' && suite.failedTests !== leg.inherited.failures.length)) return suite;
+  const detail = `inherited from ${leg.inherited.base} (evidence ${leg.inherited.evidence})`;
+  return { ...suite, passed: true, verdict: 'pass', discriminant: 'inherited', reason: detail, report: suite.report + '\n' + detail };
+}
+
+export async function runLocalSuite(
   args: CheckIntegrationSuiteArgs, repoRoot: string, eventStore: EventStore, executor: CheckExecutor,
 ): Promise<ToolResult> {
   const profile = profileOf(args, repoRoot);
-  const { integration } = profile;
+  const coordinate = args.coordinate;
+  const affected = coordinate && profile.integration.affected;
+  const files = coordinate && args.verificationProfile?.taskTests?.get(coordinate.taskId);
+  const probe = profile.tests.probe;
+  const selected = !affected && files?.length && profile.integration.command.state === 'resolved'
+    && probe.command.state === 'resolved' && probe.command.source === 'config' && probe.files !== 'none'
+    ? probeArgv(probe.files, [], files) : undefined;
+  const integration = selected ? { ...profile.integration, command: probe.command, report: 'exit-code' as const,
+    failureExitCodes: probe.failureExitCodes } : affected ? { ...profile.integration, command: affected } : profile.integration;
   if (integration.command.state === 'unresolved') {
     const suite = runIntegrationSuite({ repoRoot, integration, runCommand: () => { throw new Error('an unresolved term runs no command'); } });
     return { success: true, data: suiteCarrier(args, repoRoot, suite) };
   }
   const ran = await executor({
     eventStore, operation: 'integration-suite', streamId: args.featureId, ...(args.taskId === undefined ? {} : { taskId: args.taskId }),
+    ...(coordinate && !affected && !selected ? { baseline: { base: coordinate.rootBaseCommit, capsule: String(coordinate.capsule.capsuleVersion),
+      ...(profile.setup?.state === 'resolved' ? { setup: profile.setup.argv } : {}) } } : {}),
+    ...(selected ? { selection: selected } : {}),
     plan: integrationSuitePlan(integration), profileDigest: contentDigest(profile), checkout: repoRoot, coordinate: args.coordinate,
     workspace: 'checkout',
   }, async (session) => {
-    const run = commandResultOf(await session.run({ leg: 0 }));
-    return runIntegrationSuite({ repoRoot, integration, runCommand: () => run });
+    const leg = await session.run({ leg: 0, ...(selected ? { append: selected } : {}), ...(coordinate && affected ? {
+      substitute: { '@baseCommit@': coordinate.diffBaseCommit, '@headCommit@': coordinate.observedHeadCommit },
+    } : {}) });
+    return judgeSuiteLeg(repoRoot, integration, leg);
   });
   return ran.kind === 'refused' ? refusedCheckResult(ran.reason) : { success: true, data: suiteCarrier(args, repoRoot, ran.value) };
 }

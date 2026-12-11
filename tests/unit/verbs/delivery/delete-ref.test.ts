@@ -12,7 +12,7 @@ import { encodePreparedBundle } from '../../../../src/contract/capsule/prepared-
 import { EventStore } from '../../../../src/events/store.js';
 import type { DispatchContext } from '../../../../src/dispatch/core/dispatch.js';
 import { handlePush } from '../../../../src/verbs/delivery/push.js';
-import { deleteRemitRef, GitRefError } from '../../../../src/verbs/delivery/git-ref.js';
+import { deepenForPrepare, deleteRemitRef, GitRefError } from '../../../../src/verbs/delivery/git-ref.js';
 import { divergenceFacts } from '../../../../src/verbs/delivery/ref-content.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
@@ -133,4 +133,19 @@ describe('leased delete', () => {
     expect(facts.nextSteps[1]).toContain('remit push -f feat --delete --discard-unpushed');
     expect(facts.nextSteps[2]).toContain('Prepare a new feature id');
   });
+});
+
+it('fetches missing history without moving a shallow checkout', async () => {
+  const root = makeTempDir('shallow-');
+  close.push(() => rmrfAsync(root));
+  await git(root, 'init', '-q', '-b', 'main');
+  await git(root, 'commit', '-q', '--allow-empty', '-m', 'base');
+  await git(root, 'commit', '-q', '--allow-empty', '-m', 'tip');
+  const checkout = path.join(root, 'clone');
+  await git(root, 'clone', '-q', '--depth=1', '--no-local', root, checkout);
+  const head = await git(checkout, 'rev-parse', 'HEAD');
+  expect(await git(checkout, 'rev-parse', '--is-shallow-repository')).toBe('true');
+  deepenForPrepare(checkout);
+  expect(await git(checkout, 'rev-parse', '--is-shallow-repository')).toBe('false');
+  expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(head);
 });

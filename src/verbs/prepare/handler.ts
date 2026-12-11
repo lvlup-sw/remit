@@ -25,9 +25,10 @@ import { bindInvariantPolicy, capturePolicySources } from './bind-policy.js';
 import { ZodError } from 'zod';
 import path from 'node:path';
 
-import { capsuleDigest, changedTasksBetweenMerkle, computeCapsuleMerkle, contentDigest } from '../../contract/capsule/capsule-digest.js';
+import { deepenForPrepare } from '../delivery/git-ref.js';
+import { policyApproval, capsuleDigest, changedTasksBetweenMerkle, computeCapsuleMerkle, contentDigest } from '../../contract/capsule/capsule-digest.js';
 import { CapsuleBaseRefSchema, type CapsuleMerkle, type CapsuleMerkleOverlay } from '../../contract/capsule/remit-capsule.js';
-import { requestDigest as canonicalRequestDigest } from '../../contract/request-context.js';
+import { canonicalJson, requestDigest as canonicalRequestDigest } from '../../contract/request-context.js';
 import type { ResolvedProjectConfig } from '../../config/resolve.js';
 import { resolveVerificationProfile } from '../../config/verification-profile.js';
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
@@ -623,15 +624,45 @@ type ApprovedDesign =
   | { readonly ok: false; readonly refusal: PrepareRefusal };
 
 /** Use the approved capture for soundness, frontier, provenance and custody. */
+function scopeRevision(before: DesignRecordSnapshot, after: DesignRecordSnapshot) {
+  const withoutScope = (snapshot: DesignRecordSnapshot) => {
+    const text = Buffer.from(snapshot.rawBytes).toString('utf8');
+    const { start, end } = snapshot.planSpan;
+    return canonicalJson([snapshot.reference, text.slice(0, start), text.slice(end), snapshot.tasks.map(
+      ({ files: _files, testFiles: _tests, span: _span, ...task }) => task),
+      snapshot.requirements, snapshot.workflow ?? null, snapshot.requirementChecks ?? [], snapshot.requirementSupersedes ?? [],
+      snapshot.decisions?.map(({ span: _span, ...decision }) => decision) ?? []]);
+  };
+  if (withoutScope(before) !== withoutScope(after)) return undefined;
+  const changes = after.tasks.flatMap((task, index) => {
+    const prior = before.tasks[index];
+    if (!prior) return [];
+    return (['files', 'testFiles'] as const).flatMap(field => {
+      const added = task[field].filter(file => !prior[field].includes(file));
+      const removed = prior[field].filter(file => !task[field].includes(file));
+      return added.length || removed.length ? [{ task: task.id, field, added, removed }] : [];
+    });
+  });
+  if (!changes.length) return undefined;
+  return { changes, digest: contentDigest({ previous: before.digest, next: after.digest, changes }) };
+}
+
 async function approvedDesignAt(
   checkout: string, intent: Pick<CompileIntent, 'designRef' | 'approval'>, unitReference: (id: string) => string,
+  prior?: () => Promise<DesignRecordSnapshot | undefined>,
 ): Promise<ApprovedDesign> {
   const read = await readTypedDesignAt(checkout, intent.designRef);
   if (read.kind !== 'typed') {
     return { ok: false, refusal: unsoundRecord(read.kind === 'invalid' ? read.message : 'The design record needs a typed plan.') };
   }
   if (read.snapshot.digest !== intent.approval.designDigest) {
-    return { ok: false, refusal: { code: 'DESIGN_APPROVAL_MISMATCH', message: 'The design file differs from the approved bytes.' } };
+    const previous = await prior?.();
+    const revision = previous?.digest === intent.approval.designDigest ? scopeRevision(previous, read.snapshot) : undefined;
+    if (!revision || revision.digest !== intent.approval.scopeDigest) {
+      return { ok: false, refusal: { code: 'DESIGN_APPROVAL_MISMATCH', message: revision
+        ? `Scope-only revision. Review ${JSON.stringify(revision.changes)} and supply intent.approval.scopeDigest: ${revision.digest}.`
+        : 'The design file differs from the approved bytes.' } };
+    }
   }
   try {
     const validation = validateDesignRecord(read.snapshot, { unitReference });
@@ -899,6 +930,12 @@ async function prepareFromSnapshot(
   let bootstrapConfigDigest: string | undefined;
   let bootstrapProfile: ReturnType<typeof resolveVerificationProfile> | undefined;
   const approvedIntent = bootstrap?.intent ?? intent;
+  if (git === GIT_SCOPE && getDispatchContext()?.authorization?.identity.kind === 'local-operator') {
+    try { deepenForPrepare(repoRoot); }
+    catch {
+      return refused({ code: 'SCOPE_UNRESOLVED', message: 'Cannot deepen the shallow checkout. Run git fetch --unshallow origin and retry.' });
+    }
+  }
   const designVersion = designVersionOf(events);
   const unitReference = (id: string): string => designUnitReference(streamId, id, designVersion);
   if (bootstrap !== undefined) {
@@ -937,7 +974,11 @@ async function prepareFromSnapshot(
       if (!checkoutResult.ok) return refused(checkoutResult.refusal);
       checkoutLocation = checkoutResult.located;
     }
-    const approved = await approvedDesignAt(checkoutLocation.toplevel, intent, unitReference);
+    const approved = await approvedDesignAt(checkoutLocation.toplevel, intent, unitReference, async () => {
+      if (!authority) return undefined;
+      const prior = await loadPreparedCustody(authority, deps.bundleStore ?? ctx.eventStore.bundleStore);
+      return prior.kind === 'typed' ? prior.snapshot : undefined;
+    });
     if (!approved.ok) return refused(approved.refusal);
     snapshot = approved.snapshot;
     if (recordedType === 'refactor' && intent.refactor === undefined && snapshot.workflow?.track === undefined) {
@@ -1222,10 +1263,7 @@ async function prepareFromSnapshot(
   const scope = { repository, checkout, configDigest };
   const designRef = snapshot.reference;
   const designRecordDigest = snapshot.digest;
-  const invariantPolicyApproval = invariantPolicy === undefined ? undefined : contentDigest({
-    policy: invariantPolicy, profile: resolvedProfileDigest,
-    definition: lowered.definitionVersion, design: designRecordDigest, config: configDigest,
-  });
+  const invariantPolicyApproval = invariantPolicy === undefined ? undefined : policyApproval(invariantPolicy);
   const policyTerms = invariantPolicy === undefined || invariantPolicyApproval === undefined ? {}
     : { invariantPolicy, invariantPolicyApproval };
   const reviewPolicy = invariantPolicy?.rules.some(rule => rule.source.kind !== 'shipped') ?? false;

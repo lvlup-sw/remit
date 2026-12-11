@@ -207,6 +207,9 @@ function profileOf(
       probe: probeTerm(ctx, runtime, scopedTest),
     },
     staticAnalysis: staticAnalysisTerm(ctx),
+    ...(ctx.config?.verification?.setup === undefined ? {} : {
+      setup: commandTerm('setup', { command: ctx.config.verification.setup, source: 'config', key: 'verification.setup' }),
+    }),
     integration: integrationTerm(ctx, runtime),
     ...prValidationTerm(ctx),
     contract: contractTerm(ctx, runtime),
@@ -467,7 +470,12 @@ function integrationTerm(ctx: ProfileContext, runtime: ResolvedVerificationRunti
     configured?.failureExitCodes === undefined
       ? failureCodesOf(seedRowOf(origin === undefined ? undefined : argvOf(origin.command)))
       : { codes: [...configured.failureExitCodes], source: 'config' };
-  return { command, report: configured?.report ?? 'exit-code', failureExitCodes };
+  return { command, report: configured?.report ?? 'exit-code', failureExitCodes,
+    ...(configured?.timeout === undefined ? {} : { timeout: configured.timeout }),
+    ...(configured?.affected === undefined ? {} : {
+      affected: commandTerm('integration.affected', { command: configured.affected, source: 'config', key: 'verification.integration.affected' }),
+    }),
+  };
 }
 
 /**
@@ -509,7 +517,10 @@ function staticAnalysisTerm(ctx: ProfileContext): StaticAnalysisTerm {
   if (block !== undefined) {
     const configured = Object.entries(block).map(([name, command]) => ({
       name,
-      command: commandTerm(`staticAnalysis.${name}`, { command, source: 'config', key: `verification.staticAnalysis.${name}` }),
+      command: commandTerm(`staticAnalysis.${name}`, {
+        command: typeof command === 'string' ? command : command.command, source: 'config', key: `verification.staticAnalysis.${name}`,
+      }),
+      ...(typeof command === 'string' || command.timeout === undefined ? {} : { timeout: command.timeout }),
     }));
     if (configured.length === 0) {
       return unresolved(

@@ -102,6 +102,7 @@ export type VerificationRequestCarrier = VerificationKeyTerms & { readonly key: 
 
 /** One approved leg. The verifier maps the argv to its own pinned executable and never runs a checkout program. */
 export const CheckLeg = z.object({
+  timeout: z.number().int().min(1).max(900_000).optional(),
   name, kind: z.enum(['command', 'dependency-cruiser', 'semgrep-taint', 'codegen', 'typecheck', 'diff', 'integration', 'probe']),
   argv: z.array(z.string().min(1).max(1024)).min(1).max(64),
   config: z.string().min(1).max(300).optional(),

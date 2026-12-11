@@ -259,4 +259,5 @@ export interface SettlementReceipt {
    * Present when a claimed commit lacks the capsule trailer and delivery.requireTrailers is not set.
    */
   readonly trailerGap?: TrailerAdvisory;
+  readonly inherited?: string;
 }

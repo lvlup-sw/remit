@@ -92,9 +92,9 @@ export const settleActions: readonly BuiltinToolAction[] = [
      * response budget of `describe`, which returns the output schema once.
      */
     description:
-      "Each in-scope completed claim's task-completion segment runs ladder gates, then task_complete. " +
-      'Failed gates or incomplete claims return corrective-capsule. Passing tasks stay complete. ' +
-      'A revision that names a claimed or unfinished required task gives recompile-required (prepare again). Every verdict is a successful call.',
+      'Each in-scope completed claim\'s task-completion segment runs ladder gates, then task_complete. Failed gates or incomplete claims return corrective-capsule. ' +
+      'Passing tasks stay complete. A revision that names a claimed or unfinished required task gives recompile-required (prepare again). ' +
+      'Every verdict is a successful call.',
     schema: z
       .object({
         capsuleVersion: z
@@ -102,17 +102,17 @@ export const settleActions: readonly BuiltinToolAction[] = [
           .int()
           .min(1)
           .optional()
-          .describe('Prepared version unless capsule is supplied.'),
+          .describe('Prepared version.'),
         capsule: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe('Prepared capsule, checked by digest.'),
+          .describe('By digest.'),
         batchId: z
           .string()
           .min(1)
           .refine(nonBlank, NOT_ONLY_WHITE_SPACE)
           .describe(
-            'Reuse for identical retries. A correction needs a new batch ID.',
+            'Reuse on retry. Change for corrections.',
           ),
         claims: z
           .array(
@@ -156,14 +156,14 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .max(MAX_RATIONALE_ENTRIES_PER_CLAIM)
                   .optional()
                   .describe(
-                    'Completed claims only: choices under `delegatedDecisions`.',
+                    'Completed claims only: `delegatedDecisions`.',
                   ),
               })
               .strict(),
           )
           .optional()
           .describe(
-            'One claim per reported task. Omit completed tasks already recorded.',
+            'Omit recorded completions.',
           ),
         critic: z
           .object({
@@ -176,14 +176,11 @@ export const settleActions: readonly BuiltinToolAction[] = [
             dimensionResults: z
               .record(z.string(), z.object({ passed: z.boolean(), findingCount: z.number().int().min(0) }).strict())
               .optional(),
-            invariantAudit: InvariantAuditReviewSchema.optional(),
+            invariantAudit: InvariantAuditReviewSchema.optional().describe('Local operator supplies approvalDigest.'),
             pluginFindings: z.array(z.record(z.string(), z.unknown())).max(MAX_CRITIC_PLUGIN_FINDINGS).optional(),
           })
           .strict()
-          .optional()
-          .describe(
-            `Critic verdict at the reviewed tip.`,
-          ),
+          .optional(),
         documents: z
           .array(
             z
@@ -197,7 +194,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
           .min(1)
           .max(MAX_DOCUMENT_CLAIMS)
           .optional()
-          .describe('One claim per document stage at its commit.'),
+          .describe('Claim each document commit.'),
         deviations: z
           .array(
             z

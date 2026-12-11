@@ -97,6 +97,7 @@ export type CheckOperation = 'static-analysis' | 'contract-drift' | 'integration
 /** The closed end of one leg. A refused leg started no process. An unavailable leg did not start. */
 export const LegObservation = z.object({
   argv: z.array(z.string()).min(1),
+  inherited: z.object({ base: z.string(), evidence: z.string(), failures: z.array(z.string()) }).optional(),
   end: z.enum(['exited', 'timeout', 'output-limit', 'unavailable', 'signal', 'refused']),
   exitCode: z.number().int().nullable(),
   signal: z.string().optional(),
@@ -175,6 +176,7 @@ export interface ApprovedCheckRequest {
   /** The integration subject of a suite at the integration tip. */
   readonly integration?: IntegrationCheckSubject;
   readonly legTimeoutMs?: number;
+  readonly baseline?: { base: string; capsule: string; setup?: readonly string[] };
 }
 
 /** One leg of the plan, its commit substitutions and the operands that the gate appends, such as declared test files. */
@@ -278,7 +280,7 @@ type ProgramResolution =
  * Resolve one program once. A bare name searches each absolute PATH entry, then node_modules/.bin of the root and of each parent.
  * A name with a path resolves against the root. A program inside the checkout refuses, except a runner in node_modules/.bin of the checkout.
  */
-async function resolveProgram(program: string, checkout: string): Promise<ProgramResolution> {
+export async function resolveProgram(program: string, checkout: string): Promise<ProgramResolution> {
   const runnerDirectory = join(checkout, 'node_modules', '.bin');
   const refused: ProgramResolution = { kind: 'refused',
     detail: `The program ${program} lies inside the checkout, so the checkout could choose it. Only a runner in node_modules/.bin runs from the checkout.` };
@@ -555,7 +557,7 @@ function liveSession(plan: CheckPlan, root: string, checkout: string, timeoutMs:
       let observation: LegObservation;
       if (resolved.kind === 'resolved') {
         const legEnv = request.env === undefined ? env : { ...env, ...request.env };
-        observation = await spawnLeg(resolved.path, argv, root, timeoutMs, legEnv);
+        observation = await spawnLeg(resolved.path, argv, root, legTimeout(plan.legs[request.leg]?.timeout ?? timeoutMs), legEnv);
       } else {
         observation = { argv: [...argv], end: resolved.kind, exitCode: null, stdout: '', stderr: '', detail: resolved.detail };
       }
@@ -573,7 +575,7 @@ type AttemptTerms = Pick<ApprovedCheckRequest, 'plan' | 'workspace' | 'coordinat
  * Each call starts from a clean tree and checks it again after the run.
  */
 async function runAttempt<T>(
-  request: AttemptTerms, read: Extract<CheckoutRead, { kind: 'observed' }>, body: (session: CheckSession) => Promise<T>,
+  request: AttemptTerms, read: Extract<CheckoutRead, { kind: 'observed' }>, body: (session: CheckSession, legs: LegObservation[]) => Promise<T>,
 ): Promise<{ readonly value: T; readonly observation: CheckObservation }> {
   const legs: LegObservation[] = [];
   const timeoutMs = legTimeout(request.legTimeoutMs);
@@ -583,10 +585,10 @@ async function runAttempt<T>(
     const source = { checkout: read.checkout, gitDir: read.gitDir, repository: read.repository, head: read.head, reads: read.reads.observer.reads };
     value = await withDisposableCopy(source, (copy) => {
       root = copy;
-      return body(liveSession(request.plan, copy, read.checkout, timeoutMs, { GIT_CEILING_DIRECTORIES: dirname(copy) }, legs));
+      return body(liveSession(request.plan, copy, read.checkout, timeoutMs, { GIT_CEILING_DIRECTORIES: dirname(copy) }, legs), legs);
     });
   } else {
-    value = await body(liveSession(request.plan, read.checkout, read.checkout, timeoutMs, {}, legs));
+    value = await body(liveSession(request.plan, read.checkout, read.checkout, timeoutMs, {}, legs), legs);
   }
   const unchanged = await cleanAt(read);
   return { value, observation: { version: 1, root, legs, tree: unchanged ? 'unchanged' : 'changed' } };
@@ -613,6 +615,7 @@ export const runApprovedCheck: CheckExecutor = async <T>(request: ApprovedCheckR
   const dirty = await closedListingTreeRefusal(read.reads.observer.reads, read.gitDir, read.checkout, read.head);
   if (dirty !== undefined) return { kind: 'refused', reason: dirty };
   const requestKey = verificationValueDigest({
+    ...(request.baseline === undefined ? {} : { baseline: request.baseline }),
     version: 1, operation: request.operation, operationId: request.integration?.attempt ?? operationId, streamId: request.streamId ?? null,
     ...(request.phaseAttemptId === undefined ? {} : { phaseAttemptId: request.phaseAttemptId }), taskId: request.taskId ?? null, checkout: read.checkout, repository: read.repository, head: read.head,
     base: request.coordinate?.diffBaseCommit ?? null, blockers: request.coordinate?.blockers.map(blocker => blocker.headCommit) ?? [],
@@ -647,7 +650,39 @@ export const runApprovedCheck: CheckExecutor = async <T>(request: ApprovedCheckR
     const nonce = randomUUID();
     const won = backend.bindSegmentInput(keys.claim(attempt + 1), canonicalJson({ version: 1, attempt: attempt + 1, pid: process.pid, nonce }));
     if (AttemptClaim.parse(JSON.parse(won)).nonce !== nonce) throw new HostedAdequacyPending('Another run claimed this attempt of the check.');
-    const { value, observation } = await runAttempt(request, read, body);
+    const { value, observation } = await runAttempt(request, read, (session, sessionLegs) => {
+      if (request.workspace !== 'checkout') return body(session);
+      let index = 0;
+      return body({ ...session, async run(leg) {
+        const position = index++;
+        const key = `local-check:${requestKey}:leg:${position}:${verificationValueDigest(leg)}`;
+        const saved = backend.lookupSegmentInput(key);
+        if (saved !== undefined) {
+          const binding = ObservationBinding.parse(JSON.parse(saved));
+          const checkpoint = CheckObservation.parse(JSON.parse((await request.eventStore.bundleStore.resolve(binding.digest)).toString()));
+          const prior = checkpoint.legs[position];
+          if (!prior || checkpoint.root !== session.root || checkpoint.tree !== 'unchanged'
+            || verificationJson(checkpoint.legs.slice(0, position)) !== verificationJson(sessionLegs)) {
+            throw new HostedAdequacyPending('The saved check prefix differs from this run.');
+          }
+          if (verificationJson(prior.argv) !== verificationJson(legArgv(request.plan, leg))) {
+            throw new HostedAdequacyPending('The checkpoint differs from the approved leg.');
+          }
+          sessionLegs.push(prior);
+          return prior;
+        }
+        backend.bindSegmentInput(key + ':started', canonicalJson({ attempt: attempt + 1, position }));
+        const result = await session.run(leg);
+        if (!await cleanAt(read)) return result;
+        if (request.baseline && leg.leg === 0 && result.end === 'exited' && result.exitCode !== 0) {
+          const inherited = await compareBase(request, read, result);
+          if (inherited) result.inherited = inherited;
+        }
+        const digest = await request.eventStore.bundleStore.put(Buffer.from(canonicalJson({ version: 1, root: session.root, legs: sessionLegs, tree: 'unchanged' })));
+        backend.bindSegmentInput(key, canonicalJson({ version: 1, digest }));
+        return result;
+      } });
+    });
     const digest = await request.eventStore.bundleStore.put(Buffer.from(canonicalJson(observation), 'utf8'));
     backend.bindSegmentInput(keys.result(attempt + 1), canonicalJson({ version: 1, digest }));
     return observation.tree === 'changed' ? { kind: 'refused', reason: CHANGED_TREE_REASON }
@@ -677,4 +712,67 @@ export async function runStandaloneCheck<T>(request: StandaloneCheckRequest, bod
   if (read.kind === 'refused') return read;
   const legs: LegObservation[] = [];
   return { kind: 'ran', value: await body(liveSession(request.plan, read.checkout, read.checkout, legTimeout(request.legTimeoutMs), {}, legs)) };
+}
+
+/** Only complete named failures qualify. Never infer identity from counts or a red exit. */
+export function failureNames(stdout: string, root: string): string[] | undefined {
+  const dotnet = [...stdout.matchAll(/^\s*Failed (.+?) \[[^\r\n\]]+\]\s*$/gm)].map(match => match[1] ?? '');
+  const summaries = [...stdout.matchAll(/^Failed!\s+- Failed:\s*(\d+),\s+Passed:.*Total:\s*\d+.*$/gm)];
+  if (summaries.length === 1 && dotnet.length && dotnet.length === Number(summaries[0]?.[1])
+    && new Set(dotnet).size === dotnet.length && !/\berror [A-Z]+\d+|aborted|crashed/i.test(stdout)) return dotnet.sort();
+  const report = z.object({
+    numFailedTests: z.number().int().positive(), numFailedTestSuites: z.number().int().positive(),
+    testResults: z.array(z.object({
+      name: z.string().min(1), status: z.string(),
+      assertionResults: z.array(z.object({ status: z.string(), fullName: z.string().min(1) })),
+    })),
+  });
+  try {
+    const data = report.parse(JSON.parse(stdout));
+    const suites = data.testResults.filter(test => test.status === 'failed');
+    if (suites.length !== data.numFailedTestSuites) return undefined;
+    const names = new Set<string>();
+    for (const suite of suites) {
+      const failed = suite.assertionResults.filter(test => test.status === 'failed');
+      if (!failed.length) return undefined;
+      const file = suite.name.startsWith(root + '/') ? suite.name.slice(root.length + 1) : suite.name;
+      for (const test of failed) names.add(JSON.stringify([file, test.fullName]));
+    }
+    return names.size === data.numFailedTests ? [...names].sort() : undefined;
+  } catch { return undefined; }
+}
+
+async function compareBase(request: ApprovedCheckRequest, read: Extract<CheckoutRead, { kind: 'observed' }>,
+  result: LegObservation): Promise<LegObservation['inherited']> {
+  const baseline = request.baseline;
+  if (!baseline || result.stderr.trim()) return undefined;
+  const failures = failureNames(result.stdout, read.checkout);
+  if (!failures) return undefined;
+  const backend = request.eventStore.getAppender().ensureSqliteBackendSync();
+  const key = 'suite-base:' + verificationValueDigest({ baseline, profile: request.profileDigest, argv: result.argv,
+    repository: read.repository, stream: request.streamId ?? null });
+  let stored = backend.lookupSegmentInput(key);
+  if (!stored) {
+    const source = { checkout: read.checkout, gitDir: read.gitDir, repository: read.repository,
+      head: baseline.base, isolateModules: baseline.setup !== undefined, reads: read.reads.observer.reads };
+    stored = await withDisposableCopy(source, async root => {
+      const run = async (argv: readonly string[]) => {
+        const program = await resolveProgram(argv[0] ?? '', root);
+        if (program.kind !== 'resolved') return undefined;
+        return spawnLeg(program.path, argv, root, legTimeout(request.plan.legs[0]?.timeout), { GIT_CEILING_DIRECTORIES: dirname(root) });
+      };
+      if (baseline.setup && (await run(baseline.setup))?.exitCode !== 0) return undefined;
+      const leg = await run(result.argv);
+      if (leg?.end !== 'exited') return undefined;
+      const digest = await request.eventStore.bundleStore.put(Buffer.from(canonicalJson({ root, leg })));
+      return backend.bindSegmentInput(key, canonicalJson({ version: 1, digest }));
+    });
+  }
+  if (!stored) return undefined;
+  const { digest } = ObservationBinding.parse(JSON.parse(stored));
+  const prior = z.object({ root: z.string(), leg: LegObservation }).parse(
+    JSON.parse((await request.eventStore.bundleStore.resolve(digest)).toString()));
+  const names = failureNames(prior.leg.stdout, prior.root);
+  if (prior.leg.stderr.trim() || prior.leg.exitCode !== result.exitCode || !names || !failures.every(name => names.includes(name))) return undefined;
+  return { base: baseline.base, evidence: digest.value, failures };
 }

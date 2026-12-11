@@ -164,7 +164,7 @@ function isCleanPass(drift: ContractDriftResult): boolean {
  * Else the legs run in the local executor, in a disposable copy of the exact head, and the merge base reads the live checkout.
  * A run that runs no leg starts no executor.
  */
-async function runDrift(
+export async function runDrift(
   args: ContractDriftHandlerArgs, repoRoot: string, baseRef: string, eventStore: EventStore, executor: CheckExecutor,
 ): Promise<ContractDriftResult | ToolResult> {
   const profile = profileOf(args, repoRoot);

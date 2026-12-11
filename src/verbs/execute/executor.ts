@@ -842,6 +842,7 @@ function blockingGateRefusal(leaf: CompiledLeaf, result: ToolResult): string | u
   if (readGateSkipDescriptor(result) !== undefined || carrier.disposition === 'advisory-skip') {
     return undefined;
   }
+  if (carrier.discriminant === 'timed-out') return `leaf '${leaf.action}' timed-out before it returned a verdict`;
   const verdict = ['passed: false'];
   if (typeof carrier.disposition === 'string') verdict.push(`disposition '${carrier.disposition}'`);
   if (typeof carrier.discriminant === 'string') verdict.push(`discriminant '${carrier.discriminant}'`);

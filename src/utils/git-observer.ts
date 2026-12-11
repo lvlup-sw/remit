@@ -448,18 +448,33 @@ export async function createGitObserver(executable: string) {
       await reads.requireCommit(selected.gitDir, selected.checkout, base);
       return reads.policyDiff(selected.gitDir, selected.checkout, base, head, paths);
     }),
-    nameStatus: (input: Parameters<typeof identity>[0], base: string, head: string) => observe(async () => {
+    nameStatus: (input: Parameters<typeof identity>[0], base: string, head: string, tasks: readonly string[] = []) => observe(async () => {
       commitId(base); commitId(head);
       const selected = await identity(input);
       if (selected.head !== head) throw new Error('Registered head differs from the selected commit');
       await reads.requireCommit(selected.gitDir, selected.checkout, base);
       await reads.ancestry(selected.gitDir, selected.checkout, base, head);
       const diff = await reads.nameStatus(selected.gitDir, selected.checkout, base, head);
+      const own = new Set((await reads.featurePaths(selected.gitDir, selected.checkout, base, head)).split('\0'));
+      for (const task of new Set(tasks)) {
+        if (task === head) continue;
+        commitId(task);
+        await reads.ancestry(selected.gitDir, selected.checkout, base, task);
+        await reads.ancestry(selected.gitDir, selected.checkout, task, head);
+        for (const path of (await reads.featurePaths(selected.gitDir, selected.checkout, base, task)).split('\0')) own.add(path);
+      }
+      const fields = diff.split('\0');
+      if (fields.pop() !== '' || fields.length % 2) throw new Error('Malformed changed paths');
+      let feature = '';
+      for (let i = 0; i < fields.length; i += 2) {
+        const file = fields[i + 1];
+        if (file && own.has(file)) feature += `${fields[i]}\0${file}\0`;
+      }
       const current = await identity(input);
       if (current.head !== head || current.gitDir !== selected.gitDir || current.repository !== selected.repository) {
         throw new Error('Registered checkout changed during the immutable diff');
       }
-      return diff;
+      return feature;
     }),
     treePaths: (input: { readonly checkout: string; readonly repository: string }, head: string) =>
       observe(async () => (await regularFiles(input, head)).files),

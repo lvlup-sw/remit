@@ -340,6 +340,10 @@ export async function createConstrainedGitReads(executable: string) {
       '-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short',
       constrainedCommitId(base), constrainedCommitId(head), '--', ...paths.map(file => `:(literal)${file}`),
     ]),
+    featurePaths: (gitDir: string, checkout: string, base: string, head: string) => run(gitDir, checkout, [
+      'log', '--first-parent', '--diff-merges=combined', '--format=', '--name-only', '-z', '--no-renames',
+      '--no-ext-diff', '--no-textconv', `${constrainedCommitId(base)}..${constrainedCommitId(head)}`, '--',
+    ]),
     nameStatus: (gitDir: string, checkout: string, base: string, head: string) => run(gitDir, checkout, [
       'diff', '--name-status', '-z', '--no-ext-diff', '--no-textconv', '--no-renames',
       constrainedCommitId(base), constrainedCommitId(head), '--',

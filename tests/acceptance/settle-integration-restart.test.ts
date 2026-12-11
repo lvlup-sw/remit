@@ -1,6 +1,6 @@
 // @oracle-sources: real Git merges on the integration branch observed by the constrained observer, the local check executor that runs the suite at the observed tip, a suite log outside the checkout, and SQLite claims and bindings read directly
 /**
- * A settlement attempt that stops after its suite leg commits nothing. After a restart of the store, the same call runs the suite once more and admits.
+ * A settlement attempt that stops after its suite leg commits nothing. After a restart of the store, the same call uses the saved suite leg and admits.
  * The case prepares a typed plan through the public prepare handler with an approved plan.
  * Settle runs the suite at the observed tip in its own local executor, in the integration checkout of the capsule scope.
  * The suite appends the tip that it saw to a log outside the checkout, so the case counts each suite run.
@@ -83,6 +83,7 @@ function config(suite: boolean): string {
  */
 const COMMAND = [
   "const fs=require('node:fs');const cp=require('node:child_process');",
+  "if(process.argv[2]==='static'&&fs.existsSync('FAIL-STATIC'))process.exit(1);",
   "if(process.argv[2]==='integration'){",
   "const log=process.env.FIXTURE_SUITE_LOG;if(log)fs.appendFileSync(log,cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()+'\\n');",
   "const queue=process.env.FIXTURE_SUITE_ACTIONS;",
@@ -180,12 +181,22 @@ async function fixture(edges: Readonly<Record<string, readonly string[]>>, optio
 function settled(rows: readonly { readonly type: string }[]) { return rows.filter(row => row.type === 'execution.settled'); }
 
 describe('settlement of the integration tip', () => {
+  it('runs dependent checks provisionally and publishes no completion for them', async () => {
+    const f = await fixture({ root: [], child: ['root'] });
+    await f.repo.commitIn('root', { 'FAIL-STATIC': 'yes' });
+    const result = await f.settle(['root', 'child'], 'provisional');
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(JSON.stringify(result.data)).toContain('Provisional on root');
+    expect(JSON.stringify(result.data)).toContain('check_static_analysis pass');
+    expect((await f.rows()).filter(row => row.type === 'task.completed')).toEqual([]);
+  }, 120000);
+
   /**
    * An attempt that stops after its suite leg and before its terminal observation commits nothing and stays incomplete.
-   * After a restart of the store, the same call finds the binding, records the attempt as incomplete, runs the suite once more and admits.
+   * After a restart of the store, the same call finds the binding, records the attempt as incomplete, uses the saved suite leg and admits.
    * A third call replays the receipt with no suite run.
    */
-  it('SettleIntegration_CrashAfterTheClaim_RunsTheIncompleteAttemptAgainAfterARestart', async () => {
+  it('SettleIntegration_CrashAfterTheClaim_ReusesTheFinishedLegAfterARestart', async () => {
     const f = await fixture({ root: [] });
     const tip = await f.land('root');
     crash.afterSuite = true;
@@ -200,10 +211,10 @@ describe('settlement of the integration tip', () => {
     const recovered = await f.settle(['root'], 'restart');
     expect(recovered.success, JSON.stringify(recovered)).toBe(true);
     expect(recovered.data).toMatchObject({ acceptedTasks: ['root'] });
-    expect(await f.suiteTips()).toEqual([tip, tip]);
+    expect(await f.suiteTips()).toEqual([tip]);
     expect(f.backend().lookupSegmentInput(f.attemptId('restart', tip, ['root']))).toBe(binding);
     expect(await f.settle(['root'], 'restart')).toEqual(recovered);
-    expect(await f.suiteTips()).toEqual([tip, tip]);
+    expect(await f.suiteTips()).toEqual([tip]);
   }, 120000);
 
   it('refuses to resume bound task input when its claimed worktree disappears', async () => {

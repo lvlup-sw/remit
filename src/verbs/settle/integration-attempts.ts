@@ -23,7 +23,7 @@ import type { EventStore } from '../../events/store.js';
 import type { ToolResult } from '../../format.js';
 import { ContentDigestV1Schema } from '../../workflow/admission/types.js';
 import type { VerificationProfile } from '../../workflow/verification/profile.js';
-import { integrationSuitePlan } from '../gates/check-integration-suite.js';
+import { integrationSuitePlan, judgeSuiteLeg } from '../gates/check-integration-suite.js';
 import { HostedAdequacyPending, hostedPendingResult } from '../gates/gate-runner.js';
 import { NO_EXIT_STATUS, interpretReducedIntegration, runIntegrationSuite, type RunIntegrationSuiteResult } from '../pure/integration-suite.js';
 import { resolveWorkflowState } from '../resolve-state.js';
@@ -84,6 +84,7 @@ export interface IntegrationAttemptTerms {
   readonly tip: string;
   readonly heads: readonly string[];
   readonly preparedDigest: string;
+  readonly capsuleVersion?: number;
   readonly scope: CapsuleScope;
   readonly profile: VerificationProfile;
   /** The one base commit of the capsule tasks. A pull-request validation leg gets it for `@baseCommit@`. */
@@ -97,7 +98,7 @@ export interface IntegrationAttemptTerms {
  * `refused` is a refusal of the executor or a binding that differs. `pending` is a running or interrupted attempt. Neither of them commits.
  */
 export type IntegrationAttemptOutcome =
-  | { readonly kind: 'passed'; readonly attemptBinding: string; readonly evidenceDigest: string }
+  | { readonly kind: 'passed'; readonly inherited?: string; readonly attemptBinding: string; readonly evidenceDigest: string }
   | { readonly kind: 'failed'; readonly attemptBinding: string; readonly evidenceDigest: string; readonly message: string }
   | { readonly kind: 'refused'; readonly result: ToolResult }
   | { readonly kind: 'pending'; readonly result: ToolResult };
@@ -261,10 +262,13 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
     ran = await executor({
       eventStore: terms.eventStore, operation: 'integration-suite', streamId: terms.streamId, plan: settleIntegrationPlan(terms.profile),
       profileDigest: contentDigest(terms.profile), checkout: terms.scope.checkout, workspace: 'checkout',
+      ...(terms.baseCommit && terms.capsuleVersion !== undefined ? {
+        baseline: { base: terms.baseCommit, capsule: String(terms.capsuleVersion),
+          ...(terms.profile.setup?.state === 'resolved' ? { setup: terms.profile.setup.argv } : {}) },
+      } : {}),
       integration: { ref: terms.ref, tip: terms.tip, attempt: attemptId },
     }, async (session): Promise<AttemptVerdicts> => {
-      const run = commandResultOf(await session.run({ leg: 0 }));
-      const suite = runIntegrationSuite({ repoRoot: terms.scope.checkout, integration, runCommand: () => run });
+      const suite = judgeSuiteLeg(terms.scope.checkout, integration, await session.run({ leg: 0 }));
       if (!suite.passed || suite.verdict !== 'pass') return { suite };
       return { suite, ...await runPrValidation(terms, session) };
     });
@@ -276,7 +280,8 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   const verdict = ran.value.suite;
   const message = verdict.passed && verdict.verdict === 'pass' ? prValidationMessage(terms.tip, ran.value) : failureMessage(terms.tip, verdict);
   const outcome: IntegrationAttemptOutcome = message === undefined
-    ? { kind: 'passed', attemptBinding: attemptId, evidenceDigest: ran.observation }
+    ? { kind: 'passed', attemptBinding: attemptId, evidenceDigest: ran.observation,
+      ...(verdict.discriminant === 'inherited' && verdict.reason ? { inherited: verdict.reason } : {}) }
     : { kind: 'failed', attemptBinding: attemptId, evidenceDigest: ran.observation, message };
   return { outcome, binding };
 }
