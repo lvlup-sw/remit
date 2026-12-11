@@ -50,6 +50,14 @@ function isObjectId(value: string): boolean {
 /** A section header that loads another file or turns on a repository extension. Git starts a section at any `[`, also after another header on one line. */
 const LOADING_HEADER = /\[\s*(?:include|includeif|extensions)\b/i;
 
+/** A whole-line comment. Git ignores the line, so a header word in it loads nothing. */
+const COMMENT_LINE = /^[ \t]*[#;]/u;
+
+/** True when the line holds a loading header outside a whole-line comment. */
+function loadsFile(line: string): boolean {
+  return !COMMENT_LINE.test(line) && LOADING_HEADER.test(line);
+}
+
 /** The one extensions header line that the observational policy accepts in the common config. */
 const EXTENSIONS_HEADER_LINE = /^[ \t]*\[extensions\][ \t]*$/i;
 
@@ -76,7 +84,7 @@ function configRefusal(file: string, section: string, key?: string): Error {
 
 /** Refuse a config file that holds a loading header at any position. The refusal names the file and the section. */
 function refuseLoadingHeaders(config: string, file: string): void {
-  const line = config.split(/\r?\n/).find((entry) => LOADING_HEADER.test(entry));
+  const line = config.split(/\r?\n/).find((entry) => loadsFile(entry));
   if (line !== undefined) throw configRefusal(file, sectionOf(line.slice(line.search(LOADING_HEADER))));
 }
 
@@ -89,7 +97,7 @@ function commonConfigWorktreeFlag(config: string, file: string): boolean {
   const lines = config.split(/\r?\n/);
   let accepted: number | undefined;
   for (const [index, line] of lines.entries()) {
-    if (!LOADING_HEADER.test(line)) continue;
+    if (!loadsFile(line)) continue;
     if (accepted !== undefined || !EXTENSIONS_HEADER_LINE.test(line)) throw configRefusal(file, sectionOf(line.slice(line.search(LOADING_HEADER))));
     accepted = index;
   }
@@ -164,7 +172,7 @@ async function locateStorage(input: { readonly checkout: string; readonly reposi
   if (policy === 'strict') {
     if (shallowFile?.trim()) {
       throw new Error('Unsupported object storage or shallow ancestry: the repository is a shallow clone. '
-        + 'Run git fetch --unshallow in the checkout, or git fetch --deepen=<n> until the base commit is reachable, then try again.');
+        + 'Run git fetch --unshallow in the checkout, then try again.');
     }
     return { checkout, repository, gitDir, shallow: [], worktreeConfig };
   }

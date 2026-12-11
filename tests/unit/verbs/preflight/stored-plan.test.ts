@@ -211,7 +211,21 @@ describe('validate-plan against a stored workflow', () => {
     expect(issues.map((item) => item.message)).toContain('The revision drops an acceptance check of task T-01.');
   });
 
-  /** An empty stream is a new workflow, so the plan has nothing stored to match. */
+  /** A new workflow whose plan supersedes its own unit fails before approval, as prepare refuses it. */
+  it('ANewWorkflow_SupersedingItsOwnUnit_FailsBeforeApproval', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'stored-plan-'));
+    tempDirs.push(dir);
+    const store = new EventStore(dir);
+    try {
+      const text = planText([task('T-01', { supersedes: ['feat-new#DR-1@1'] })]);
+      const issues = await storedPlanIssues(store, 'feat-new', REFERENCE, text);
+      expect(issues.map((item) => item.code)).toContain('SUPERSEDES_OWN_WORKFLOW');
+    } finally {
+      store.close();
+    }
+  });
+
+  /** An empty stream is a new workflow. A plan with no supersedes value has nothing stored to match. */
   it('AnEmptyStream_AddsNoFinding', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'stored-plan-'));
     tempDirs.push(dir);

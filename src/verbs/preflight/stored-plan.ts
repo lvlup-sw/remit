@@ -140,7 +140,7 @@ function projectRevisedCapsule(before: RemitCapsuleV1, snapshot: DesignRecordSna
     }];
   });
   const remaining = new Set(tasks.map((task) => task.taskId));
-  const files = tasks.flatMap((task) => [...(task.taskContext?.files ?? []), ...(task.taskContext?.testFiles ?? [])]);
+  const files = snapshot.tasks.flatMap((task) => [...task.files, ...task.testFiles]);
   const policy = before.settlementContract.invariantPolicy;
   const rules = (policy?.rules ?? []).filter((rule) => {
     if (rule.taskId !== undefined) return remaining.has(rule.taskId);
@@ -211,13 +211,12 @@ function dropIssue(flag: CapsuleDiffFlag): ValidatePlanIssue {
 
 /**
  * The pre-approval findings for a feature that the store holds.
- * An empty stream is a new workflow, so the plan has nothing stored to match.
+ * An empty stream is a new workflow. Its plan still gets the supersedes checks that prepare runs.
  */
 export async function storedPlanIssues(
   eventStore: EventStore, featureId: string, reference: string, text: string,
 ): Promise<ValidatePlanIssue[]> {
   const events = await eventStore.query(featureId);
-  if (events.length === 0) return [];
   const read = readDesignRecord(Buffer.from(text, 'utf8'), reference);
   if (read.kind === 'typed' && planSupersedesUnits(read.snapshot)) {
     await backfillDesignUnitsOf(eventStore, supersededFeatures(read.snapshot, featureId), eventStore.bundleStore);

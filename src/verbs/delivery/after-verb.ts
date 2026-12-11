@@ -6,6 +6,7 @@
 
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
 import type { ToolResult } from '../../format.js';
+import { isFeatureStream } from '../../dispatch/core/infra-streams.js';
 import { localRemitCommit, remitRefOf } from './git-ref.js';
 import { deliveryFor, handlePush, receiptOfRef } from './push.js';
 
@@ -58,7 +59,7 @@ export function outgoingWorkflows(repoRoot: string, store: { listStreams?: () =>
   if (typeof store.listStreams !== 'function' || typeof store.readEventChain !== 'function') return [];
   const found: OutgoingWorkflow[] = [];
   for (const featureId of store.listStreams()) {
-    if (!/^[a-z0-9-]+$/u.test(featureId)) continue;
+    if (!isFeatureStream(featureId) || !/^[a-z0-9-]+$/u.test(featureId)) continue;
     const report = outgoingOf(repoRoot, featureId, store.readEventChain(featureId));
     if (report.outgoing) found.push(report);
   }

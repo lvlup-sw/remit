@@ -51,13 +51,14 @@ export function trailerAdvisoryOf(findings: readonly TrailerFinding[]): TrailerA
 }
 
 /** The words of a trailer gap, including the commits and the exact flag. */
-export function trailerMessage(gap: { readonly base: string; readonly head: string; readonly commits: readonly string[]; readonly flag: string }): string {
+export function trailerMessage(gap: { readonly base: string; readonly head: string; readonly commits: readonly string[]; readonly flag: string; readonly unreadable?: true }): string {
+  if (gap.unreadable === true) return `TRAILER_MISSING: Git cannot read the commits from ${gap.base} to ${gap.head}, so their trailers are unchecked.`;
   return `TRAILER_MISSING: ${gap.commits.length} commit(s) from ${gap.base} to ${gap.head} do not carry ${gap.flag}. Commits: ${gap.commits.join(', ')}.`;
 }
 
 /**
  * The gap from `base` to `head` when a commit lacks `expected`, or undefined when every commit carries it.
- * A range that Git cannot read is not a gap.
+ * A range that Git cannot read gives a gap with `unreadable` set and no commits.
  */
 export function gapOfRange(
   repoRoot: string,
@@ -65,14 +66,14 @@ export function gapOfRange(
   head: string,
   expected: ReadonlySet<string>,
   flag: string,
-): { readonly base: string; readonly head: string; readonly commits: readonly string[]; readonly flag: string } | undefined {
+): { readonly base: string; readonly head: string; readonly commits: readonly string[]; readonly flag: string; readonly unreadable?: true } | undefined {
   try {
     const resolved = resolveCommit(repoRoot, head);
     const missing = commitsMissingCapsule(capsuleTrailersOf(repoRoot, base, resolved), expected);
     if (missing.length === 0) return undefined;
     return { base, head: resolved, commits: missing.map((entry) => entry.commit), flag };
   } catch (error) {
-    if (error instanceof GitRefError) return undefined;
+    if (error instanceof GitRefError) return { base, head, commits: [], flag, unreadable: true };
     throw error;
   }
 }

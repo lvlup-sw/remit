@@ -14,7 +14,7 @@ import type { DispatchContext } from '../../../../src/dispatch/core/dispatch.js'
 import { handleViewInspect } from '../../../../src/projections/views/lifecycle/inspect.js';
 import { deliveryOutgoing } from '../../../../src/verbs/doctor/checks/delivery-outgoing.js';
 import type { DoctorProbes } from '../../../../src/verbs/doctor/probes.js';
-import { finishDelivery, inspectDelivery, outgoingOf, pushRequested } from '../../../../src/verbs/delivery/after-verb.js';
+import { finishDelivery, inspectDelivery, outgoingOf, outgoingWorkflows, pushRequested } from '../../../../src/verbs/delivery/after-verb.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
@@ -42,6 +42,14 @@ async function repository(): Promise<string> {
 }
 
 describe('delivery after a verb', () => {
+  /** An infrastructure stream has no delivery ref, so it is never an outgoing workflow. */
+  it('OutgoingWorkflows_SkipsInfrastructureStreams', async () => {
+    const { dir } = await store();
+    const chain = [{ sequence: 1, rowHash: 'a'.repeat(64) }];
+    const found = await isolatedSync(() => outgoingWorkflows(dir, { listStreams: () => ['remit-doctor', 'my-feature'], readEventChain: () => chain }));
+    expect(found.map((entry) => entry.featureId)).toEqual(['my-feature']);
+  });
+
   /** The flag wins. Without a flag, on-settle pushes only settle and manual pushes neither verb. */
   it('PushRequested_FlagWinsOverTheRule', () => {
     expect(pushRequested('prepare', true, 'manual')).toBe(true);

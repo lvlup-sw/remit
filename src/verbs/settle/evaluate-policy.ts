@@ -75,6 +75,21 @@ async function boundedPolicyDiffs(
 }
 
 /**
+ * The pieces joined into as few diffs as fit under 512 KiB each, in order.
+ * A rule reads its records as one diff, so the join changes no verdict and keeps small task diffs to one record.
+ */
+function packedDiffs(pieces: readonly string[]): string[] {
+  const packed: string[] = [];
+  for (const piece of pieces) {
+    const last = packed.at(-1);
+    const joined = last === undefined ? undefined : wholeDiff([{ ids: [], diff: last }, { ids: [], diff: piece }]);
+    if (joined !== undefined && Buffer.byteLength(joined, 'utf8') <= MAX_INPUT_BYTES) packed[packed.length - 1] = joined;
+    else packed.push(piece);
+  }
+  return packed;
+}
+
+/**
  * The whole diff of one rule, from its recorded pieces.
  * Each piece holds whole file sections, so the joined text is the diff of every matched path.
  * A check reads the whole diff, so a `not`, an `any-of` or a count threshold keeps its meaning across pieces.
@@ -180,8 +195,8 @@ export async function evaluatePinnedPolicy(input: {
           if (records === undefined) {
             const pieces = matched.length === 0
               ? ['']
-              : (await Promise.all(pathsByTask(capsule, matched).map((group) =>
-                boundedPolicyDiffs(observer, identity, base, tip, group)))).flat();
+              : packedDiffs((await Promise.all(pathsByTask(capsule, matched).map((group) =>
+                boundedPolicyDiffs(observer, identity, base, tip, group)))).flat());
             if (evidence.inputs.length + pieces.length > MAX_EVIDENCE_INPUTS) {
               throw new Error(`The retained policy input needs more than ${MAX_EVIDENCE_INPUTS} diffs of at most 512 KiB each.`);
             }

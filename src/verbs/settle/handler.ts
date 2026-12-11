@@ -1522,11 +1522,11 @@ function repoOfClaim(call: SettlementCall, claim: SettlementClaim): string | und
 
 /**
  * The trailer gaps of the claimed tasks.
- * A gap blocks only when the checkout sets delivery.requireTrailers.
- * A range that Git cannot read is not a gap.
+ * A gap blocks only when the capsule checkout sets delivery.requireTrailers.
+ * A range that Git cannot read blocks under that setting and is no advisory gap without it.
  */
 function trailerCheckOf(call: SettlementCall): { readonly block: boolean; readonly findings: TrailerFinding[] } {
-  const repoRoot = call.ctx.cwd ?? process.cwd();
+  const repoRoot = call.inputs.capsule.settlementContract.scope?.checkout ?? call.ctx.cwd ?? process.cwd();
   const delivery = deliveryFor(repoRoot);
   const block = !('error' in delivery) && delivery.settings.requireTrailers;
   const digest = capsuleDigest(call.inputs.capsule);
@@ -1541,8 +1541,8 @@ function trailerCheckOf(call: SettlementCall): { readonly block: boolean; readon
     const repo = repoOfClaim(call, claim);
     if (base === undefined || head === undefined || repo === undefined) continue;
     const gap = gapOfRange(repo, base, head, expected, flag);
-    if (gap === undefined) continue;
-    findings.push({ taskId: claim.taskId, code: 'TRAILER_MISSING', ...gap, message: trailerMessage(gap) });
+    if (gap === undefined || (gap.unreadable === true && !block)) continue;
+    findings.push({ taskId: claim.taskId, code: 'TRAILER_MISSING', base: gap.base, head: gap.head, commits: gap.commits, flag: gap.flag, message: trailerMessage(gap) });
   }
   return { block, findings };
 }

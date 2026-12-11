@@ -110,6 +110,9 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
   if ('error' in delivery) return refusal('CONFIG_INVALID', delivery.error);
   const remote = parsed.data.remote ?? delivery.settings.remote;
   const published = publicRemoteOf(repoRoot, remote);
+  if (parsed.data.delete === true) {
+    return deleteWorkflowRef(ctx, featureId, repoRoot, remote, published, dryRun, parsed.data.discardUnpushed === true);
+  }
   const built = await buildReceipt(ctx, featureId, { requireSettlement: false });
   if (built.kind === 'absent') return { success: true, data: { featureId, workflowExists: false, pushed: false }, _meta: { workflowExists: false } };
   if (built.kind === 'refused') return refusal(built.code, built.message);
@@ -124,9 +127,6 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
     } catch (error) {
       return refusal('CUSTODY_CORRUPT', `The bundle ${digest} is missing or does not match its digest: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }
-  if (parsed.data.delete === true) {
-    return deleteWorkflowRef(ctx, featureId, repoRoot, remote, published, dryRun, parsed.data.discardUnpushed === true);
   }
   const claimBytes = claimFileBytes(ctx.eventStore.getReadBackend().readWorkflowClaims?.(featureId) ?? { claims: [], inputs: [] });
   if (claimBytes !== undefined) files.push({ path: CLAIMS_FILE, bytes: claimBytes });

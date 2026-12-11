@@ -188,7 +188,7 @@ describe('constrained Git structural reader', () => {
     await writeFile(join(f.repository, 'shallow'), `${f.base}\n`);
     const outcome = await f.observer.checkout(f.input);
     expect(outcome).toMatchObject({ kind: 'refused', reason: expect.stringContaining('git fetch --unshallow') });
-    expect(outcome).toMatchObject({ reason: expect.stringContaining('git fetch --deepen=<n>') });
+    expect(outcome).toMatchObject({ reason: expect.not.stringContaining('--deepen') });
     await rm(join(f.repository, 'shallow'));
     expect((await f.observer.checkout(f.input)).kind).toBe('observed');
   });
@@ -214,6 +214,8 @@ describe('constrained Git structural reader', () => {
         kind: 'refused', reason: expect.stringMatching(new RegExp(`config\\.worktree sets section \\[${section}\\]`)),
       });
     }
+    await writeFile(worktreeFile, Buffer.concat([kept, Buffer.from('# see [include] in the docs\n; [extensions] stays off\n')]));
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
     await writeFile(worktreeFile, kept);
     expect((await f.observer.checkout(f.input)).kind).toBe('observed');
   });

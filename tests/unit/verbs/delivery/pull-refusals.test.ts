@@ -186,7 +186,7 @@ describe('delivery refusal inputs', () => {
   it('PublicRemote_DropsUserinfo', async () => {
     const { repo } = await repository();
     expect(await isolatedSync(() => publicRemoteOf(repo, 'https://user:secret@example.test/repo.git'))).toEqual({
-      remote: 'https://user:secret@example.test/repo.git',
+      remote: 'https://example.test/repo.git',
       remoteUrl: 'https://example.test/repo.git',
     });
     const named = await isolatedSync(() => publicRemoteOf(repo, 'origin'));

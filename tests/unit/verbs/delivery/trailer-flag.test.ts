@@ -13,9 +13,10 @@ import { encodePreparedBundle, type PreparedBundleV1 } from '../../../../src/con
 import { EventStore } from '../../../../src/events/store.js';
 import type { DispatchContext } from '../../../../src/dispatch/core/dispatch.js';
 import { handlePush } from '../../../../src/verbs/delivery/push.js';
+import { gapOfRange, trailerMessage } from '../../../../src/verbs/delivery/trailers.js';
 import { trailerFlagOf } from '../../../../src/workflow/capsule/capsule-trailer.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
-import { execFileAsync } from '../../../../tools/test-helpers/spawn.js';
+import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 
 const TIME = '2026-12-10T00:00:00.000Z';
@@ -61,6 +62,14 @@ async function seeded(trailer: boolean): Promise<{ repo: string; ctx: DispatchCo
 }
 
 describe('capsule trailer flag', () => {
+  /** A range that Git cannot read is no clean range. It gives a gap with no commits, and its message says the trailers are unchecked. */
+  it('GapOfRange_AnUnreadableRange_IsNoCleanRange', async () => {
+    const dir = makeTempDir('trailer-unreadable-'); close.push(() => rmrfAsync(dir));
+    const gap = await isolatedSync(() => gapOfRange(dir, 'a'.repeat(40), 'b'.repeat(40), new Set(['c'.repeat(64)]), 'flag'));
+    expect(gap).toMatchObject({ unreadable: true, commits: [] });
+    if (gap !== undefined) expect(trailerMessage(gap)).toContain('unchecked');
+  });
+
   /** A head whose commit has no trailer refuses before any ref is written. */
   it('PushHead_ACommitWithoutTheTrailer_WritesNoRef', async () => {
     const seededRepo = await seeded(false);

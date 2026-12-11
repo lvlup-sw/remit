@@ -119,8 +119,40 @@ describe('evaluatePinnedPolicy', () => {
     expect(judged.failure).toBeUndefined();
     expect(calls.every((count) => count === 1)).toBe(true);
     expect(judged.evidence?.results.map((result) => result.outcome)).toEqual(['passed', 'passed']);
-    expect(judged.evidence?.inputs).toHaveLength(2);
+    expect(judged.evidence?.inputs).toHaveLength(1);
     expect(judged.evidence?.inputs.every((input) => Buffer.byteLength(input.diff) <= MAX_INPUT_BYTES)).toBe(true);
+  });
+
+  /** Small task diffs share one record, so 33 rules over distinct pairs of 12 files stay under the 64-record cap. */
+  it('EvaluatePolicy_ManySmallTaskDiffs_PackIntoFewRecords', async () => {
+    const files = Array.from({ length: 12 }, (_item, index) => `src/f${index}.ts`);
+    const pairs: string[][] = [];
+    for (let left = 0; left < files.length && pairs.length < 33; left += 1) {
+      for (let right = left + 1; right < files.length && pairs.length < 33; right += 1) pairs.push([files[left] ?? '', files[right] ?? '']);
+    }
+    const capsule = capsuleOf(
+      files.map((file, index) => taskOf(`task-${index}`, [file])),
+      pairs.map((pair, index) => rule(`P-${index}`, pair)),
+      false,
+    );
+    const judged = await evaluatePinnedPolicy({
+      capsule,
+      claim,
+      localOperator: false,
+      gitPath: 'git',
+      scope: SCOPE,
+      ref: 'feature/policy',
+      base: 'a'.repeat(40),
+      tip: 'b'.repeat(40),
+      phase: 'review',
+      readGit: {
+        nameStatus: async () => ({ kind: 'observed', value: namesOf(files) }),
+        policyDiff: async (_identity, _base, _tip, paths) => ({ kind: 'observed', value: paths.map((file) => `+ ok ${file}\n`).join('') }),
+      },
+    });
+    expect(judged.failure).toBeUndefined();
+    expect(judged.evidence?.results.map((result) => result.outcome)).toEqual(pairs.map(() => 'passed'));
+    expect(judged.evidence?.inputs).toHaveLength(33);
   });
 
   /**

@@ -262,7 +262,7 @@ export function commitsMissingCapsule(commits: readonly CommitTrailers[], expect
  */
 export function publicRemoteOf(repoRoot: string, remote: string): { readonly remote: string; readonly remoteUrl: string } {
   const raw = /^[a-z][a-z0-9+.-]*:\/\//iu.test(remote) ? remote : remoteUrlOf(repoRoot, remote);
-  return { remote, remoteUrl: redactUserinfo(raw ?? remote) };
+  return { remote: redactUserinfo(remote), remoteUrl: redactUserinfo(raw ?? remote) };
 }
 
 /** The URL of a configured remote, or undefined when Git cannot read it. */

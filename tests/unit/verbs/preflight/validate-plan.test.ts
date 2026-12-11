@@ -70,6 +70,13 @@ function buildDesign(options: {
 }
 
 describe('stateless pre-approval validator (validate-plan, P4a)', () => {
+  /** A route file with brackets in its name is an exact path, not a pattern. */
+  it('ValidatePlan_ABracketedRouteFile_IsAnExactPath', () => {
+    const draft = buildDesign({ tasks: [baseTask({ files: ['src/routes/[id].ts'] })] });
+    const result = validatePlanBytes(Buffer.from(draft, 'utf8'), 'draft.md');
+    expect(result.issues.filter((issue) => issue.code === 'FILE_ENTRY_NOT_EXACT')).toEqual([]);
+  });
+
   /** A directory or a pattern in files or testFiles fails before approval, and the repair states what each list changes. */
   it('ValidatePlan_ADirectoryOrPatternEntry_FailsBeforeApproval', async () => {
     const draft = buildDesign({ tasks: [baseTask({ files: ['src/feature/', 'src/kept.ts'], testFiles: ['tests/**/*.test.ts'] })] });

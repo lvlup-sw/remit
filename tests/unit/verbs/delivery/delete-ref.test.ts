@@ -64,6 +64,19 @@ describe('leased delete', () => {
     expect(seeded.events.getReadBackend().readEventChain?.(seeded.featureId)?.length).toBeGreaterThan(0);
   });
 
+  /** A store with no row of the workflow still deletes the remote ref. It needs no receipt and no bundle. */
+  it('Delete_FromAnEmptyStore_RemovesTheRef', async () => {
+    const seeded = await pushed();
+    const state = makeTempDir('delete-ref-empty-'); close.push(() => rmrfAsync(state));
+    const events = new EventStore(state); await events.initialize(); close.push(() => events.close());
+    const ctx = { stateDir: state, eventStore: events, cwd: seeded.repo, enableTelemetry: false } as DispatchContext;
+    const result = await handlePush({ featureId: seeded.featureId, repoRoot: seeded.repo, remote: 'origin', delete: true }, ctx);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data).toMatchObject({ deleted: true, workflowExists: false });
+    expect(await git(seeded.repo, 'ls-remote', 'origin', `refs/remit/${seeded.featureId}`)).toBe('');
+  });
+
   /** A local row the remote receipt does not hold blocks the delete. */
   it('Delete_UnpushedLocalRows_RefusesAhead', async () => {
     const seeded = await pushed();

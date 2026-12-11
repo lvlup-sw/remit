@@ -188,8 +188,8 @@ function inspectMarkdownSpans(
   return { byteSpans, issues };
 }
 
-/** A path that holds a glob character. Settle compares exact paths, so such an entry matches no changed file. */
-const GLOB_CHARACTER = /[*?[\]{}]/u;
+/** A path that holds a glob character. Settle compares exact paths, so such an entry matches no changed file. A bracket stays literal, because route files such as `[id].ts` use it. */
+const GLOB_CHARACTER = /[*?{}]/u;
 
 /**
  * Report each `files` or `testFiles` entry that is not one exact file path.
