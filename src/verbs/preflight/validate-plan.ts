@@ -4,7 +4,7 @@
  * Checks Markdown heading boundaries, including fenced `remit-plan-v1` blocks bleeding into the last section.
  * Also validates `CheckDomain` limits, `tier: 'fork'` explicit-answer rules, boundary limit coverage, and `testFiles` against `.remit.yml`.
  * When the plan names a featureId, the check reads that workflow.
- * It reports a changed approved unit, a refused supersedes value, a dropped check, and a task that lists more than 64 files.
+ * It reports a changed approved unit, a refused supersedes value, a dropped check, and a task over the 64-path caps.
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
@@ -49,7 +49,7 @@ export {
   type ValidatePlanOutput,
 };
 
-/** A task lists at most this many files. testFiles do not count. The capsule schema uses the same limit. */
+/** A task lists at most this many paths in files, and at most this many in testFiles. The capsule schema uses the same limits. */
 const MAX_TASK_FILES = 64;
 
 /** Optional test seams for `validate-plan`. */
@@ -331,14 +331,17 @@ export function validatePlanBytes(
   });
 
   for (const task of snapshot.tasks) {
-    if (task.files.length > MAX_TASK_FILES) {
+    for (const [field, list] of [['files', task.files], ['testFiles', task.testFiles]] as const) {
+      if (list.length <= MAX_TASK_FILES) continue;
       issues.push({
         code: 'TASK_FILE_CAP',
         severity: 'error',
         unitId: task.id,
         span: task.span,
-        message: `Task ${task.id} lists ${task.files.length} files. A task lists at most ${MAX_TASK_FILES} files.`,
-        fix: `Move test paths into testFiles, or split task ${task.id}. testFiles do not count toward the ${MAX_TASK_FILES} file cap.`,
+        message: `Task ${task.id} lists ${list.length} paths in ${field}. A task lists at most ${MAX_TASK_FILES} paths in files and at most ${MAX_TASK_FILES} in testFiles.`,
+        fix: field === 'files'
+          ? `Move test paths from files into testFiles, which has its own cap of ${MAX_TASK_FILES}, or split task ${task.id}.`
+          : `Split task ${task.id}, so that each task lists at most ${MAX_TASK_FILES} test paths.`,
       });
     }
   }
