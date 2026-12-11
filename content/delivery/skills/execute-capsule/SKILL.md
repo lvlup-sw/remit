@@ -29,6 +29,8 @@ The answer holds the task, the text of each requirement that the task implements
 
 The task context carries the decisions of the design plan. `taskContext.boundKnowledge.decisions` holds the knowledge files of `adrRefs`, then each `approved` and `answered` decision that reaches the task, with its digest. `taskContext.boundKnowledge.rationale` also inlines `[AUTHORITATIVE DECISION OVERRIDE — SUPERSEDES CONFLICTING PROSE]` blocks with `(input -> expected | frame)` contrast tables for each authoritative ruling. `taskContext.boundKnowledge.delegatedChoices` holds each `delegated` point, after the delegated decisions of the authority. Do not copy decisions from the design file. The one exception is a decision that `decisions.unbound` of the receipt names for a task: the capsule holds no room for it, so copy its entry from the `decisions` list of the approved plan into the packet of that task. The worker states each delegated point that it chose in its own rationale entry, with the point ID in `decision`, `implementation-approach` in `delegatedDecision`, and a statement that starts with the point id, for example `D-3: a hash set holds the seen ids`.
 
+Give each task a **worktree of its own**. Create it from the pinned base with `git worktree add -b <task-branch> <task-path> <baseCommit>` before the worker starts. Settle refuses a batch in which two claims, or a claim and an earlier completion, name the same worktree, and it refuses a claim in the integration checkout itself.
+
 File paths in a packet are **relative to the worktree** (for example `src/foo.ts`). Never give an absolute path into the parent repository, and never give a `..` path that escapes the worktree root. Either one writes into the main worktree.
 
 
