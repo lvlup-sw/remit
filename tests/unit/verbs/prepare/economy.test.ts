@@ -28,6 +28,7 @@ import {
 import {
   PREPARE_ECONOMY_BUDGET_TOKENS,
   summarizePreparedCapsuleReceipt,
+  unresolvedTermsOf,
   type PreparedCapsuleReceiptSummary,
 } from '../../../../src/verbs/prepare/economy.js';
 import { fixtureStageKernel } from '../../../helpers/capsule/stage-kernel.js';
@@ -145,6 +146,26 @@ function dispatchedSummaryOf(receipt: PreparedCapsuleReceipt): PreparedCapsuleRe
 const VERSIONS = { priorCapsuleVersion: 4, priorDesignVersion: 2, nextDesignVersion: 4 };
 
 describe('the capped prepare receipt', () => {
+  /** The summary names each unresolved verification term once, with its reason, so the operator sees it at prepare. */
+  it('PrepareEconomy_AnUnresolvedProfileTerm_IsNamedOnceAtPrepare', () => {
+    const profile = {
+      integration: { command: { state: 'unresolved', reason: 'Set verification.integration.command in .remit.yml.' } },
+      staticAnalysis: { state: 'resolved', checks: [{ name: 'lint', command: { state: 'resolved', argv: ['npm', 'run', 'lint'] } }] },
+      contract: { codegen: { state: 'unresolved', reason: 'Set verification.contract.codegen.' } },
+    };
+    expect(unresolvedTermsOf(profile)).toEqual([
+      { term: 'integration.command', reason: 'Set verification.integration.command in .remit.yml.' },
+      { term: 'contract.codegen', reason: 'Set verification.contract.codegen.' },
+    ]);
+    const summary = summarizePreparedCapsuleReceipt({
+      workflowId: 'feat', capsuleVersion: 1, capsule: { verificationProfile: profile, graph: { tasks: [] } },
+    });
+    expect(summary.counts.unresolvedTerms).toBe(2);
+    expect(summary.unresolvedTerms?.map((entry) => entry.term)).toEqual(['integration.command', 'contract.codegen']);
+    expect(summary.summary).toContain('2 verification term(s) of the profile are unresolved');
+    expect(summarizePreparedCapsuleReceipt({ workflowId: 'feat', capsuleVersion: 1 }).unresolvedTerms).toBeUndefined();
+  });
+
   it('retains a bounded sample and the full count of incomplete streams', () => {
     const incomplete = Array.from({ length: 40 }, (_, i) => ({ streamId: `missing-${i}`, reason: 'No custody.', capsuleVersion: 1 }));
     const summary = dispatchedSummaryOf({ ...receiptOf(), designUnits: { incomplete } });

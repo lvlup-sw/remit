@@ -79,6 +79,7 @@ export interface PreparedCapsuleReceiptSummary {
     readonly unboundDecisions?: number;
     readonly uncoveredLimits?: number;
     readonly incompleteStreams?: number;
+    readonly unresolvedTerms?: number;
   };
   /** The first page of compiled tasks. A trim empties it, and it stays an array as the capped shape requires. */
   readonly firstPage: ReadonlyArray<SummaryTask>;
@@ -95,6 +96,11 @@ export interface PreparedCapsuleReceiptSummary {
   /** The decision binding that the prepare returned. It is present exactly when the receipt carries one. */
   readonly decisions?: SummaryDecisions;
   readonly designUnits?: { readonly incomplete: readonly SummaryIncompleteStream[] };
+  /**
+   * The verification terms that the pinned profile does not resolve, each with its reason.
+   * Each gate that reads such a term skips on every task of the capsule, so prepare names them once.
+   */
+  readonly unresolvedTerms?: readonly UnresolvedTerm[];
   readonly detailRead?: PreparedDetailInvocation;
 }
 
@@ -115,6 +121,7 @@ interface CappableReceipt {
   readonly tailSequence?: unknown;
   readonly bundleRefs?: unknown;
   readonly capsule?: {
+    readonly verificationProfile?: unknown;
     readonly provenance?: { readonly compilerVersion?: string };
     readonly graph?: {
       readonly tasks?: ReadonlyArray<{ readonly taskId?: unknown; readonly title?: unknown }>;
@@ -134,6 +141,25 @@ interface CappableReceipt {
     readonly unbound?: ReadonlyArray<unknown>;
     readonly uncovered?: ReadonlyArray<unknown>;
   };
+}
+
+/** One verification term that the profile does not resolve: its path in the profile and its reason. */
+export interface UnresolvedTerm {
+  readonly term: string;
+  readonly reason: string;
+}
+
+/** The most unresolved terms that the summary lists. The count stays exact. */
+const UNRESOLVED_TERMS_SHOWN = 8;
+
+/** Each term of a verification profile whose state is `unresolved`, in profile order. */
+export function unresolvedTermsOf(profile: unknown, at = ''): UnresolvedTerm[] {
+  if (Array.isArray(profile)) return profile.flatMap((item, index) => unresolvedTermsOf(item, `${at}[${index}]`));
+  if (typeof profile !== 'object' || profile === null) return [];
+  const state = Reflect.get(profile, 'state');
+  const reason = Reflect.get(profile, 'reason');
+  if (state === 'unresolved' && typeof reason === 'string') return [{ term: at === '' ? 'profile' : at, reason: reason.slice(0, 280) }];
+  return Object.entries(profile).flatMap(([key, value]) => unresolvedTermsOf(value, at === '' ? key : `${at}.${key}`));
 }
 
 /** The list, or an empty list for a value that is not an array. */
@@ -164,6 +190,7 @@ export function summarizePreparedCapsuleReceipt(data: unknown): PreparedCapsuleR
   const unbound = listOf(binding?.unbound);
   const uncovered = binding?.uncovered === undefined ? undefined : listOf(binding.uncovered);
 
+  const unresolved = unresolvedTermsOf(receipt.capsule?.verificationProfile);
   const incomplete = receipt.designUnits?.incomplete ?? [];
   const firstIncomplete = incomplete.slice(0, SUMMARY_FIRST_PAGE_ITEMS).map(entry => ({
     ...entry, reason: entry.reason.slice(0, 280),
@@ -196,10 +223,14 @@ export function summarizePreparedCapsuleReceipt(data: unknown): PreparedCapsuleR
               ? `; ${uncovered.length} limit(s) of a check domain that no case covers` +
                 (uncoveredCut ? ` (the first ${uncoveredLimit} shown)` : '')
               : '')
+          : '') +
+        (unresolved.length > 0
+          ? `; ${unresolved.length} verification term(s) of the profile are unresolved, so their gates skip on every task`
           : ''),
       counts: {
         tasks: tasks.length,
         ...(incomplete.length ? { incompleteStreams: incomplete.length } : {}),
+        ...(unresolved.length > 0 ? { unresolvedTerms: unresolved.length } : {}),
         shown: firstPage.length,
         ...(recorded !== undefined
           ? { declaredTasks: declared.length, invalidatedTasks: invalidated.length }
@@ -209,6 +240,7 @@ export function summarizePreparedCapsuleReceipt(data: unknown): PreparedCapsuleR
       },
       firstPage,
       ...(incomplete.length ? { designUnits: { incomplete: firstIncomplete } } : {}),
+      ...(unresolved.length > 0 ? { unresolvedTerms: unresolved.slice(0, UNRESOLVED_TERMS_SHOWN) } : {}),
       operationId: receipt.operationId,
       workflowId: receipt.workflowId,
       capsuleVersion: receipt.capsuleVersion,
