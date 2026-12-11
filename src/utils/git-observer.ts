@@ -162,7 +162,10 @@ async function locateStorage(input: { readonly checkout: string; readonly reposi
     || await optionalFile(join(repository, 'info', 'grafts')) !== undefined) throw new Error('Unsupported object storage or shallow ancestry');
   const shallowFile = await optionalFile(join(repository, 'shallow'));
   if (policy === 'strict') {
-    if (shallowFile?.trim()) throw new Error('Unsupported object storage or shallow ancestry');
+    if (shallowFile?.trim()) {
+      throw new Error('Unsupported object storage or shallow ancestry: the repository is a shallow clone. '
+        + 'Run git fetch --unshallow in the checkout, or git fetch --deepen=<n> until the base commit is reachable, then try again.');
+    }
     return { checkout, repository, gitDir, shallow: [], worktreeConfig };
   }
   const shallow = (shallowFile ?? '').split(/\r?\n/).filter(line => line !== '');

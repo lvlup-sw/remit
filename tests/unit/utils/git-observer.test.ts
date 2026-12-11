@@ -183,6 +183,16 @@ describe('constrained Git structural reader', () => {
     expect((await f.observer.checkout(f.input)).kind).toBe('observed');
   });
 
+  it('ShallowClone_StrictRefusalNamesTheFetchCommand', async () => {
+    const f = await fixture();
+    await writeFile(join(f.repository, 'shallow'), `${f.base}\n`);
+    const outcome = await f.observer.checkout(f.input);
+    expect(outcome).toMatchObject({ kind: 'refused', reason: expect.stringContaining('git fetch --unshallow') });
+    expect(outcome).toMatchObject({ reason: expect.stringContaining('git fetch --deepen=<n>') });
+    await rm(join(f.repository, 'shallow'));
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
+  });
+
   it('WorktreeConfig_StrictPolicyAcceptsTheOneExtensionAndNamesEachRefusal', async () => {
     const f = await fixture(); const configPath = join(f.repository, 'config'); const config = await readFile(configPath);
     await git(f.main, 'config', 'extensions.worktreeConfig', 'true');
