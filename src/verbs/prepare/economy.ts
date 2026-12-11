@@ -15,7 +15,8 @@ import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 import type { BundleRefV1 } from '../../events/bundle/digest-references.js';
 import { ArtifactIdSchema } from '../../workflow/admission/types.js';
 import { estimateOutputTokens, SUMMARY_FIRST_PAGE_ITEMS } from '../../dispatch/core/economy.js';
-import { capsuleInvariantIds, capsuleTrailerLine, trailerFlagOf } from '../../workflow/capsule/invariant-citations.js';
+import { capsuleTrailerLine, trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
+import { capsuleInvariantIds } from '../../workflow/capsule/invariant-citations.js';
 
 export const PREPARE_ECONOMY_BUDGET_TOKENS = 8000;
 

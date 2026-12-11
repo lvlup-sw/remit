@@ -15,7 +15,7 @@ import { handlePush } from '../../../../src/verbs/delivery/push.js';
 import { deleteRemitRef, GitRefError } from '../../../../src/verbs/delivery/git-ref.js';
 import { divergenceFacts } from '../../../../src/verbs/delivery/ref-content.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
-import { execFileAsync } from '../../../../tools/test-helpers/spawn.js';
+import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 
 const TIME = '2026-12-10T00:00:00.000Z';
@@ -110,7 +110,7 @@ describe('leased delete', () => {
     const other = await git(seeded.repo, 'rev-parse', 'HEAD');
     let caught: unknown;
     try {
-      deleteRemitRef(seeded.repo, 'origin', seeded.featureId, other);
+      await isolatedSync(() => deleteRemitRef(seeded.repo, 'origin', seeded.featureId, other));
     } catch (error) {
       caught = error;
     }
@@ -130,7 +130,7 @@ describe('leased delete', () => {
     });
     expect(facts.nextSteps).toHaveLength(3);
     expect(facts.nextSteps[0]).toContain('remit export -f feat');
-    expect(facts.nextSteps[1]).toContain('remit push -f feat --delete');
+    expect(facts.nextSteps[1]).toContain('remit push -f feat --delete --discard-unpushed');
     expect(facts.nextSteps[2]).toContain('Prepare a new feature id');
   });
 });

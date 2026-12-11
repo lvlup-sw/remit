@@ -23,7 +23,7 @@ import { bundleDigestsOf, bundlePathOf, RECEIPT_FILE } from '../../../../src/ver
 import { CLAIMS_FILE } from '../../../../src/verbs/delivery/claims.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { task, textOf } from '../../../helpers/capsule/settlement-fixture.js';
-import { execFileAsync } from '../../../../tools/test-helpers/spawn.js';
+import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 
 const TIME = '2026-12-10T00:00:00.000Z';
@@ -162,16 +162,22 @@ describe('claim handoff', () => {
     const seeded = await source();
     await settle(seeded.events, seeded.featureId, seeded.bundle, 'deviation-pending', []);
     const pushed = await push(seeded.repo, seeded.events, seeded.featureId);
-    const receipt = receiptOfRef(seeded.repo, pushed.commit);
-    const claims = readRefFile(seeded.repo, pushed.commit, CLAIMS_FILE);
+    const receipt = await isolatedSync(() => receiptOfRef(seeded.repo, pushed.commit));
+    const claims = await isolatedSync(() => readRefFile(seeded.repo, pushed.commit, CLAIMS_FILE));
     if (receipt === undefined || claims === undefined) throw new Error('ref files');
+    const receiptBytes = await isolatedSync(() => readRefFile(seeded.repo, pushed.commit, RECEIPT_FILE));
+    const bundleFiles: RefFile[] = [];
+    for (const digest of bundleDigestsOf(receipt.chain)) {
+      const bytes = await isolatedSync(() => readRefFile(seeded.repo, pushed.commit, bundlePathOf(digest)));
+      bundleFiles.push({ path: bundlePathOf(digest), bytes: bytes ?? Buffer.from('') });
+    }
     const files: RefFile[] = [
-      { path: RECEIPT_FILE, bytes: readRefFile(seeded.repo, pushed.commit, RECEIPT_FILE) ?? Buffer.from('') },
-      ...bundleDigestsOf(receipt.chain).map((digest) => ({ path: bundlePathOf(digest), bytes: readRefFile(seeded.repo, pushed.commit, bundlePathOf(digest)) ?? Buffer.from('') })),
+      { path: RECEIPT_FILE, bytes: receiptBytes ?? Buffer.from('') },
+      ...bundleFiles,
       { path: CLAIMS_FILE, bytes: tamper(claims) },
     ];
-    const commit = writeRefCommit(seeded.repo, files, pushed.commit, 'tampered claims\n', TIME);
-    pushRemitRef(seeded.repo, 'origin', seeded.featureId, commit);
+    const commit = await isolatedSync(() => writeRefCommit(seeded.repo, files, pushed.commit, 'tampered claims\n', TIME));
+    await isolatedSync(() => pushRemitRef(seeded.repo, 'origin', seeded.featureId, commit));
     const loaded = await pull(seeded.repo, seeded.featureId, pushed.key);
     expect(loaded.result.success).toBe(false);
     if (loaded.result.success) return;

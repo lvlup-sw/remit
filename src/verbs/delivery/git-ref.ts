@@ -6,6 +6,7 @@
 
 import { processObservationalGitPath } from '../../utils/git-tree.js';
 import { spawnCommandSync } from '../../utils/process.js';
+import { CAPSULE_TRAILER_KEY } from '../../workflow/capsule/capsule-trailer.js';
 
 /** The ref namespace of Remit. One ref holds the evidence of one workflow. */
 const REF_NAMESPACE = 'refs/remit/';
@@ -13,8 +14,6 @@ const REF_NAMESPACE = 'refs/remit/';
 /** The scratch namespace of one fetch. A real run and a dry run both delete the scratch ref. */
 const INCOMING_NAMESPACE = 'refs/remit-incoming/';
 
-/** The trailer key that names the capsule of a commit. */
-export const CAPSULE_TRAILER_KEY = 'Remit-Capsule';
 
 /** The fixed identity of a ref commit. With the head timestamp as its date, one chain head gives one commit. */
 const REF_IDENTITY: { readonly name: string; readonly email: string } = { name: 'Remit', email: 'remit@users.noreply.lvlup.software' };

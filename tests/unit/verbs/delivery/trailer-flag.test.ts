@@ -13,7 +13,7 @@ import { encodePreparedBundle, type PreparedBundleV1 } from '../../../../src/con
 import { EventStore } from '../../../../src/events/store.js';
 import type { DispatchContext } from '../../../../src/dispatch/core/dispatch.js';
 import { handlePush } from '../../../../src/verbs/delivery/push.js';
-import { trailerFlagOf } from '../../../../src/verbs/delivery/ref-content.js';
+import { trailerFlagOf } from '../../../../src/workflow/capsule/capsule-trailer.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { execFileAsync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';

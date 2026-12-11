@@ -16,7 +16,7 @@ import { deliveryOutgoing } from '../../../../src/verbs/doctor/checks/delivery-o
 import type { DoctorProbes } from '../../../../src/verbs/doctor/probes.js';
 import { finishDelivery, outgoingOf, pushRequested } from '../../../../src/verbs/delivery/after-verb.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
-import { execFileAsync } from '../../../../tools/test-helpers/spawn.js';
+import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 
 const close: (() => Promise<void>)[] = [];
@@ -83,14 +83,14 @@ describe('delivery after a verb', () => {
     const body = { success: true as const, data: { streamId: featureId, outcome: 'prepared' } };
     const preparedOnly = await finishDelivery(body, 'prepare', { repoRoot: repo }, ctx);
     expect(preparedOnly.data).toEqual(body.data);
-    expect(outgoingOf(repo, featureId, events.getReadBackend().readEventChain?.(featureId) ?? []).outgoing).toBe(true);
+    expect((await isolatedSync(() => outgoingOf(repo, featureId, events.getReadBackend().readEventChain?.(featureId) ?? []))).outgoing).toBe(true);
     const waiting = await deliveryOutgoing({ eventStore: events, repoRoot: repo } as DoctorProbes, new AbortController().signal);
     expect(waiting.status).toBe('Warning');
     expect(waiting.message).toContain(featureId);
     const settled = await finishDelivery(body, 'settle', { repoRoot: repo }, ctx);
     expect(settled.success).toBe(true);
     expect(settled.data).toMatchObject({ outcome: 'prepared', delivery: { status: 'pushed', ref: `refs/remit/${featureId}` } });
-    expect(outgoingOf(repo, featureId, events.getReadBackend().readEventChain?.(featureId) ?? []).outgoing).toBe(false);
+    expect((await isolatedSync(() => outgoingOf(repo, featureId, events.getReadBackend().readEventChain?.(featureId) ?? []))).outgoing).toBe(false);
     const inspected = await handleViewInspect({ featureId }, { ...ctx, cwd: repo });
     expect(inspected.data).toMatchObject({ delivery: { outgoing: false, featureId } });
     const doctor = await deliveryOutgoing({ eventStore: events, repoRoot: repo } as DoctorProbes, new AbortController().signal);

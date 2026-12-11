@@ -12,13 +12,3 @@ export function capsuleInvariantIds(capsule: RemitCapsuleV1): string[] {
     ...(capsule.settlementContract.invariantPolicy?.rules.map((rule) => rule.id).filter((id) => id !== '') ?? []),
   ])].sort();
 }
-
-/** The trailer line that each commit of a feature carries to name its capsule. */
-export function capsuleTrailerLine(capsuleDigest: string): string {
-  return `Remit-Capsule: ${capsuleDigest}`;
-}
-
-/** The Git commit flag that writes the trailer line of a capsule. Remit prints the flag and does not run it. */
-export function trailerFlagOf(capsuleDigest: string): string {
-  return `--trailer "${capsuleTrailerLine(capsuleDigest)}"`;
-}

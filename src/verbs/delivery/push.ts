@@ -18,7 +18,8 @@ import { loadRemitConfigOutcome } from '../../config/load-remit-config.js';
 import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/capsule/prepared-bundle.js';
 import { GitRefError, capsuleTrailersOf, commitsMissingCapsule, deleteRemitRef, fetchRemitRef, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, resolveCommit, writeRefCommit, type RefFile } from './git-ref.js';
 import { CLAIMS_FILE, claimFileBytes } from './claims.js';
-import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, divergenceFacts, firstPrefixBreak, RECEIPT_FILE, sha256Hex, trailerFlagOf } from './ref-content.js';
+import { capsuleTrailerLine, trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
+import { bundleDigestsOf, bundlePathOf, divergenceFacts, firstPrefixBreak, RECEIPT_FILE, sha256Hex } from './ref-content.js';
 
 /** A workflow id. It holds only lowercase letters, digits and hyphens, so it is a safe ref name component. */
 export const DeliveryFeatureIdSchema = z.string().min(1).regex(/^[a-z0-9-]+$/u);

@@ -25,7 +25,7 @@ import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow'
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
 import { deliveryFor } from '../delivery/push.js';
 import { gapOfRange, trailerMessage, type TrailerFinding } from '../delivery/trailers.js';
-import { trailerFlagOf } from '../delivery/ref-content.js';
+import { trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
 import { resolvePreparedCapsuleReferences } from '../../contract/capsule/capsule-references.js';
 import {
   RemitCapsuleV1Schema,

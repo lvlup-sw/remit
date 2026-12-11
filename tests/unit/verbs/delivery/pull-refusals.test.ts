@@ -185,11 +185,11 @@ describe('delivery refusal inputs', () => {
   /** A URL keeps its host and path, and it loses the user and the password. A remote name resolves through Git. */
   it('PublicRemote_DropsUserinfo', async () => {
     const { repo } = await repository();
-    expect(publicRemoteOf(repo, 'https://user:secret@example.test/repo.git')).toEqual({
+    expect(await isolatedSync(() => publicRemoteOf(repo, 'https://user:secret@example.test/repo.git'))).toEqual({
       remote: 'https://user:secret@example.test/repo.git',
       remoteUrl: 'https://example.test/repo.git',
     });
-    const named = publicRemoteOf(repo, 'origin');
+    const named = await isolatedSync(() => publicRemoteOf(repo, 'origin'));
     expect(named.remote).toBe('origin');
     expect(named.remoteUrl).not.toContain('secret');
     expect(named.remoteUrl.length).toBeGreaterThan(0);

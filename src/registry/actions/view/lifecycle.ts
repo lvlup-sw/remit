@@ -227,7 +227,13 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
       'references. Its parent is the remote tip, so the ref history is the chain of receipts. A remote chain that is not a ' +
       'prefix of the local chain refuses with REF_DIVERGED. A remote that already holds the local head reports upToDate. ' +
       'Push changes no branch, index or working tree. The result gives the trailer line that each commit of the feature ' +
-      'carries, and the public key of the signer. The ref holds authored design text, so push only to a private remote.',
+      'carries, and the public key of the signer. The ref holds authored design text, so push only to a private remote: ' +
+      'set delivery.remote in .remit.yml, which is the default of --remote. With head, push compares the Remit-Capsule ' +
+      'trailers from the capsule base to head before it writes the ref and refuses TRAILER_MISMATCH. With delete, push ' +
+      'fetches the ref and deletes it with a lease on that commit: REF_NOT_FOUND when the remote holds no ref, ' +
+      'REF_AHEAD_LOCAL when the local chain holds rows that the remote receipt does not (pass discardUnpushed to delete ' +
+      'anyway), and REF_MOVED when the remote ref moved after the fetch. Delete moves refs only, and the event store keeps ' +
+      'the workflow. A REF_DIVERGED refusal names the fork and three next steps. Remit never merges two chains.',
     schema: PushArgumentsSchema,
     phases: ALL_PHASES,
     roles: ROLE_ANY,
@@ -235,7 +241,7 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
     cli: {
       topLevel: 'push',
       flags: { featureId: { alias: 'f' } },
-      examples: ['remit push -f my-feature', 'remit push -f my-feature --remote origin --dry-run'],
+      examples: ['remit push -f my-feature', 'remit push -f my-feature --remote origin --dry-run', 'remit push -f my-feature --delete --dry-run'],
     },
     outputSchema: withCappedShape(PushOutputSchema),
     annotations: { ...LOCAL_MUTATION_OPEN_WORLD, idempotent: true },
@@ -249,8 +255,10 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
       'not a trustedKeys file or the local signer, OUT_OF_SCOPE for another workflow, CUSTODY_CORRUPT when a bundle is missing ' +
       'or does not hash to its name, PLAN_DIGEST_MISMATCH when planDigest differs, TRAILER_MISMATCH when a commit from the ' +
       'capsule base to head carries no Remit-Capsule trailer of the workflow, and REF_DIVERGED when the local chain is not a ' +
-      'prefix of the ref. It refuses PARTIAL_SETTLEMENT for new settlement rows that hold a batch or leave tasks open, ' +
-      'because settle cannot continue them without the operation claims of the other store. ' +
+      'prefix of the ref. The ref carries the operation claims and segment inputs of the other store. Pull loads a claim ' +
+      'only when each of its members matches a row of the signed chain, so settle can continue a held batch or an open task. ' +
+      'It refuses PARTIAL_SETTLEMENT when a transferred claim does not authenticate, or when new settlement rows hold a ' +
+      'batch or leave tasks open with no matching claim. The default remote is delivery.remote. ' +
       'The rows keep their hashes. The result names the pinned checkout and repository, and whether ' +
       'repoRoot matches them. Settle a pulled workflow in a checkout at the pinned path.',
     schema: PullArgumentsSchema,

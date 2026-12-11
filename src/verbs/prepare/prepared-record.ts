@@ -14,7 +14,7 @@ import {
 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
-import { trailerFlagOf } from '../../workflow/capsule/invariant-citations.js';
+import { trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
 import {
   type RemitCapsuleV1,
 } from '../../contract/capsule/remit-capsule.js';

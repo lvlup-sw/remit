@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { BUNDLE_REF_FIELD, BundleRefV1Schema } from '../../events/bundle/digest-references.js';
 import { WorkflowEventBase } from '../../events/schemas.js';
 import { payloadRecordOf, type ReceiptChainRow } from '../../lifecycle/receipt.js';
-import { CAPSULE_TRAILER_KEY } from './git-ref.js';
 
 /** The path of the receipt file in a ref tree. */
 export const RECEIPT_FILE = 'receipt.json';
@@ -73,7 +72,7 @@ export function divergenceFacts(
     remoteOnly: remote.length - index,
     nextSteps: [
       `Keep the remote history. Run remit export -f ${featureId}, then remit pull into a new state directory and settle there.`,
-      `Keep the local history. Run remit push -f ${featureId} --delete, then remit push -f ${featureId}.`,
+      `Keep the local history. Run remit push -f ${featureId} --delete --discard-unpushed, then remit push -f ${featureId}. The delete moves the remote ref only, and the local store keeps every row.`,
       'Prepare a new feature id.',
     ],
   };
@@ -86,16 +85,6 @@ export function firstPrefixBreak(prefix: readonly Pick<ReceiptChainRow, 'sequenc
     if (other === undefined || other.sequence !== row.sequence || other.rowHash !== row.rowHash) return row.sequence;
   }
   return undefined;
-}
-
-/** The trailer line that names a capsule on a commit. */
-export function capsuleTrailerLine(capsuleDigest: string): string {
-  return `${CAPSULE_TRAILER_KEY}: ${capsuleDigest}`;
-}
-
-/** The Git commit flag that writes the trailer line of a capsule. Remit prints the flag and does not run it. */
-export function trailerFlagOf(capsuleDigest: string): string {
-  return `--trailer "${capsuleTrailerLine(capsuleDigest)}"`;
 }
 
 /** The outcomes whose accepted tasks complete. A rejected or stale batch lists tasks that did not complete. */
