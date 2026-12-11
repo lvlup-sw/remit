@@ -15,7 +15,7 @@ import type { RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 import type { BundleRefV1 } from '../../events/bundle/digest-references.js';
 import { ArtifactIdSchema } from '../../workflow/admission/types.js';
 import { estimateOutputTokens, SUMMARY_FIRST_PAGE_ITEMS } from '../../dispatch/core/economy.js';
-import { capsuleInvariantIds, capsuleTrailerLine } from '../../workflow/capsule/invariant-citations.js';
+import { capsuleInvariantIds, capsuleTrailerLine, trailerFlagOf } from '../../workflow/capsule/invariant-citations.js';
 
 export const PREPARE_ECONOMY_BUDGET_TOKENS = 8000;
 
@@ -287,6 +287,8 @@ export interface PreparedDetailMetadata {
   readonly invariantIds: readonly string[];
   /** The trailer line that each commit of the feature carries. */
   readonly trailer: string;
+  /** The Git flag that writes `trailer` on a commit. */
+  readonly trailerFlag: string;
 }
 
 /** Builds the complete measured response, including continuation and envelope fields. */
@@ -321,7 +323,8 @@ export function preparedDetailDeliverable(capsule: RemitCapsuleV1): boolean {
   const metadata: PreparedDetailMetadata = { operationId: id,
     capsule: { workflowId: id, definitionVersion: 'f'.repeat(64), designVersion: id, capsuleVersion: maximum },
     capsuleDigest: 'f'.repeat(64), bundleRefs: [{ artifactId: ArtifactIdSchema.parse(id), digest: { algorithm: 'sha256', value: 'f'.repeat(64) } }], total: maximum,
-    invariantIds: capsuleInvariantIds(capsule), trailer: capsuleTrailerLine('f'.repeat(64)) };
+    invariantIds: capsuleInvariantIds(capsule), trailer: capsuleTrailerLine('f'.repeat(64)),
+    trailerFlag: trailerFlagOf('f'.repeat(64)) };
   return preparedDetailItems(capsule).every(item => estimateOutputTokens(
     preparedDetailCarrier(metadata, [item], maximum - 2, 10, { operationId: 'x'.repeat(36), correlationId: 'x'.repeat(36) }),
   ) <= PREPARE_ECONOMY_BUDGET_TOKENS);

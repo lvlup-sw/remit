@@ -53,6 +53,11 @@ export function capsuleTrailerLine(capsuleDigest: string): string {
   return `${CAPSULE_TRAILER_KEY}: ${capsuleDigest}`;
 }
 
+/** The Git commit flag that writes the trailer line of a capsule. Remit prints the flag and does not run it. */
+export function trailerFlagOf(capsuleDigest: string): string {
+  return `--trailer "${capsuleTrailerLine(capsuleDigest)}"`;
+}
+
 /** The outcomes whose accepted tasks complete. A rejected or stale batch lists tasks that did not complete. */
 export const COMPLETING_OUTCOMES: ReadonlySet<string> = new Set(['settled', 'accepted-with-rationale', 'corrective-capsule']);
 

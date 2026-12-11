@@ -232,6 +232,14 @@ export function capsuleTrailersOf(repoRoot: string, base: string, head: string):
 }
 
 /**
+ * The commits in a range whose trailer is absent or names a capsule outside `expected`.
+ * A commit that carries the expected digest and also another digest is in the list.
+ */
+export function commitsMissingCapsule(commits: readonly CommitTrailers[], expected: ReadonlySet<string>): CommitTrailers[] {
+  return commits.filter((entry) => entry.capsuleDigests.length === 0 || entry.capsuleDigests.some((value) => !expected.has(value)));
+}
+
+/**
  * The remote name and its URL with any user and password removed.
  * A name that is already a URL is redacted and is not looked up.
  */

@@ -9,14 +9,15 @@ import { z } from 'zod';
 import type { DispatchContext } from '../../dispatch/core/dispatch.js';
 import type { ToolResult } from '../../format.js';
 import { EnvelopeSchema } from '../../contract/schemas/envelope.js';
-import { ReceiptFileSchema, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
+import { ReceiptFileSchema, payloadRecordOf, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
 import { BOUND_KNOWLEDGE_NOTICE } from '../../utils/bound-knowledge-notice.js';
 import { buildReceipt } from '../receipt/handler.js';
 import { deliverySettings } from '../../config/remit-config-schema.js';
 import { loadRemitConfigOutcome } from '../../config/load-remit-config.js';
-import { GitRefError, fetchRemitRef, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, writeRefCommit, type RefFile } from './git-ref.js';
+import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/capsule/prepared-bundle.js';
+import { GitRefError, capsuleTrailersOf, commitsMissingCapsule, fetchRemitRef, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, resolveCommit, writeRefCommit, type RefFile } from './git-ref.js';
 import { CLAIMS_FILE, claimFileBytes } from './claims.js';
-import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, RECEIPT_FILE, sha256Hex } from './ref-content.js';
+import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, RECEIPT_FILE, sha256Hex, trailerFlagOf } from './ref-content.js';
 
 /** A workflow id. It holds only lowercase letters, digits and hyphens, so it is a safe ref name component. */
 export const DeliveryFeatureIdSchema = z.string().min(1).regex(/^[a-z0-9-]+$/u);
@@ -32,6 +33,7 @@ export const PushArgumentsSchema = z.object({
   remote: RemoteSchema.optional().describe('The Git remote that receives the ref. The default is delivery.remote, and that defaults to origin.'),
   repoRoot: RepoRootSchema.optional().describe('The absolute path of a work tree of the repository. The default is the working directory.'),
   dryRun: z.boolean().optional().describe('Report the commit that push would write, and move no ref.'),
+  head: z.string().min(1).optional().describe('Compare Remit-Capsule trailers from the capsule base to this revision before writing the ref.'),
 }).strict();
 
 /** The delivery block of the checkout, or the error when the config file does not load. */
@@ -121,6 +123,10 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
   }
   const claimBytes = claimFileBytes(ctx.eventStore.getReadBackend().readWorkflowClaims?.(featureId) ?? { claims: [], inputs: [] });
   if (claimBytes !== undefined) files.push({ path: CLAIMS_FILE, bytes: claimBytes });
+  if (parsed.data.head !== undefined) {
+    const refused = trailerRefusal(repoRoot, receipt, files, parsed.data.head);
+    if (refused !== undefined) return refused;
+  }
 
   try {
     const parent = fetchRemitRef(repoRoot, remote, featureId, { moveRef: !dryRun });
@@ -151,6 +157,50 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
   }
 }
 
+/**
+ * The trailer refusal for `head`, or undefined when every commit from the capsule base carries this workflow.
+ * The check runs before the ref is written, so a gap leaves the ref unchanged.
+ */
+function trailerRefusal(repoRoot: string, receipt: ReceiptFile, files: readonly RefFile[], head: string): ToolResult | undefined {
+  const prepared = preparedDigestsOf(receipt);
+  const bundleOfBody = prepared.bundleOfBody;
+  const bytes = bundleOfBody === undefined ? undefined : files.find((file) => file.path === bundlePathOf(bundleOfBody))?.bytes;
+  if (bytes === undefined) return refusal('CUSTODY_CORRUPT', 'The prepared bundle is missing, so the trailer range has no capsule.');
+  let bundle: PreparedBundleV1;
+  try {
+    bundle = decodePreparedBundle(bytes);
+  } catch (error) {
+    return refusal('CUSTODY_CORRUPT', `The prepared bundle does not decode: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const base = Object.values(bundle.capsule.settlementContract.taskVerification ?? {})[0]?.baseCommit;
+  if (base === undefined) return refusal('TRAILER_MISMATCH', 'The capsule pins no base commit, so the trailer range has no start.');
+  let commits: ReturnType<typeof capsuleTrailersOf>;
+  try {
+    commits = capsuleTrailersOf(repoRoot, base, resolveCommit(repoRoot, head));
+  } catch (error) {
+    if (error instanceof GitRefError) return refusal('TRAILER_MISMATCH', error.message);
+    throw error;
+  }
+  const missing = commitsMissingCapsule(commits, prepared.digests);
+  if (missing.length === 0) return undefined;
+  return refusal('TRAILER_MISMATCH', `${missing.length} commit(s) from ${base} to ${head} do not carry a Remit-Capsule trailer of this workflow.`,
+    { commits: missing.map((entry) => entry.commit), expected: [...prepared.digests].sort(), flag: trailerFlagOf(receipt.body.capsuleDigest) });
+}
+
+/** The capsule digests of the prepared rows, and the bundle of the receipt capsule. */
+function preparedDigestsOf(receipt: ReceiptFile): { readonly digests: Set<string>; readonly bundleOfBody: string | undefined } {
+  const digests = new Set<string>();
+  let bundleOfBody: string | undefined;
+  for (const row of receipt.chain) {
+    const record = payloadRecordOf(row.payload);
+    if (record.type !== 'workflow.prepared') continue;
+    const data = record.data ?? {};
+    if (typeof data.capsuleDigest === 'string') digests.add(data.capsuleDigest);
+    if (data.capsuleVersion === receipt.body.capsuleVersion) bundleOfBody = bundleDigestsOf([row])[0];
+  }
+  return { digests, bundleOfBody };
+}
+
 /** The success envelope of a push. */
 function success(featureId: string, receipt: ReceiptFile, result: {
   pushed: boolean; upToDate: boolean; commit: string; parent: string | null; bundles: number; dryRun: boolean;
@@ -168,6 +218,7 @@ function success(featureId: string, receipt: ReceiptFile, result: {
       capsuleDigest: body.capsuleDigest,
       designDigest: body.designDigest,
       trailer: capsuleTrailerLine(body.capsuleDigest),
+      trailerFlag: trailerFlagOf(body.capsuleDigest),
       head: body.head,
       settled: body.settled,
       outcome: body.outcome,
@@ -197,6 +248,7 @@ const PushData = z.object({
   capsuleDigest: z.string().optional(),
   designDigest: z.string().optional(),
   trailer: z.string().optional(),
+  trailerFlag: z.string().optional(),
   head: ChainPoint.optional(),
   settled: ChainPoint.nullable().optional(),
   outcome: z.string().nullable().optional(),

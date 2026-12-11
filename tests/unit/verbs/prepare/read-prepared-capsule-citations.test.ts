@@ -34,6 +34,7 @@ describe('capsule read citations', () => {
     const result = await handleReadPreparedCapsule({ streamId: bundle.capsule.identity.workflowId, capsuleVersion: bundle.capsule.identity.capsuleVersion }, root, ctx);
     const parsed = PreparedDetailOutputSchema.parse(result);
     if (!parsed.success) throw new Error(JSON.stringify(parsed));
-    expect(parsed.data).toMatchObject({ invariantIds: ['INV-1', 'INV-15'], trailer: `Remit-Capsule: ${String(row.data?.capsuleDigest)}` });
+    const capsule = String(row.data?.capsuleDigest);
+    expect(parsed.data).toMatchObject({ invariantIds: ['INV-1', 'INV-15'], trailer: `Remit-Capsule: ${capsule}`, trailerFlag: `--trailer "Remit-Capsule: ${capsule}"` });
   });
 });

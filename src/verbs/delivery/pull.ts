@@ -16,7 +16,7 @@ import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/caps
 import { payloadRecordOf, receiptKeyId, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
 import { ChainImportError, ClaimImportError } from '../../storage/backend.js';
 import { localReceiptPublicKey } from '../receipt/handler.js';
-import { GitRefError, capsuleTrailersOf, fetchRemitRef, observeCheckout, publicRemoteOf, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
+import { GitRefError, capsuleTrailersOf, commitsMissingCapsule, fetchRemitRef, observeCheckout, publicRemoteOf, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
 import { CLAIMS_FILE, ClaimTransferSchema, claimHandoff, type ClaimTransfer } from './claims.js';
 import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, deliveryFor, receiptOfRef } from './push.js';
 import { bundleDigestsOf, malformedEventOf, partialSettlementOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
@@ -144,7 +144,7 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
       const base = baseCommitOf(preparedBundle);
       if (base === undefined) return refusal('TRAILER_MISMATCH', 'The capsule pins no base commit, so the trailer range has no start.');
       const commits = capsuleTrailersOf(repoRoot, base, resolveCommit(repoRoot, head));
-      const missing = commits.filter((entry) => entry.capsuleDigests.length === 0 || entry.capsuleDigests.some((value) => !prepared.digests.has(value)));
+      const missing = commitsMissingCapsule(commits, prepared.digests);
       if (missing.length > 0) {
         return refusal('TRAILER_MISMATCH', `${missing.length} commit(s) from ${base} to ${head} do not carry a Remit-Capsule trailer of this workflow.`,
           { commits: missing.map((entry) => entry.commit), expected: [...prepared.digests].sort() });

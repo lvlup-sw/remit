@@ -246,6 +246,15 @@ export const SettlementReceiptData = z
       .optional(),
     executor: SettlementExecutorSchema.optional(),
     detectedHarness: HarnessIdSchema.optional(),
+    trailerFindings: z.array(z.object({
+      taskId: z.string().min(1),
+      code: z.literal('TRAILER_MISSING'),
+      base: z.string().min(1),
+      head: z.string().min(1),
+      commits: z.array(z.string().min(1)),
+      flag: z.string().min(1),
+      message: z.string().min(1),
+    }).strict()).optional(),
   })
   .passthrough();
 

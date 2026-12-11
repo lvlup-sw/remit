@@ -52,6 +52,7 @@ export const SETTLEMENT_FINDING_KINDS = [
   'critic-needs-fixes',
   'critic-integration-failed',
   'document-unverified',
+  'trailer-missing',
 ] as const;
 
 /** What adjudication found wrong with one claim, one task, or one deviation. */
@@ -108,6 +109,7 @@ export const SETTLEMENT_FINDING_CLASSES = Object.freeze({
   'critic-needs-fixes': 'unresolved',
   'critic-integration-failed': 'unresolved',
   'document-unverified': 'unresolved',
+  'trailer-missing': 'unresolved',
 } satisfies Record<SettlementFindingKind, SettlementFindingClass>);
 
 /** The finding kinds that the class table puts in one of the given classes. */
@@ -545,6 +547,11 @@ export interface AdjudicationContext {
   readonly critic?: CriticClaim;
   /** The integration tip that the integration gate observed. Only the final pass reads it, for the critic claim. */
   readonly criticTip?: string;
+  /**
+   * A trailer gap for a claimed task, present only when the checkout requires trailers.
+   * The final pass reads it, after verification, and leaves that task unresolved.
+   */
+  readonly trailerGaps?: ReadonlyMap<string, { readonly message: string }>;
   /** The critic segment that settle ran at the observed tip. Only the final pass reads it. */
   readonly criticSegment?: CriticSegmentOutcome;
   /** The document claims of the batch. Each pass judges their shape, and the final pass judges them on `documentObservations`. */
@@ -967,6 +974,16 @@ export function adjudicateSettlement(
         subject: claim.taskId,
         at: 'settlementContract.integration.ref',
         message: `the integration ref ${integration.ref} does not accept task ${JSON.stringify(claim.taskId)}: ${integration.message}`,
+      });
+      return;
+    }
+    const trailer = context.trailerGaps?.get(claim.taskId);
+    if (trailer !== undefined) {
+      findings.push({
+        kind: 'trailer-missing',
+        subject: claim.taskId,
+        at,
+        message: trailer.message,
       });
       return;
     }
