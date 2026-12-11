@@ -2,6 +2,7 @@
  * `remit pull` fetches the Remit ref of one workflow, checks it, and loads it into the local store.
  * Every check runs before the first write. A refusal leaves the store unchanged.
  * Bundle bytes are written before the chain rows that pin them, and the rows go in one transaction.
+ * Authenticated operation claims and segment inputs are loaded with the chain.
  */
 
 import * as fs from 'node:fs';
@@ -13,9 +14,10 @@ import { EnvelopeSchema } from '../../contract/schemas/envelope.js';
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
 import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/capsule/prepared-bundle.js';
 import { payloadRecordOf, receiptKeyId, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
-import { ChainImportError } from '../../storage/backend.js';
+import { ChainImportError, ClaimImportError } from '../../storage/backend.js';
 import { localReceiptPublicKey } from '../receipt/handler.js';
 import { GitRefError, capsuleTrailersOf, fetchRemitRef, observeCheckout, publicRemoteOf, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
+import { CLAIMS_FILE, ClaimTransferSchema, claimHandoff, type ClaimTransfer } from './claims.js';
 import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, deliveryFor, receiptOfRef } from './push.js';
 import { bundleDigestsOf, malformedEventOf, partialSettlementOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
 
@@ -89,7 +91,8 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
   const published = publicRemoteOf(repoRoot, remote);
   const keyFiles = parsed.data.trustedKeys ?? delivery.settings.trustedKeys;
   const backend = ctx.eventStore.getReadBackend();
-  if (backend.readEventChain === undefined || backend.importEventChain === undefined) {
+  if (backend.readEventChain === undefined || backend.importEventChain === undefined
+    || backend.readWorkflowClaims === undefined || backend.importWorkflowClaims === undefined) {
     return refusal('RECEIPT_UNSUPPORTED', 'This store keeps no hash chain.');
   }
   const trusted = trustedKeyIds(keyFiles, baseDir, ctx.eventStore.dir);
@@ -159,8 +162,25 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
     const malformed = malformedEventOf(featureId, receipt.chain);
     if (malformed !== undefined) return refusal('CUSTODY_CORRUPT', malformed);
 
+    const claimBytes = readRefFile(repoRoot, tip, CLAIMS_FILE);
+    let transferred: ClaimTransfer = { claims: [], inputs: [] };
+    if (claimBytes !== undefined) {
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(claimBytes.toString('utf8'));
+      } catch {
+        return refusal('PARTIAL_SETTLEMENT', 'The transferred claims do not authenticate.');
+      }
+      const parsedClaims = ClaimTransferSchema.safeParse(parsedJson);
+      if (!parsedClaims.success) return refusal('PARTIAL_SETTLEMENT', 'The transferred claims do not authenticate.');
+      transferred = parsedClaims.data;
+    }
+    const localClaims = backend.readWorkflowClaims(featureId);
+    const handoff = claimHandoff(featureId, receipt.chain, transferred, localClaims);
+    if (handoff.refusal !== undefined) return refusal('PARTIAL_SETTLEMENT', handoff.refusal);
+
     const partial = partialSettlementOf(receipt.body.capsuleVersion, receipt.chain,
-      Object.keys(preparedBundle.capsule.settlementContract.taskVerification ?? {}), local.length);
+      Object.keys(preparedBundle.capsule.settlementContract.taskVerification ?? {}), local.length, handoff.covered);
     if (partial !== undefined) return refusal('PARTIAL_SETTLEMENT', partial);
 
     const scope = preparedBundle.capsule.settlementContract.scope;
@@ -172,14 +192,22 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
       if (error instanceof ChainImportError) return refusal(error.reason === 'diverged' ? 'REF_DIVERGED' : 'CUSTODY_CORRUPT', error.message);
       throw error;
     }
+    try {
+      backend.importWorkflowClaims(featureId, transferred, { checkOnly: true });
+    } catch (error) {
+      if (error instanceof ClaimImportError) return refusal('PARTIAL_SETTLEMENT', error.message);
+      throw error;
+    }
     if (!dryRun) {
       for (const [digest, bytes] of bundles) await ctx.eventStore.bundleStore.put(bytes, { algorithm: 'sha256', value: digest });
       try {
         imported = backend.importEventChain(featureId, receipt.chain);
+        backend.importWorkflowClaims(featureId, transferred);
       } catch (error) {
         if (error instanceof ChainImportError) {
           return refusal(error.reason === 'diverged' ? 'REF_DIVERGED' : 'CUSTODY_CORRUPT', error.message);
         }
+        if (error instanceof ClaimImportError) return refusal('PARTIAL_SETTLEMENT', error.message);
         throw error;
       }
       if (prepared.workflowType !== undefined) ctx.eventStore.registerStream(featureId, prepared.workflowType);

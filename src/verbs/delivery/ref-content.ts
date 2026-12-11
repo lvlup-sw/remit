@@ -1,6 +1,6 @@
 /**
  * The content of a workflow ref: the signed receipt and every run bundle that a row of its chain references.
- * Push writes this content, and pull reads and checks it. The layout is `receipt.json` and `bundles/<sha256>`.
+ * Push writes this content, and pull reads and checks it. The layout is `receipt.json`, `claims.json` and `bundles/<sha256>`.
  */
 
 import { createHash } from 'node:crypto';
@@ -54,22 +54,29 @@ export function capsuleTrailerLine(capsuleDigest: string): string {
 }
 
 /** The outcomes whose accepted tasks complete. A rejected or stale batch lists tasks that did not complete. */
-const COMPLETING_OUTCOMES: ReadonlySet<string> = new Set(['settled', 'accepted-with-rationale', 'corrective-capsule']);
+export const COMPLETING_OUTCOMES: ReadonlySet<string> = new Set(['settled', 'accepted-with-rationale', 'corrective-capsule']);
 
 /**
  * The reason to refuse a chain that settle cannot continue in another store, or undefined.
- * Settle authenticates a held batch and the standing of an accepted task with operation claims, and a pull carries no claims.
- * So a pull refuses new settlement rows that hold a batch, or that accept tasks while tasks of the latest capsule stay open.
+ * Settle authenticates a held batch and the standing of an accepted task with operation claims.
+ * A pull continues those chains when the transferred claims authenticate against the chain rows.
+ * A claim that does not authenticate leaves the refusal in place.
  * The check reads the settlements of every capsule version, because a later capsule continues the standing of an earlier one.
  * A chain with no settlement row after the local rows, or with every task of the latest capsule accepted, imports.
  */
-export function partialSettlementOf(capsuleVersion: number, chain: readonly ReceiptChainRow[], tasks: readonly string[], localRows: number): string | undefined {
+export function partialSettlementOf(
+  capsuleVersion: number,
+  chain: readonly ReceiptChainRow[],
+  tasks: readonly string[],
+  localRows: number,
+  covered: { readonly deviation: boolean; readonly tasks: ReadonlySet<string> } = { deviation: false, tasks: new Set() },
+): string | undefined {
   const settlements = chain
     .map((row) => ({ sequence: row.sequence, record: payloadRecordOf(row.payload) }))
     .filter(({ record }) => record.type === 'execution.settled');
   if (!settlements.some(({ sequence }) => sequence > localRows)) return undefined;
   const latest = settlements.at(-1)?.record.data;
-  if (latest?.outcome === 'deviation-pending') {
+  if (latest?.outcome === 'deviation-pending' && covered.deviation !== true) {
     return `The latest settlement holds batch '${String(latest.batchId)}' of capsule ${String(latest.capsuleVersion)} for a decision. Answer it on the machine that settled it, then push again.`;
   }
   const accepted = new Set<string>();
@@ -79,7 +86,8 @@ export function partialSettlementOf(capsuleVersion: number, chain: readonly Rece
     for (const task of data.acceptedTasks) if (typeof task === 'string') accepted.add(task);
   }
   const open = tasks.filter((task) => !accepted.has(task)).sort();
-  if (accepted.size > 0 && open.length > 0) {
+  const uncovered = [...accepted].filter((task) => !covered.tasks.has(task));
+  if (uncovered.length > 0 && open.length > 0) {
     return `The workflow has accepted tasks, and capsule ${capsuleVersion} has ${open.length} open task(s): ${open.join(', ')}. Settle them on the machine that settled the others, then push again.`;
   }
   return undefined;

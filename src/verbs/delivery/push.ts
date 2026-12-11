@@ -1,6 +1,6 @@
 /**
  * `remit push` writes the evidence of one workflow to its Remit ref and pushes the ref without force.
- * The ref commit holds the signed receipt of the local chain and every run bundle that the chain references.
+ * The ref commit holds the signed receipt of the local chain, the operation claims, and every run bundle that the chain references.
  * Its parent is the remote tip, so the ref history is the chain of receipts. It changes no branch, index or working tree.
  */
 
@@ -15,6 +15,7 @@ import { buildReceipt } from '../receipt/handler.js';
 import { deliverySettings } from '../../config/remit-config-schema.js';
 import { loadRemitConfigOutcome } from '../../config/load-remit-config.js';
 import { GitRefError, fetchRemitRef, publicRemoteOf, pushRemitRef, readRefFile, remitRefOf, writeRefCommit, type RefFile } from './git-ref.js';
+import { CLAIMS_FILE, claimFileBytes } from './claims.js';
 import { bundleDigestsOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, RECEIPT_FILE, sha256Hex } from './ref-content.js';
 
 /** A workflow id. It holds only lowercase letters, digits and hyphens, so it is a safe ref name component. */
@@ -109,13 +110,17 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
   const { receipt } = built;
 
   const files: RefFile[] = [{ path: RECEIPT_FILE, bytes: Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`, 'utf8') }];
+  let bundles = 0;
   for (const digest of bundleDigestsOf(receipt.chain)) {
     try {
       files.push({ path: bundlePathOf(digest), bytes: Buffer.from(await ctx.eventStore.bundleStore.resolve({ algorithm: 'sha256', value: digest })) });
+      bundles += 1;
     } catch (error) {
       return refusal('CUSTODY_CORRUPT', `The bundle ${digest} is missing or does not match its digest: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  const claimBytes = claimFileBytes(ctx.eventStore.getReadBackend().readWorkflowClaims?.(featureId) ?? { claims: [], inputs: [] });
+  if (claimBytes !== undefined) files.push({ path: CLAIMS_FILE, bytes: claimBytes });
 
   try {
     const parent = fetchRemitRef(repoRoot, remote, featureId, { moveRef: !dryRun });
@@ -128,14 +133,18 @@ export async function handlePush(raw: Record<string, unknown>, ctx: DispatchCont
           { remoteHead: remoteReceipt.body.head, localHead: receipt.body.head });
       }
       if (remoteReceipt.body.head.sequence === receipt.body.head.sequence && remoteReceipt.body.head.rowHash === receipt.body.head.rowHash) {
-        const broken = remoteEvidenceBreak(repoRoot, parent, remoteReceipt);
-        if (broken !== undefined) return refusal(broken.code, broken.message);
-        return success(featureId, remoteReceipt, { pushed: false, upToDate: true, commit: parent, parent: null, bundles: files.length - 1, dryRun, ...published });
+        const remoteClaims = readRefFile(repoRoot, parent, CLAIMS_FILE);
+        const sameClaims = remoteClaims === undefined ? claimBytes === undefined : claimBytes !== undefined && remoteClaims.equals(claimBytes);
+        if (sameClaims) {
+          const broken = remoteEvidenceBreak(repoRoot, parent, remoteReceipt);
+          if (broken !== undefined) return refusal(broken.code, broken.message);
+          return success(featureId, remoteReceipt, { pushed: false, upToDate: true, commit: parent, parent: null, bundles, dryRun, ...published });
+        }
       }
     }
     const commit = writeRefCommit(repoRoot, files, parent, commitMessage(receipt), headTimestamp(receipt));
     if (!dryRun) pushRemitRef(repoRoot, remote, featureId, commit);
-    return success(featureId, receipt, { pushed: !dryRun, upToDate: false, commit, parent: parent ?? null, bundles: files.length - 1, dryRun, ...published });
+    return success(featureId, receipt, { pushed: !dryRun, upToDate: false, commit, parent: parent ?? null, bundles, dryRun, ...published });
   } catch (error) {
     if (error instanceof GitRefError) return refusal(error.code, error.message);
     return refusal('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
