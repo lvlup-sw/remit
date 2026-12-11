@@ -116,6 +116,13 @@ function observedPaths(text: string): string[] {
   return [...paths].sort();
 }
 
+export function outsideScope(capsule: RemitCapsuleV1, names: string): string[] {
+  const envelope = new Set(capsule.graph.tasks.flatMap(task => [
+    ...(task.taskContext?.files ?? []), ...(task.taskContext?.testFiles ?? []),
+  ]));
+  return observedPaths(names).filter(file => !envelope.has(file));
+}
+
 function unresolved(rule: CapsuleInvariantRule, detail: string): RuleResult {
   return { id: rule.id, outcome: 'unresolved', detail: detail.slice(0, 4096) };
 }
@@ -146,7 +153,8 @@ export async function evaluatePinnedPolicy(input: {
   base: string;
   tip: string;
   phase: string;
-  integrationSuite?: { passed: boolean; digest: string };
+  integrationSuite?: { passed: boolean; digest: string } | Promise<{ passed: boolean; digest: string } | undefined>;
+  heads?: readonly string[];
   readGit?: PolicyGit;
 }): Promise<Evaluation> {
   const { capsule, scope, ref, base, tip, phase, claim } = input;
@@ -159,12 +167,11 @@ export async function evaluatePinnedPolicy(input: {
   try {
     const observer = input.readGit ?? await createGitObserver(input.gitPath);
     const identity = { checkout: scope.checkout, repository: scope.repository, branch: ref };
-    const names = await observer.nameStatus(identity, base, tip);
+    const names = await observer.nameStatus(identity, base, tip, input.heads);
     if (names.kind !== 'observed') return failBeforeChecks(names.reason);
     const paths = observedPaths(names.value);
-    const envelope = new Set(capsule.graph.tasks.flatMap(task => [...(task.taskContext?.files ?? []), ...(task.taskContext?.testFiles ?? [])]));
-    if (policy.scoped && paths.some(file => !envelope.has(file))) {
-      const outside = paths.filter(file => !envelope.has(file));
+    const outside = policy.scoped ? outsideScope(capsule, names.value) : [];
+    if (outside.length) {
       return failBeforeChecks(`Changed paths exceed the approved policy scope: ${JSON.stringify(outside)}. Reconcile scope and prepare again.`, paths);
     }
     const evidence: InvariantEvidence = { policyDigest, base, tip, paths, inputs: [], results: [] };
@@ -172,9 +179,10 @@ export async function evaluatePinnedPolicy(input: {
     const budget = new MatchBudget();
     const blocking: string[] = [];
     const audit = claim.invariantAudit;
-    const auditDigest = audit === undefined ? undefined : contentDigest({ policyDigest, tip, results: audit.results });
-    const audited = audit !== undefined && input.localOperator && auditDigest === audit.approvalDigest
-      && new Set(audit.results.map(result => result.id)).size === audit.results.length;
+    const pending: RuleResult[] = [];
+    const applicable = new Set<string>();
+    let invalidAudit = false;
+    const suiteRules: RuleResult[] = [];
     for (const rule of policy.rules) {
       let result: RuleResult;
       try {
@@ -182,11 +190,8 @@ export async function evaluatePinnedPolicy(input: {
         const evidenceCheck = rule.source.kind === 'shipped' && EvidenceCheckSchema.safeParse(check).success;
         const matched = rule.paths.length === 0 ? paths : paths.filter(file => appliesToIntersects(rule.paths, [file]));
         if (evidenceCheck) {
-          const suite = input.integrationSuite;
-          result = suite === undefined ? unresolved(rule, 'The integration suite did not run at the reviewed tip.') : {
-            id: rule.id, outcome: suite.passed ? 'passed' : 'failed',
-            detail: `Integration suite evidence ${suite.digest}`,
-          };
+          result = unresolved(rule, 'The integration suite did not run at the reviewed tip.');
+          suiteRules.push(result);
         } else if (matched.length === 0 && rule.source.kind !== 'design') {
           result = { id: rule.id, outcome: 'not_applicable' };
         } else {
@@ -207,17 +212,17 @@ export async function evaluatePinnedPolicy(input: {
           for (const record of records) record.ids.push(rule.id);
           result = { id: rule.id, outcome: 'passed' };
           if (rule.enforcement.mode === 'audit') {
+            applicable.add(rule.id);
             const answer = audit?.results.find(candidate => candidate.id === rule.id);
             const cited = answer?.quote !== undefined
               && records.some((record) => record.diff.split('\n').some((line) => line === answer.quote));
-            if (!audited || answer?.quote === undefined || answer.verdict === 'insufficient'
+            if (answer?.quote === undefined || answer.verdict === 'insufficient'
                 || !/^[+ -]\s*\S/u.test(answer.quote) || /^(?:\+\+\+|---) /.test(answer.quote)
                 || !cited) {
-              throw new Error(auditDigest === undefined
-                ? 'This rubric needs a local operator judgment with an exact line from the reviewed diff.'
-                : `Review the rubric and exact cited line. Local operator approval digest: ${auditDigest}.`);
+              invalidAudit = true;
+              throw new Error('This rubric needs a local operator judgment with an exact line from the reviewed diff, including its prefix.');
             }
-            if (answer.verdict === 'violated') result.outcome = 'failed';
+            pending.push(result);
           } else {
             const findings = evaluatePolicyTree(CheckNodeSchema.parse(check), wholeDiff(records), phase, budget);
             if (findings === undefined) {
@@ -229,10 +234,36 @@ export async function evaluatePinnedPolicy(input: {
           }
         }
       } catch (error) {
+        if (rule.enforcement.mode === 'audit') invalidAudit = true;
         result = unresolved(rule, error instanceof Error ? error.message : String(error));
       }
       evidence.results.push(result);
-      if (rule.effect === 'blocking' && (result.outcome === 'failed' || result.outcome === 'unresolved')) {
+    }
+    if (audit !== undefined && pending.length > 0) {
+      const ids = new Set(audit.results.map(answer => answer.id));
+      const valid = !invalidAudit && ids.size === audit.results.length && ids.size === applicable.size
+        && audit.results.every(answer => applicable.has(answer.id)) && pending.length === ids.size;
+      const digest = valid ? contentDigest({ policyDigest, tip, results: audit.results }) : undefined;
+      const delegated = valid && audit.results.every(answer => answer.verdict === 'satisfied'
+        && policy.rules.some(rule => rule.id === answer.id && rule.enforcement.mode === 'audit' && rule.enforcement.delegable));
+      for (const result of pending) {
+        if (!delegated && (!input.localOperator || digest === undefined || digest !== audit.approvalDigest)) {
+          result.outcome = 'unresolved';
+          result.detail = digest === undefined ? 'Correct all audit quotes and ids before approval.'
+            : `Review the rubric and exact cited line. Local operator approval digest: ${digest}.`;
+        } else if (audit.results.some(answer => answer.id === result.id && answer.verdict === 'violated')) {
+          result.outcome = 'failed';
+        }
+      }
+    }
+    const suite = await input.integrationSuite;
+    if (suite) for (const result of suiteRules) {
+      result.outcome = suite.passed ? 'passed' : 'failed';
+      result.detail = `Integration suite evidence ${suite.digest}`;
+    }
+    for (const [index, result] of evidence.results.entries()) {
+      const rule = policy.rules[index];
+      if (rule?.effect === 'blocking' && (result.outcome === 'failed' || result.outcome === 'unresolved')) {
         blocking.push(`${rule.id} ${result.outcome}${result.detail === undefined ? '' : `: ${result.detail}`}`);
       }
     }

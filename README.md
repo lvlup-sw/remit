@@ -71,6 +71,40 @@ remit design --history '<featureId>#<decisionId>' --json
 remit describe prepare --json
 ```
 
+## Configure settlement
+
+Set these optional keys in `.remit.yml` and approve the resolved profile at prepare.
+
+```yaml
+verification:
+  setup: npm ci
+  staticAnalysis:
+    lint:
+      command: npm run lint
+      timeout: 120000
+  integration:
+    command: npm test
+    timeout: 840000
+    affected: node scripts/affected.js @baseCommit@ @headCommit@
+  delegableAudits: [TEAM-1]
+```
+
+Timeouts use milliseconds. The default is 600000 and the maximum is 900000.
+Setup runs before checks and must leave tracked files clean.
+The affected command receives the task fork and head. It uses the suite report format.
+Without it, a configured file probe runs the task's declared tests when possible.
+Other tasks that require integration use the full command. The integration tip always uses the full command.
+
+Settle compares named failures against a cached run in a copy of the pinned base.
+It recognizes complete Vitest JSON reports and a single .NET test summary with named failures.
+Unknown failures still block. After interruption, retry the same batch with the local state directory intact.
+Settle reuses completed checkout legs. Checks that modify a disposable copy restart in a fresh copy.
+
+For scope-only edits, keep the prior design digest. Review the path changes and pass `intent.approval.scopeDigest`.
+For audit rules, submit `critic.invariantAudit.results` with exact diff lines including their prefixes.
+When every applicable audit is delegable and satisfied, the policy approval covers the review.
+Otherwise, a local operator supplies `critic.invariantAudit.approvalDigest` in a new batch.
+
 ## Benchmarks
 
 Across 32 held-out builds, **every tree passed public CI (32/32)** — yet blanket approval violated **45.8% of design obligations (27/59)**. Explicit pre-build answers cut violations by **41%** (`16/59`), prior-aware asks reused settled decisions **6/6** times, and 13 of the 16 remaining faults were missed questions — the exact gap `analyze-design` now targets. [Read the experiment results (#2395)](https://github.com/lvlup-sw/remit/issues/2395).

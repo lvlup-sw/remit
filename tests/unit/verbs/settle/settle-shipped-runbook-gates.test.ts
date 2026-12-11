@@ -316,10 +316,9 @@ describe('settle — a pinned unresolved term', () => {
 
   /**
    * The task is low tier and touches a boundary, so the policy runs contract drift and static analysis and skips the probe.
-   * The shared Node profile leaves `contract.codegen` and `contract.diff` unresolved. The skip is advisory, so the task is accepted, and the trace marks the gate as skipped.
-   * The killing assertion: the old carrier states `skipped: true` and no discriminant, so the qualifier of the trace names neither the discriminant nor a reason.
+   * The gate row preserves the skip. The receipt omits the unresolved terms already reported at prepare.
    */
-  it('Settle_ANoContractToolSkip_GivesASkippedQualifierWithProfileUnresolved', async () => {
+  it('Settle_ANoContractToolSkip_KeepsTheRowWithoutRepeatingThePrepareWarning', async () => {
     const capsuleVersion = 11;
     await openRepository({ lint: OK, typecheck: OK, 'quality-check': OK, 'test:run': OK }, TASK_MODULE);
     const worktreePath = await repository.worktreeFor(TASK, CHANGED_TASK_MODULE);
@@ -335,17 +334,10 @@ describe('settle — a pinned unresolved term', () => {
         expect.objectContaining({
           taskId: TASK,
           outcome: 'verified',
-          qualifiers: [
-            {
-              gate: 'contract-drift',
-              mark: 'skipped',
-              discriminant: 'profile-unresolved',
-              reason: expect.stringMatching(new RegExp(`^pinned by capsule v${capsuleVersion}\\. contract\\.codegen: .* contract\\.diff: `)),
-            },
-          ],
         }),
       ],
     });
+    expect(JSON.stringify(result.data)).not.toContain('profile-unresolved');
     const [gate] = await gateRows('contract-drift');
     expect(gate?.details).toMatchObject({ skipped: true, discriminant: 'profile-unresolved' });
     expect(await rowsOf('task.completed')).toHaveLength(1);

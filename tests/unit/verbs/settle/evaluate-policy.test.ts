@@ -249,3 +249,17 @@ describe('evaluatePinnedPolicy', () => {
     for (const file of outside) expect(judged.failure).toContain(file);
   });
 });
+
+it('checks every quote before issuing a digest and delegates only satisfied verdicts', async () => {
+  const review = (quote: string, delegable: boolean, verdict: 'satisfied' | 'violated' = 'satisfied') => evaluatePinnedPolicy({
+    capsule: capsuleOf([taskOf('task-a', ['a'])], [{ ...rule('A'), enforcement: { mode: 'audit', rubric: 'Review a', delegable } }], true),
+    scope: SCOPE, ref: 'refs/heads/main', phase: 'review', base: 'a'.repeat(40), tip: claim.reviewedTip, gitPath: 'git',
+    claim: { ...claim, invariantAudit: { results: [{ id: 'A', quote, verdict }] } }, localOperator: false,
+    readGit: { nameStatus: async () => ({ kind: 'observed', value: namesOf(['a']) }),
+      policyDiff: async () => ({ kind: 'observed', value: '+added\n' }) },
+  });
+  expect((await review('added', false)).failure).not.toContain('approval digest');
+  expect((await review('+added', false)).failure).toContain('approval digest');
+  expect((await review('+added', true)).failure).toBeUndefined();
+  expect((await review('+added', true, 'violated')).failure).toContain('approval digest');
+});

@@ -1216,9 +1216,31 @@ export async function extractLensCandidates(
   const mockups = parseHtmlMockup(context.mockups);
   const sources = parseTypeScriptSignatures(context.sourceFiles);
 
+  const forks = [
+    ...md.decisions.filter(decision => !decision.answer && !['resolved', 'approved', 'answered', 'delegated'].includes(decision.status ?? '')).map(decision => ({
+      ref: decision.id, question: decision.question, choice: decision.default, targets: decision.appliesTo,
+    })),
+    ...md.sections.flatMap(section => section.body.replace(/```[\s\S]*?```/g, '').split(/\r?\n/).filter(line => HEDGE_RE.test(line)).map(line => ({
+      ref: section.heading, question: line.trim().endsWith('?') ? line.trim() : `What resolves “${line.trim()}” in ${section.heading}?`,
+      choice: 'Keep this requirement open until the decision is recorded.', targets: resolveTargets([line], context, section.slug),
+    }))),
+  ];
+  const grounded = forks.flatMap(({ ref, question, choice, targets }): CandidateQuestion[] => {
+    const candidate = normalizeModelCandidate({ question, default: choice, appliesTo: targets, evidenceRefs: [ref],
+      contrast: { input: { ref }, optionA: choice, optionB: 'Record an alternative and its acceptance test.',
+        frame: `Preserve the other requirements of ${ref}.` } }, 'constructive', context);
+    return candidate ? [{ ...candidate, id: makeCandidateId('constructive', ref + question) }] : [];
+  });
   const deterministic: CandidateQuestion[] = [
-    ...extractBoundaryCandidates(context, md, mockups, sources),
-    ...extractFrameCandidates(context, md, mockups, sources),
+    ...grounded,
+    ...[...extractBoundaryCandidates(context, md, mockups, sources), ...extractFrameCandidates(context, md, mockups, sources)]
+      .flatMap(candidate => {
+        const words = candidate.question.toLowerCase().match(/[a-z]{5,}/g) ?? [];
+        const line = md.sections.flatMap(section => section.normativeLines)
+          .find(rule => words.some(word => rule.toLowerCase().includes(word)));
+        if (line) return [{ ...candidate, question: `“${line}” ${candidate.question}` }];
+        return grounded.length ? [] : [{ ...candidate, question: `[Template] ${candidate.question}` }];
+      }),
     ...extractCrossArtifactCandidates(context, md, mockups, sources),
     ...extractConstructiveCandidates(context, md, mockups, sources),
   ];

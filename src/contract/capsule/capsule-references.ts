@@ -17,7 +17,7 @@ import type { IrEdgeConditionNode } from './condition-schema.js';
 import type { RemitCapsuleV1 } from './remit-capsule.js';
 import { visitDeclaredObjects } from './kernel-derivation.js';
 import { PREPARE_COMPILER_VERSION } from './compiler-version.js';
-import { contentDigest } from './capsule-digest.js';
+import { policyApproval, contentDigest } from './capsule-digest.js';
 
 /**
  * Every kind of reference-integrity violation that this pass reports. It is a runtime roster, not a
@@ -282,7 +282,7 @@ function compilerSemantics(capsule: RemitCapsuleV1): CapsuleReferenceViolation[]
       policy: terms.invariantPolicy, profile: terms.verificationProfile === undefined ? undefined : contentDigest(terms.verificationProfile),
       definition: capsule.identity.definitionVersion, design, config: terms.scope?.configDigest,
     });
-    if (terms.invariantPolicy === undefined || terms.invariantPolicyApproval !== expected) {
+    if (terms.invariantPolicy === undefined || (terms.invariantPolicyApproval !== expected && terms.invariantPolicyApproval !== policyApproval(terms.invariantPolicy))) {
       fail(expected, 'settlementContract.invariantPolicyApproval', 'Approval must name the exact bound policy and verification terms.');
     }
     const rules = terms.invariantPolicy?.rules ?? [];

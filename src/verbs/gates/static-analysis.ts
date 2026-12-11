@@ -84,7 +84,7 @@ interface StaticAnalysisCarrierFields {
    * The reason code of a skip again, because the gate runner copies only `discriminant` and `reason` into the `gate.executed` row.
    * `task_complete` reads it to tell an unresolved term from a skipped check.
    */
-  readonly discriminant?: StaticAnalysisSkipReason;
+  readonly discriminant?: StaticAnalysisSkipReason | 'timed-out';
   /** The cause of a skip as text. It names each check that did not run, or each term that the profile does not resolve. */
   readonly reason?: string;
   /**
@@ -290,7 +290,7 @@ function repoRootMissingRun(taskId: string): StaticAnalysisRun {
 export function staticAnalysisPlan(profile: VerificationProfile): CheckPlan {
   const commands: CheckLeg[] = profile.staticAnalysis.state === 'resolved'
     ? profile.staticAnalysis.checks.flatMap((check): CheckLeg[] => check.command.state === 'resolved'
-      ? [{ name: check.name, kind: 'command', argv: [...check.command.argv] }] : [])
+      ? [{ name: check.name, ...(check.timeout === undefined ? {} : { timeout: check.timeout }), kind: 'command', argv: [...check.command.argv] }] : [])
     : [];
   const boundary: CheckLeg[] = profile.boundaryChecks.map(check => ({
     name: check.adapter, kind: check.adapter, argv: [...check.command.argv], config: check.config,
@@ -340,7 +340,7 @@ async function boundaryLeg(session: CheckSession, leg: number, check: Verificati
  * Under a pin, the pinned term gives the scope, and the read gives only a load failure.
  * A refusal of the executor is a failed carrier, which the producer records with no verdict. A profile with no leg starts no executor.
  */
-async function runProfiledAnalysis(
+export async function runProfiledAnalysis(
   args: StaticAnalysisArgs, repoRoot: string, eventStore: EventStore, executor: CheckExecutor,
 ): Promise<ToolResult> {
   const outcome = loadRemitConfigOutcome(repoRoot);
@@ -378,9 +378,15 @@ async function runProfiledAnalysis(
     const boundary: BoundaryLeg[] = [];
     const first = plan.legs.length - profile.boundaryChecks.length;
     for (const [index, check] of profile.boundaryChecks.entries()) boundary.push(await boundaryLeg(session, first + index, check, scope));
-    return analyse(observedCommands(commands, results), boundary);
+    const analysis = analyse(observedCommands(commands, results), boundary);
+    return { analysis, timedOut: results.some(result => result.spawnError === 'ETIMEDOUT') };
   });
-  return ran.kind === 'refused' ? refusedCheckResult(ran.reason) : staticAnalysisCarrier(ran.value);
+  if (ran.kind === 'refused') return refusedCheckResult(ran.reason);
+  const carrier = staticAnalysisCarrier(ran.value.analysis);
+  if (ran.value.timedOut && carrier.data && typeof carrier.data === 'object') {
+    return { ...carrier, data: { ...carrier.data, passed: false, discriminant: 'timed-out', verdict: 'indeterminate' } };
+  }
+  return carrier;
 }
 
 /**

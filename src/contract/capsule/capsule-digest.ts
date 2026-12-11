@@ -122,3 +122,10 @@ export function changedTasksBetweenMerkle(base: CapsuleMerkle, next: CapsuleMerk
     .filter((taskId) => base.taskSliceDigests[taskId] !== next.taskSliceDigests[taskId])
     .sort(compareCodeUnits);
 }
+
+/** Source bytes remain in custody. Only evaluation terms enter a policy approval. */
+export function policyApproval(policy: import('./invariant-policy.js').CapsuleInvariantPolicy): string {
+  return contentDigest({ ...policy, rules: policy.rules.map(({ source, paths, ...rule }) => ({
+    ...rule, source: source.kind, paths: [...paths].sort(),
+  })) });
+}

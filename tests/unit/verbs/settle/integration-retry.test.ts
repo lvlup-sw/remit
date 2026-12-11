@@ -87,9 +87,9 @@ async function localAttempts() {
 describe('integration attempts in the local executor', () => {
   /**
    * The request binds before the executor runs. A stop before the claim runs no suite. A stop after the suite leg leaves the claimed attempt incomplete.
-   * The retry runs the suite once more. A re-entry, a duplicate and a restart of the store each replay the stored observation with no run.
+   * The retry uses the saved suite leg. A re-entry, a duplicate and a restart of the store each replay the stored observation with no run.
    */
-  it('IntegrationRetry_CrashesBeforeAndAfterBinding_RunOnceMoreThenReplay', async () => {
+  it('IntegrationRetry_CrashesBeforeAndAfterBinding_ResumeThenReplay', async () => {
     const f = await localAttempts();
     const tip = await f.land('task/a');
     expect(f.binding('outer-1', tip, [f.heads.a])).toBeUndefined();
@@ -108,7 +108,7 @@ describe('integration attempts in the local executor', () => {
 
     const reentry = await f.attempt('outer-1', tip, [f.heads.a]);
     expect(reentry.outcome.kind).toBe('passed');
-    expect(await f.suiteTips()).toEqual([tip, tip]);
+    expect(await f.suiteTips()).toEqual([tip]);
     const evidence = reentry.outcome.kind === 'passed' ? reentry.outcome.evidenceDigest : '';
     expect(evidence).toMatch(/^[a-f0-9]{64}$/);
 
@@ -118,7 +118,7 @@ describe('integration attempts in the local executor', () => {
     const restarted = await f.attempt('outer-1', tip, [f.heads.a]);
     expect(restarted.outcome).toEqual({ kind: 'passed', attemptBinding: integrationAttemptId({ outerOperationId: 'outer-1', ref: 'refs/heads/integration',
       tip, heads: [f.heads.a], profile: f.profile }), evidenceDigest: evidence });
-    expect(await f.suiteTips()).toEqual([tip, tip]);
+    expect(await f.suiteTips()).toEqual([tip]);
     expect(f.binding('outer-1', tip, [f.heads.a])).toBe(bound);
   }, 120000);
 

@@ -18,7 +18,15 @@ const INCOMING_NAMESPACE = 'refs/remit-incoming/';
 /** The fixed identity of a ref commit. With the head timestamp as its date, one chain head gives one commit. */
 const REF_IDENTITY: { readonly name: string; readonly email: string } = { name: 'Remit', email: 'remit@users.noreply.lvlup.software' };
 
-/** The full ref name of one workflow. The feature id schema admits only lowercase letters, digits and hyphens. */
+/** Strict custody checks need unbroken history. Leave local branches and tags untouched. */
+export function deepenForPrepare(repoRoot: string): void {
+  try {
+    if (gitText(repoRoot, ['rev-parse', '--is-shallow-repository']) !== 'true') return;
+  } catch { return; }
+  git(repoRoot, ['-c', 'core.hooksPath=/dev/null', 'fetch', '--unshallow', '--no-tags', '--no-write-fetch-head',
+    '--no-recurse-submodules', '--refmap=', 'origin', 'HEAD']);
+}
+
 export function remitRefOf(featureId: string): string {
   return `${REF_NAMESPACE}${featureId}`;
 }

@@ -17,12 +17,19 @@
 
 import { decisionReachesTask } from '../../workflow/design-record/schema.js';
 import { getDispatchContext } from '../../dispatch/dispatch-context.js';
-import { evaluatePinnedPolicy, unevaluatedPolicy } from './evaluate-policy.js';
+import { createGitObserver } from '../../utils/git-observer.js';
+import { resolveProgram, runApprovedCheck } from '../verification/check-executor.js';
+import { runMockBoundary } from '../gates/mock-boundary-handler.js';
+import { runLocalSuite } from '../gates/check-integration-suite.js';
+import { runDrift } from '../gates/contract-drift-handler.js';
+import { runProfiledAnalysis } from '../gates/static-analysis.js';
+import { resolveVerificationPolicy } from '../../workflow/verification-policy-resolver.js';
+import { outsideScope, evaluatePinnedPolicy, unevaluatedPolicy } from './evaluate-policy.js';
 import { createHash } from 'node:crypto';
 
 import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
-import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
+import { capsuleDigest, contentDigest } from '../../contract/capsule/capsule-digest.js';
 import { deliveryFor } from '../delivery/push.js';
 import { gapOfRange, trailerAdvisoryOf, trailerMessage, type TrailerAdvisory, type TrailerFinding } from '../delivery/trailers.js';
 import { trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
@@ -706,7 +713,7 @@ function qualifierOfGateRow(data: unknown): SettlementTraceQualifier | undefined
   const gate = data.gateName;
   const { skip, completeness } = readGateRowMarks(data.details);
   if (skip !== undefined) {
-    if (skip.discriminant === SKIPPED_BY_POLICY) return undefined;
+    if (skip.discriminant === SKIPPED_BY_POLICY || skip.discriminant === 'profile-unresolved') return undefined;
     return {
       gate,
       mark: 'skipped',
@@ -1147,6 +1154,7 @@ interface SettlementCall {
   readonly executor?: SettlementExecutor;
   /** The trailer gap that does not block. The receipt names it and the verdict stays. */
   trailerAdvisory?: TrailerAdvisory;
+  inherited?: string | undefined;
 }
 
 /** The integration record of one settlement bundle. */
@@ -1167,7 +1175,7 @@ function compileFor(call: SettlementCall, taskIds: readonly string[]): CompiledS
 }
 
 /** Builds fresh coordinates from pinned terms, captured heads and authenticated direct blockers. */
-async function coordinateFor(call: SettlementCall, task: CompiledVerification): Promise<VerificationCoordinate> {
+async function coordinateFor(call: SettlementCall, task: CompiledVerification, provisional: string[]): Promise<VerificationCoordinate> {
   const capsule = call.namedAuthority.capsule;
   const terms = capsule.settlementContract.taskVerification?.[task.taskId];
   const scope = capsule.settlementContract.scope;
@@ -1201,7 +1209,8 @@ async function coordinateFor(call: SettlementCall, task: CompiledVerification): 
     const predecessor = call.runs.get(taskId);
     if (submitted !== undefined && (submitted.status !== undefined
       || (predecessor !== undefined && (predecessor.kind !== 'ran' || predecessor.outcome.kind !== 'verified')))) {
-      throw new Error(`Task ${task.taskId} is blocked by submitted unsuccessful task ${taskId}`);
+      provisional.push(taskId);
+      continue;
     }
     const sameOperation = backend.lookupOperationClaim(verificationOperationId(call.operationId, taskId)) !== undefined;
     if (submitted !== undefined && !sameOperation && !call.inputs.acceptedStanding?.has(taskId)) {
@@ -1222,11 +1231,55 @@ async function coordinateFor(call: SettlementCall, task: CompiledVerification): 
     rootBaseCommit: terms.baseCommit, diffBaseCommit: fork, observedHeadCommit: tree.head, blockers: references };
 }
 
-/**
- * Runs the compiled segments in their order, and puts the run of each one in the map of the call.
- * A refused run that did not halt is not an answer about its task, so it is the refusal of the call.
- * `ctx` is the context of the segments. An attempt passes the context with the config of the pinned checkout and the pinned profile.
- */
+/** Run approved setup in the registered checkout and check the runner before starting the gates. */
+async function prepareChecks(call: SettlementCall, checkout: string, head: string, task: boolean): Promise<ToolResult | undefined> {
+  const profile = call.inputs.capsule.settlementContract.verificationProfile;
+  if (!profile) return undefined;
+  const setup = profile.setup;
+  if (setup?.state === 'unresolved') return integrationRefusal(setup.reason);
+  if (setup) {
+    const result = await runApprovedCheck({
+      eventStore: call.ctx.eventStore, streamId: call.streamId, operation: 'lifecycle', head, checkout,
+      workspace: 'checkout', profileDigest: contentDigest(profile),
+      plan: { operation: 'lifecycle', legs: [{ name: 'setup', kind: 'command', argv: setup.argv }] },
+    }, session => session.run({ leg: 0 }));
+    if (result.kind === 'refused') return integrationRefusal(result.reason);
+    if (result.value.exitCode !== 0) return integrationRefusal(`verification.setup failed in ${checkout}: ${result.value.end} ${result.value.stderr.slice(-512)}`);
+  }
+  const command = task ? profile.integration.affected ?? profile.integration.command : profile.integration.command;
+  if (command.state === 'resolved') {
+    const program = await resolveProgram(command.argv[0] ?? '', checkout);
+    if (program.kind !== 'resolved') return integrationRefusal(`Integration preflight in ${checkout}: ${program.detail}`);
+  }
+  return undefined;
+}
+
+/** Run gate bodies without publishing gate rows, blocker proofs or task completion. */
+async function provisionalChecks(call: SettlementCall, ctx: DispatchContext, coordinate: VerificationCoordinate,
+  root: string, blockers: string[]): Promise<string> {
+  const { taskId, diffBaseCommit } = coordinate;
+  const terms = call.inputs.capsule.settlementContract.taskVerification?.[taskId];
+  if (!terms || !ctx.verificationProfile) throw new Error('Missing pinned provisional terms');
+  const args = { coordinate, taskId, featureId: call.streamId, verificationProfile: ctx.verificationProfile };
+  const outcomes: string[] = [];
+  const { sequence } = resolveVerificationPolicy(terms.riskTier, terms.boundaryTouching, ctx.projectConfig);
+  for (const gate of sequence) {
+    const result = await (async () => {
+      switch (gate) {
+        case 'check_static_analysis': return runProfiledAnalysis(args, root, ctx.eventStore, runApprovedCheck);
+        case 'check_integration_suite': return runLocalSuite(args, root, ctx.eventStore, runApprovedCheck);
+        case 'check_contract_drift': return runDrift(args, root, diffBaseCommit, ctx.eventStore, runApprovedCheck);
+        case 'check_mock_boundary': return runMockBoundary(args, root, diffBaseCommit);
+      }
+    })();
+    const data = 'success' in result ? result.data : result;
+    if (isRecord(data) && data.discriminant === 'profile-unresolved') continue;
+    const outcome = isRecord(data) ? data.discriminant ?? data.verdict ?? (data.passed ? 'passed' : 'failed') : 'unavailable';
+    outcomes.push(`${gate} ${String(outcome)}`);
+  }
+  return `Provisional on ${blockers.join(', ')}. ${outcomes.join(', ')}. Retry after the blockers pass.`;
+}
+
 async function runCompiled(
   call: SettlementCall,
   compiled: readonly CompiledVerification[],
@@ -1242,13 +1295,27 @@ async function runCompiled(
   let attempted = 0;
   for (const original of ready) {
     let task = original;
+    const provisional: string[] = [];
     if (!replayOnly && !call.recoveredInputs.has(task.taskId)) {
-      try { task = { ...task, coordinate: await coordinateFor(call, task) }; }
+      try { task = { ...task, coordinate: await coordinateFor(call, task, provisional) }; }
       catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         coordinateRefusal ??= refused('TASK_COORDINATE_REFUSED', message);
         call.runs.set(task.taskId, { kind: 'ran', outcome: { kind: 'failed', failedLeaf: 'dependency-coordinate', message },
           trace: { taskId: task.taskId, outcome: 'failed', failedLeaf: 'dependency-coordinate', message } });
+        continue;
+      }
+    }
+    if (task.coordinate && !replayOnly) {
+      const path = call.inputs.observations?.get(task.taskId)?.path;
+      if (!path) return integrationRefusal('Missing task checkout.');
+      const problem = await prepareChecks(call, path, task.coordinate.observedHeadCommit, true);
+      if (problem) return problem;
+      if (provisional.length) {
+        attempted++;
+        const message = await provisionalChecks(call, ctx, task.coordinate, path, provisional);
+        call.runs.set(task.taskId, { kind: 'ran', outcome: { kind: 'failed', failedLeaf: 'provisional', message },
+          trace: { taskId: task.taskId, outcome: 'failed', failedLeaf: 'provisional', message } });
         continue;
       }
     }
@@ -1354,6 +1421,10 @@ async function readCheckout(
 ): Promise<CheckoutReading> {
   if (!refresh && call.checkout !== undefined) return call.checkout;
   const snapshot = await checkoutConfigSnapshot(scope.checkout);
+  const taskTests = new Map<string, readonly string[]>();
+  for (const task of call.inputs.capsule.graph.tasks) {
+    if (task.taskContext?.testFiles.length) taskTests.set(task.taskId, task.taskContext.testFiles);
+  }
   const reading: CheckoutReading =
     snapshot.digest === scope.configDigest
       ? {
@@ -1361,7 +1432,9 @@ async function readCheckout(
           ctx: {
             ...call.ctx,
             projectConfig: snapshot.resolveProjectConfig(),
-            verificationProfile: { capsuleVersion: call.identity.capsuleVersion, profile },
+            verificationProfile: { capsuleVersion: call.identity.capsuleVersion, profile,
+              ...(taskTests.size ? { taskTests } : {}),
+            },
           },
         }
       : { kind: 'changed', checkout: scope.checkout, digest: snapshot.digest, pinned: scope.configDigest };
@@ -1565,6 +1638,19 @@ async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
   const first = await readAndJudge(call);
   if (first.judgement.revising.length > 0) checkRevisionRowsFold(first.rows);
   let judgement = first.judgement;
+  if (judgement.verifies && (judgement.needsSegment.length || call.inputs.critic)) {
+    const context = await segmentContextOf(call, judgement.needsSegment);
+    if (!context.ok) return context.refusal;
+    const { scope, integration } = call.inputs.capsule.settlementContract;
+    const git = processObservationalGitPath();
+    if (scope && integration && git) {
+      const tip = await observeIntegration(git, scope, integration.ref, []);
+      if (tip.kind === 'refused') return integrationRefusal(tip.reason);
+      const problem = await checkScope(call, git, tip.tip)
+        ?? await prepareChecks(call, scope.checkout, tip.tip, false);
+      if (problem) return problem;
+    }
+  }
   while (judgement.verifies) {
     const scoped = judgement.needsSegment.length === 0 ? undefined : await segmentContextOf(call, judgement.needsSegment);
     if (scoped !== undefined && !scoped.ok) return scoped.refusal;
@@ -1622,6 +1708,29 @@ async function integrationPrecheck(capsule: RemitCapsuleV1): Promise<ToolResult 
   const observed = await observeIntegration(gitPath, scope, integration.ref, []);
   if (observed.kind === 'refused') {
     return integrationRefusal(`The integration checkout of the capsule scope does not hold ${integration.ref}: ${observed.reason}. Nothing was recorded.`);
+  }
+  return undefined;
+}
+
+async function checkScope(call: SettlementCall, gitPath: string, tip: string): Promise<ToolResult | undefined> {
+  const capsule = call.inputs.capsule;
+  const { integration, scope } = capsule.settlementContract;
+  if (!scope || !integration) return undefined;
+  const { baseCommit } = singleBaseCommit(capsule);
+  if (baseCommit && capsule.settlementContract.invariantPolicy?.scoped) {
+    const observer = await createGitObserver(gitPath);
+    const names = await observer.nameStatus({ ...scope, branch: integration.ref }, baseCommit, tip);
+    if (names.kind !== 'observed') return integrationRefusal(names.reason);
+    const outside = new Set(outsideScope(capsule, names.value));
+    for (const claim of call.inputs.observations?.values() ?? []) {
+      const tree = claim.observed;
+      if (tree.kind !== 'tree' || !tree.head || !tree.branch || !tree.holdsBase || tree.repository !== scope.repository) continue;
+      const task = await observer.nameStatus({ checkout: tree.toplevel, repository: scope.repository, branch: 'refs/heads/' + tree.branch },
+        baseCommit, tree.head);
+      if (task.kind !== 'observed') return integrationRefusal(task.reason);
+      for (const file of outsideScope(capsule, task.value)) outside.add(file);
+    }
+    if (outside.size) return integrationRefusal(`Changed paths exceed the approved policy scope: ${JSON.stringify([...outside].sort())}. Reconcile scope and prepare again.`);
   }
   return undefined;
 }
@@ -1700,36 +1809,66 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
   for (;;) {
     const first = await observeIntegration(gitPath, scope, ref, heads);
     if (first.kind === 'refused') return { kind: 'refused', result: integrationRefusal(`The integration observation refused: ${first.reason}. Nothing was recorded.`) };
+    const problem = await checkScope(call, gitPath, first.tip)
+      ?? await prepareChecks(call, scope.checkout, first.tip, false);
+    if (problem) return { kind: 'refused', result: problem };
+    call.inherited = undefined;
     let failure: IntegrationFailure | undefined;
     let checkedDecisions: SettlementCall['checkedDecisions'];
     let bound: { readonly attemptId: string; readonly request: string; readonly evidenceDigest: string } | undefined;
     let stopped: ToolResult | undefined;
-    if (first.unmerged.length > 0) {
-      failure = { ref, message: `the tip ${first.tip} does not contain the accepted head(s) ${first.unmerged.join(', ')}` };
-    } else if (verificationProfile.integration.command.state !== 'resolved') {
-      failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile) };
-    } else {
-      const { outcome, binding } = await runIntegrationAttempt({ eventStore: call.ctx.eventStore, bundles, streamId: call.streamId,
-        outerOperationId: call.operationId, ref, tip: first.tip, heads, preparedDigest: capsuleDigest(capsule), scope, profile: verificationProfile,
-        ...singleBaseCommit(capsule) });
-      if (outcome.kind === 'refused' || outcome.kind === 'pending') {
-        stopped = outcome.result;
-      } else if (binding === undefined) {
-        return { kind: 'refused', result: integrationRefusal('The integration attempt has no binding. Nothing was recorded.') };
+    const suite = (async () => {
+      if (first.unmerged.length > 0) {
+        failure = { ref, message: `the tip ${first.tip} does not contain the accepted head(s) ${first.unmerged.join(', ')}` };
+      } else if (verificationProfile.integration.command.state !== 'resolved') {
+        failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile) };
       } else {
-        bound = { attemptId: binding.attemptId, request: binding.request, evidenceDigest: outcome.evidenceDigest };
-        if (outcome.kind === 'failed') failure = { ref, message: outcome.message };
+        const { outcome, binding } = await runIntegrationAttempt({ eventStore: call.ctx.eventStore, bundles, streamId: call.streamId,
+          outerOperationId: call.operationId, ref, tip: first.tip, heads, preparedDigest: capsuleDigest(capsule), capsuleVersion: capsule.identity.capsuleVersion, scope, profile: verificationProfile,
+          ...singleBaseCommit(capsule) });
+        if (outcome.kind === 'refused' || outcome.kind === 'pending') {
+          stopped = outcome.result;
+        } else if (binding === undefined) {
+          stopped = integrationRefusal('The integration attempt has no binding. Nothing was recorded.');
+        } else {
+          bound = { attemptId: binding.attemptId, request: binding.request, evidenceDigest: outcome.evidenceDigest };
+          if (outcome.kind !== 'passed') failure = { ref, message: outcome.message };
+          else call.inherited = outcome.inherited;
+        }
       }
-    }
-    if (bound !== undefined && stopped === undefined) {
-      const problem = await decisionFileFailure(call.ctx.eventStore, capsule, call.streamId, call.operationId,
-        judgement.verdict.acceptedTasks, call.inputs.claims, gitPath, first.tip, taskId => {
-          const run = call.runs.get(taskId);
-          return run?.kind === 'ran' ? run.coordinate : call.inputs.acceptedStanding?.get(taskId)?.coordinate;
+      if (bound !== undefined && stopped === undefined) {
+        const problem = await decisionFileFailure(call.ctx.eventStore, capsule, call.streamId, call.operationId,
+          judgement.verdict.acceptedTasks, call.inputs.claims, gitPath, first.tip, taskId => {
+            const run = call.runs.get(taskId);
+            return run?.kind === 'ran' ? run.coordinate : call.inputs.acceptedStanding?.get(taskId)?.coordinate;
+          });
+        if (typeof problem === 'string') failure = { ref, message: problem };
+        else checkedDecisions = problem;
+      }
+      return bound && { passed: failure === undefined, digest: bound.evidenceDigest };
+    })();
+    const review = (async () => {
+      const critic = call.inputs.critic;
+      const stage = critic === undefined ? undefined : criticStageOf(capsule, critic.stageId);
+      if (critic !== undefined && stage !== undefined && critic.reviewedTip === first.tip && critic.blockedReason === undefined) {
+        const base = Object.values(capsule.settlementContract.taskVerification ?? {})[0]?.baseCommit;
+        const diff = base === undefined ? undefined : await observeIntegrationDiff(gitPath, scope, ref, base, first.tip);
+        const policyResult = base === undefined || diff === undefined
+          ? { failure: 'The reviewed diff could not be observed.',
+            evidence: unevaluatedPolicy(capsule, 'The reviewed diff could not be observed.', base, first.tip) }
+          : await evaluatePinnedPolicy({
+            capsule, claim: critic, localOperator: getDispatchContext()?.authorization?.identity.kind === 'local-operator',
+            gitPath, scope, ref, base, tip: first.tip, phase: stage.stepId,
+            integrationSuite: suite, heads: heads.filter(head => !first.unmerged.includes(head)),
+          });
+        return runCriticSegment({ claim: critic, tip: first.tip, diff,
+          ...(policyResult.failure === undefined ? {} : { invariantFailure: policyResult.failure }),
+          ...(policyResult.evidence === undefined ? {} : { invariantEvidence: policyResult.evidence }),
         });
-      if (typeof problem === 'string') failure = { ref, message: problem };
-      else checkedDecisions = problem;
-    }
+      }
+      return undefined;
+    })();
+    const [, segment] = await Promise.all([suite, review]);
     const final = await observeIntegration(gitPath, scope, ref, heads);
     if (final.kind === 'refused') return { kind: 'refused', result: integrationRefusal(`The integration observation refused: ${final.reason}. Nothing was recorded.`) };
     const moved = final.tip !== first.tip || canonicalJson(final.unmerged) !== canonicalJson(first.unmerged);
@@ -1755,25 +1894,10 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
         const documentObservations = await observeBatchDocuments(capsule, documents, gitPath, final.tip);
         call.inputs = { ...call.inputs, documentObservations };
       }
-      const critic = call.inputs.critic;
-      const stage = critic === undefined ? undefined : criticStageOf(capsule, critic.stageId);
-      if (critic !== undefined && stage !== undefined && critic.reviewedTip === final.tip && critic.blockedReason === undefined) {
-        const base = Object.values(capsule.settlementContract.taskVerification ?? {})[0]?.baseCommit;
-        const diff = base === undefined ? undefined : await observeIntegrationDiff(gitPath, scope, ref, base, final.tip);
+      if (segment) {
         const reading = await readCheckout(call, scope, verificationProfile, true);
         if (reading.kind === 'changed') return { kind: 'refused', result: changedConfig(call, reading) };
-        const policyResult = base === undefined || diff === undefined
-          ? { failure: 'The reviewed diff could not be observed.',
-            evidence: unevaluatedPolicy(capsule, 'The reviewed diff could not be observed.', base, final.tip) }
-          : await evaluatePinnedPolicy({
-            capsule, claim: critic, localOperator: getDispatchContext()?.authorization?.identity.kind === 'local-operator',
-            gitPath, scope, ref, base, tip: final.tip, phase: stage.stepId,
-            ...(bound === undefined ? {} : { integrationSuite: { passed: failure === undefined, digest: bound.evidenceDigest } }),
-          });
-        call.inputs = { ...call.inputs, criticSegment: runCriticSegment({ claim: critic, tip: final.tip, diff,
-          ...(policyResult.failure === undefined ? {} : { invariantFailure: policyResult.failure }),
-          ...(policyResult.evidence === undefined ? {} : { invariantEvidence: policyResult.evidence }),
-        }) };
+        call.inputs = { ...call.inputs, criticSegment: segment };
       }
     }
 
@@ -2246,6 +2370,7 @@ async function commitJudgement(
                 acceptedTasks: verdict.acceptedTasks,
                 ...(unresolved.length > 0 ? { unresolved } : {}),
                 findings: verdict.findings,
+                ...(call.inherited ? { inherited: call.inherited } : {}),
                 ...(call.trailerAdvisory === undefined ? {} : { trailerGap: call.trailerAdvisory }),
                 adjudicated: verdict.adjudicated,
                 requestDigest,

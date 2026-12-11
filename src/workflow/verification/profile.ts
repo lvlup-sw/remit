@@ -159,8 +159,9 @@ const ProbeTermSchema = z
   .strict();
 
 /** One static-analysis check: its name and its command. */
+export const CheckTimeout = z.number().int().min(1).max(900_000);
 const StaticAnalysisCheckSchema = z
-  .object({ name: CheckNameSchema, command: CommandTermSchema })
+  .object({ name: CheckNameSchema, timeout: CheckTimeout.optional(), command: CommandTermSchema })
   .strict();
 
 /** The static-analysis checks, run in their order. A profile with no check is an unresolved term. */
@@ -178,6 +179,8 @@ const StaticAnalysisTermSchema = z.discriminatedUnion('state', [
 /** The command of the integration suite, the format of its report, and its red exit codes. */
 const IntegrationTermSchema = z
   .object({
+    timeout: CheckTimeout.optional(),
+    affected: CommandTermSchema.optional(),
     command: CommandTermSchema,
     report: z.enum(SUITE_REPORT_FORMATS),
     failureExitCodes: FailureExitCodesSchema,
@@ -242,6 +245,7 @@ export const VerificationProfileSchema = z
         probe: ProbeTermSchema,
       })
       .strict(),
+    setup: CommandTermSchema.optional(),
     staticAnalysis: StaticAnalysisTermSchema,
     integration: IntegrationTermSchema,
     prValidation: PrValidationTermSchema.optional(),
@@ -256,6 +260,7 @@ export type VerificationProfile = z.infer<typeof VerificationProfileSchema>;
 
 /** A pinned profile and the version of the capsule that pins it. It is the value of the dispatch context. */
 export interface PinnedVerificationProfile {
+  readonly taskTests?: ReadonlyMap<string, readonly string[]>;
   readonly capsuleVersion: number;
   readonly profile: VerificationProfile;
 }
