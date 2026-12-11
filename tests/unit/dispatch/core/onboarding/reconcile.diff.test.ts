@@ -268,6 +268,7 @@ describe('roster placement', () => {
       invariantsCatalog: 'invariants-catalog',
       actionContractClosure: 'action-contract-closure',
       verificationToolchain: 'verification-toolchain',
+      deliveryOutgoing: 'delivery-outgoing',
     };
     const unplaced = registered
       .map((name) => RESULT_NAME_OF_BINDING[name] ?? name)
