@@ -1314,8 +1314,8 @@ async function runCompiled(
       if (provisional.length) {
         attempted++;
         const message = await provisionalChecks(call, ctx, task.coordinate, path, provisional);
-        call.runs.set(task.taskId, { kind: 'ran', outcome: { kind: 'failed', failedLeaf: 'dependency-coordinate', message },
-          trace: { taskId: task.taskId, outcome: 'failed', failedLeaf: 'dependency-coordinate', message } });
+        call.runs.set(task.taskId, { kind: 'ran', outcome: { kind: 'failed', failedLeaf: 'provisional', message },
+          trace: { taskId: task.taskId, outcome: 'failed', failedLeaf: 'provisional', message } });
         continue;
       }
     }
@@ -1830,7 +1830,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
           stopped = integrationRefusal('The integration attempt has no binding. Nothing was recorded.');
         } else {
           bound = { attemptId: binding.attemptId, request: binding.request, evidenceDigest: outcome.evidenceDigest };
-          if (outcome.kind === 'failed') failure = { ref, message: outcome.message };
+          if (outcome.kind !== 'passed') failure = { ref, message: outcome.message };
           else call.inherited = outcome.inherited;
         }
       }

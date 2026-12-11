@@ -8,7 +8,7 @@
  * A profile that pins a pull-request validation adds it as a second leg, which runs only after the suite passes.
  * The executor claims the attempt before the suite starts and stores the terminal observation.
  * A later call of the same attempt replays that observation with no new run.
- * An attempt with a claim and no observation is incomplete, and the next call records it and runs the suite again.
+ * An attempt with a claim and no observation is incomplete, and the next call resumes from the latest completed checkout leg.
  * A moved tip gives another identity, so it needs a fresh attempt. Each attempt read of the stream and of the binding table stays in this module.
  */
 
@@ -99,7 +99,7 @@ export interface IntegrationAttemptTerms {
  */
 export type IntegrationAttemptOutcome =
   | { readonly kind: 'passed'; readonly inherited?: string; readonly attemptBinding: string; readonly evidenceDigest: string }
-  | { readonly kind: 'failed'; readonly attemptBinding: string; readonly evidenceDigest: string; readonly message: string }
+  | { readonly kind: 'failed' | 'timed-out'; readonly attemptBinding: string; readonly evidenceDigest: string; readonly message: string }
   | { readonly kind: 'refused'; readonly result: ToolResult }
   | { readonly kind: 'pending'; readonly result: ToolResult };
 
@@ -282,6 +282,7 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   const outcome: IntegrationAttemptOutcome = message === undefined
     ? { kind: 'passed', attemptBinding: attemptId, evidenceDigest: ran.observation,
       ...(verdict.discriminant === 'inherited' && verdict.reason ? { inherited: verdict.reason } : {}) }
-    : { kind: 'failed', attemptBinding: attemptId, evidenceDigest: ran.observation, message };
+    : { kind: verdict.noVerdictCause === 'timeout' || ran.value.prValidation?.noVerdictCause === 'timeout' ? 'timed-out' : 'failed',
+      attemptBinding: attemptId, evidenceDigest: ran.observation, message };
   return { outcome, binding };
 }

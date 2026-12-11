@@ -145,7 +145,7 @@ it('fetches missing history without moving a shallow checkout', async () => {
   await git(root, 'clone', '-q', '--depth=1', '--no-local', root, checkout);
   const head = await git(checkout, 'rev-parse', 'HEAD');
   expect(await git(checkout, 'rev-parse', '--is-shallow-repository')).toBe('true');
-  deepenForPrepare(checkout);
+  await isolatedSync(() => deepenForPrepare(checkout));
   expect(await git(checkout, 'rev-parse', '--is-shallow-repository')).toBe('false');
   expect(await git(checkout, 'rev-parse', 'HEAD')).toBe(head);
 });

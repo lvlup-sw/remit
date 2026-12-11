@@ -316,8 +316,7 @@ describe('settle — a pinned unresolved term', () => {
 
   /**
    * The task is low tier and touches a boundary, so the policy runs contract drift and static analysis and skips the probe.
-   * The shared Node profile leaves `contract.codegen` and `contract.diff` unresolved. The skip is advisory, so the task is accepted, and the trace marks the gate as skipped.
-   * The killing assertion: the old carrier states `skipped: true` and no discriminant, so the qualifier of the trace names neither the discriminant nor a reason.
+   * The gate row preserves the skip. The receipt omits the unresolved terms already reported at prepare.
    */
   it('Settle_ANoContractToolSkip_KeepsTheRowWithoutRepeatingThePrepareWarning', async () => {
     const capsuleVersion = 11;

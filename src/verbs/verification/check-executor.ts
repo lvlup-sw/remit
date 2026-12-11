@@ -715,7 +715,7 @@ export async function runStandaloneCheck<T>(request: StandaloneCheckRequest, bod
 }
 
 /** Only complete named failures qualify. Never infer identity from counts or a red exit. */
-export function failureNames(stdout: string, root: string): string[] | undefined {
+function failureNames(stdout: string, root: string): string[] | undefined {
   const dotnet = [...stdout.matchAll(/^\s*Failed (.+?) \[[^\r\n\]]+\]\s*$/gm)].map(match => match[1] ?? '');
   const summaries = [...stdout.matchAll(/^Failed!\s+- Failed:\s*(\d+),\s+Passed:.*Total:\s*\d+.*$/gm)];
   if (summaries.length === 1 && dotnet.length && dotnet.length === Number(summaries[0]?.[1])
@@ -745,7 +745,7 @@ export function failureNames(stdout: string, root: string): string[] | undefined
 async function compareBase(request: ApprovedCheckRequest, read: Extract<CheckoutRead, { kind: 'observed' }>,
   result: LegObservation): Promise<LegObservation['inherited']> {
   const baseline = request.baseline;
-  if (!baseline || result.stderr.trim()) return undefined;
+  if (!baseline || result.stderr.trim() || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(baseline.base)) return undefined;
   const failures = failureNames(result.stdout, read.checkout);
   if (!failures) return undefined;
   const backend = request.eventStore.getAppender().ensureSqliteBackendSync();
