@@ -14,7 +14,7 @@ import type { DispatchContext } from '../../../../src/dispatch/core/dispatch.js'
 import { handleViewInspect } from '../../../../src/projections/views/lifecycle/inspect.js';
 import { deliveryOutgoing } from '../../../../src/verbs/doctor/checks/delivery-outgoing.js';
 import type { DoctorProbes } from '../../../../src/verbs/doctor/probes.js';
-import { finishDelivery, outgoingOf, pushRequested } from '../../../../src/verbs/delivery/after-verb.js';
+import { finishDelivery, inspectDelivery, outgoingOf, pushRequested } from '../../../../src/verbs/delivery/after-verb.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
@@ -91,7 +91,8 @@ describe('delivery after a verb', () => {
     expect(settled.success).toBe(true);
     expect(settled.data).toMatchObject({ outcome: 'prepared', delivery: { status: 'pushed', ref: `refs/remit/${featureId}` } });
     expect((await isolatedSync(() => outgoingOf(repo, featureId, events.getReadBackend().readEventChain?.(featureId) ?? []))).outgoing).toBe(false);
-    const inspected = await handleViewInspect({ featureId }, { ...ctx, cwd: repo });
+    const viewed = await handleViewInspect({ featureId }, { ...ctx, cwd: repo });
+    const inspected = await isolatedSync(() => inspectDelivery(viewed, { featureId }, { ...ctx, cwd: repo }));
     expect(inspected.data).toMatchObject({ delivery: { outgoing: false, featureId } });
     const doctor = await deliveryOutgoing({ eventStore: events, repoRoot: repo } as DoctorProbes, new AbortController().signal);
     expect(doctor).toMatchObject({ name: 'delivery-outgoing', status: 'Pass' });

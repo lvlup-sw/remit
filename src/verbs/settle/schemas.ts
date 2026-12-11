@@ -248,11 +248,11 @@ export const SettlementReceiptData = z
     detectedHarness: HarnessIdSchema.optional(),
     trailerGap: z.object({
       code: z.literal('TRAILER_MISSING'),
-      flag: z.string().min(1),
-      tasks: z.array(z.string().min(1)).max(16),
-      taskCount: z.number().int().positive(),
-      commits: z.array(z.string().min(1)).max(4),
-      commitCount: z.number().int().positive(),
+      flag: z.string(),
+      tasks: z.array(z.string()).max(16),
+      taskCount: z.number(),
+      commits: z.array(z.string()).max(4),
+      commitCount: z.number(),
     }).strict().optional(),
   })
   .passthrough();

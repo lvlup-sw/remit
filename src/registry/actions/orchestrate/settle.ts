@@ -243,7 +243,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
          */
         streamId: z.string().min(1).optional(),
         featureId: z.string().min(1).optional(),
-        push: z.boolean().optional().describe('Push the workflow ref after settle. Pass false to leave the ref unchanged.'),
+        push: z.boolean().optional(),
       })
       .strict(),
     /**

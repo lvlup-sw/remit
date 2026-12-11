@@ -122,3 +122,13 @@ export async function finishDelivery(result: ToolResult, verb: 'prepare' | 'sett
     return withDelivery(result, { status: 'failed', code: 'GIT_FAILED', ref, remote });
   }
 }
+
+/** The inspect result with the outgoing delivery fact added. A refused or empty inspect stays unchanged. */
+export function inspectDelivery(result: ToolResult, raw: Record<string, unknown>, ctx: DispatchContext): ToolResult {
+  if (!result.success) return result;
+  const featureId = textField(raw, 'featureId');
+  if (featureId === undefined) return result;
+  if (typeof result.data !== 'object' || result.data === null || Reflect.get(result.data, 'workflowExists') === false) return result;
+  const chain = ctx.eventStore.getReadBackend().readEventChain?.(featureId) ?? [];
+  return { ...result, data: { ...result.data, delivery: outgoingOf(ctx.cwd ?? process.cwd(), featureId, chain) } };
+}

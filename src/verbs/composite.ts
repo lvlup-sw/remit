@@ -15,7 +15,7 @@ import { handleViewExport } from '../projections/views/lifecycle/export.js';
 import { handleReceipt } from './receipt/handler.js';
 import { handlePush } from './delivery/push.js';
 import { handlePull } from './delivery/pull.js';
-import { finishDelivery } from './delivery/after-verb.js';
+import { finishDelivery, inspectDelivery } from './delivery/after-verb.js';
 import { backfillDesignUnits } from '../projections/views/design-units/store.js';
 import { handleFleet } from './fleet/handler.js';
 import { handleFind } from '../projections/views/lifecycle/find.js';
@@ -346,7 +346,7 @@ export async function handleOrchestrate(
   }
 
   if (action === 'inspect') {
-    return envelopeWrap(await handleViewInspect(rest, ctx), startedAt);
+    return envelopeWrap(inspectDelivery(await handleViewInspect(rest, ctx), rest, ctx), startedAt);
   }
 
   if (action === 'export') {
