@@ -4,7 +4,7 @@
  * Checks Markdown heading boundaries, including fenced `remit-plan-v1` blocks bleeding into the last section.
  * Also validates `CheckDomain` limits, `tier: 'fork'` explicit-answer rules, boundary limit coverage, and `testFiles` against `.remit.yml`.
  * When the plan names a featureId, the check reads that workflow.
- * It reports a changed approved unit, a refused supersedes value, and a check that the revision drops.
+ * It reports a changed approved unit, a refused supersedes value, a dropped check, and a task that lists more than 64 files.
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
@@ -48,6 +48,9 @@ export {
   type ValidatePlanIssue,
   type ValidatePlanOutput,
 };
+
+/** A task lists at most this many files. testFiles do not count. The capsule schema uses the same limit. */
+const MAX_TASK_FILES = 64;
 
 /** Optional test seams for `validate-plan`. */
 export interface ValidatePlanDeps {
@@ -326,6 +329,19 @@ export function validatePlanBytes(
     requireBoundaryCoverage: options.requireBoundaryCoverage ?? true,
     unitReference,
   });
+
+  for (const task of snapshot.tasks) {
+    if (task.files.length > MAX_TASK_FILES) {
+      issues.push({
+        code: 'TASK_FILE_CAP',
+        severity: 'error',
+        unitId: task.id,
+        span: task.span,
+        message: `Task ${task.id} lists ${task.files.length} files. A task lists at most ${MAX_TASK_FILES} files.`,
+        fix: `Move test paths into testFiles, or split task ${task.id}. testFiles do not count toward the ${MAX_TASK_FILES} file cap.`,
+      });
+    }
+  }
 
   for (const finding of validation.findings) {
     const unitId = finding.decisionIds?.[0] ?? finding.requirementIds[0] ?? finding.taskIds[0];

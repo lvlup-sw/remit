@@ -1076,14 +1076,19 @@ async function prepareFromSnapshot(
     const root = capsuleBaseCommitOf(prior);
     if (root !== undefined && root !== integrationTip) {
       const ancestry = await git.isAncestor(checkout, root, integrationTip);
-      if (ancestry.kind !== 'ancestor') {
+      const rebind = approvedIntent?.mode === 'compile' && approvedIntent.rebindBase === true;
+      if (ancestry.kind === 'not-ancestor' && rebind) {
+        baseCommit = integrationTip;
+      } else if (ancestry.kind !== 'ancestor') {
         return refused({
           code: 'BASE_UNRESOLVED',
           message: `The integration branch '${baseRef}' at ${integrationTip} does not prove ancestry from the workflow base ${root}. ` +
-            'Restore that history or start a new workflow with an approved plan.',
+            'Pass rebindBase on the compile intent to record the moved base on this workflow. ' +
+            'The approved plan digest stays when the plan bytes did not change.',
         });
+      } else {
+        baseCommit = root;
       }
-      baseCommit = root;
     }
   }
   const configDigest = bootstrapConfigDigest ?? await configDigestAt(checkout);
