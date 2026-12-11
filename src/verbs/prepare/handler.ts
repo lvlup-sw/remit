@@ -637,7 +637,8 @@ function scopeRevision(before: DesignRecordSnapshot, after: DesignRecordSnapshot
   const changes = after.tasks.flatMap((task, index) => {
     const prior = before.tasks[index];
     if (!prior) return [];
-    return (['files', 'testFiles'] as const).flatMap(field => {
+    const fields: ('files' | 'testFiles')[] = ['files', 'testFiles'];
+    return fields.flatMap(field => {
       const added = task[field].filter(file => !prior[field].includes(file));
       const removed = prior[field].filter(file => !task[field].includes(file));
       return added.length || removed.length ? [{ task: task.id, field, added, removed }] : [];

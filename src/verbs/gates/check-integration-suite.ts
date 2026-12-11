@@ -255,7 +255,7 @@ export async function runLocalSuite(
   const selected = !affected && files?.length && profile.integration.command.state === 'resolved'
     && probe.command.state === 'resolved' && probe.command.source === 'config' && probe.files !== 'none'
     ? probeArgv(probe.files, [], files) : undefined;
-  const integration = selected ? { ...profile.integration, command: probe.command, report: 'exit-code' as const,
+  const integration: VerificationProfile['integration'] = selected ? { ...profile.integration, command: probe.command, report: 'exit-code',
     failureExitCodes: probe.failureExitCodes } : affected ? { ...profile.integration, command: affected } : profile.integration;
   if (integration.command.state === 'unresolved') {
     const suite = runIntegrationSuite({ repoRoot, integration, runCommand: () => { throw new Error('an unresolved term runs no command'); } });

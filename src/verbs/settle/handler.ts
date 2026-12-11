@@ -1421,8 +1421,10 @@ async function readCheckout(
 ): Promise<CheckoutReading> {
   if (!refresh && call.checkout !== undefined) return call.checkout;
   const snapshot = await checkoutConfigSnapshot(scope.checkout);
-  const taskTests = new Map(call.inputs.capsule.graph.tasks.flatMap(task => task.taskContext?.testFiles.length
-    ? [[task.taskId, task.taskContext.testFiles] as const] : []));
+  const taskTests = new Map<string, readonly string[]>();
+  for (const task of call.inputs.capsule.graph.tasks) {
+    if (task.taskContext?.testFiles.length) taskTests.set(task.taskId, task.taskContext.testFiles);
+  }
   const reading: CheckoutReading =
     snapshot.digest === scope.configDigest
       ? {
