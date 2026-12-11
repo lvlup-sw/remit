@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import {
   RemitConfigSchema,
+  deliverySettings,
   InvariantsConfigSchema,
   collectConfigDeprecations,
   DEV_CATALOG_PATH,
@@ -540,5 +541,21 @@ describe('RemitConfigSchema — ownership manifest (slice 1, task 024)', () => {
       ownership: { firstParty: 'src/**' },
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('delivery config', () => {
+  /** An absent block keeps manual push and the origin remote. An empty block does the same. */
+  it('Delivery_AbsentOrEmpty_KeepsTheDefaults', () => {
+    expect(deliverySettings(undefined)).toEqual({ remote: 'origin', push: 'manual', trustedKeys: [], requireTrailers: false });
+    const parsed = RemitConfigSchema.parse({ delivery: {} });
+    expect(deliverySettings(parsed)).toEqual({ remote: 'origin', push: 'manual', trustedKeys: [], requireTrailers: false });
+  });
+
+  /** A named remote and a push rule parse, and a leading hyphen is refused. */
+  it('Delivery_NamedRemote_Parses', () => {
+    const parsed = RemitConfigSchema.parse({ delivery: { remote: 'evidence', push: 'on-settle', requireTrailers: true } });
+    expect(deliverySettings(parsed)).toMatchObject({ remote: 'evidence', push: 'on-settle', requireTrailers: true });
+    expect(RemitConfigSchema.safeParse({ delivery: { remote: '-origin' } }).success).toBe(false);
   });
 });

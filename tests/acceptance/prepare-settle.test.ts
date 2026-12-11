@@ -593,6 +593,9 @@ describe('prepare then settle, through the dispatcher', () => {
 
     const first = await call('remit', args);
     expect(first.data).toMatchObject({ outcome: 'settled', acceptedTasks: ['task-a', 'task-b', 'task-c'] });
+    expect(first.data).toMatchObject({
+      trailerGap: { code: 'TRAILER_MISSING', tasks: ['task-a', 'task-b', 'task-c'], taskCount: 3, commitCount: 3 },
+    });
     const blobs = await blobCount();
     const retried = await call('remit', args);
 

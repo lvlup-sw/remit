@@ -23,6 +23,9 @@ import { createHash } from 'node:crypto';
 import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
+import { deliveryFor } from '../delivery/push.js';
+import { gapOfRange, trailerAdvisoryOf, trailerMessage, type TrailerAdvisory, type TrailerFinding } from '../delivery/trailers.js';
+import { trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
 import { resolvePreparedCapsuleReferences } from '../../contract/capsule/capsule-references.js';
 import {
   RemitCapsuleV1Schema,
@@ -1142,6 +1145,8 @@ interface SettlementCall {
   checkedDecisions?: SettlementBundleV1['checkedDecisions'];
   /** The executor that the batch claims. It is recorded and not judged. */
   readonly executor?: SettlementExecutor;
+  /** The trailer gap that does not block. The receipt names it and the verdict stays. */
+  trailerAdvisory?: TrailerAdvisory;
 }
 
 /** The integration record of one settlement bundle. */
@@ -1500,6 +1505,48 @@ async function readAndJudge(call: SettlementCall): Promise<JudgedRead> {
   return { rows, judgement: judgeSettlement(call.inputs, facts, call.runs) };
 }
 
+/** The commit a claimed task must carry the trailer up to, from its run or its accepted standing. */
+function headOfTask(call: SettlementCall, taskId: string): string | undefined {
+  const run = call.runs.get(taskId);
+  const observed = run?.kind === 'ran' ? run.coordinate?.observedHeadCommit : undefined;
+  if (typeof observed === 'string' && observed.length > 0) return observed;
+  return call.inputs.acceptedStanding?.get(taskId)?.headCommit;
+}
+
+/** The checkout whose commits the trailer range reads. A claim path wins over the capsule scope. */
+function repoOfClaim(call: SettlementCall, claim: SettlementClaim): string | undefined {
+  const named = claim.fields.worktreePath;
+  if (typeof named === 'string' && named.length > 0) return named;
+  return call.inputs.capsule.settlementContract.scope?.checkout;
+}
+
+/**
+ * The trailer gaps of the claimed tasks.
+ * A gap blocks only when the checkout sets delivery.requireTrailers.
+ * A range that Git cannot read is not a gap.
+ */
+function trailerCheckOf(call: SettlementCall): { readonly block: boolean; readonly findings: TrailerFinding[] } {
+  const repoRoot = call.ctx.cwd ?? process.cwd();
+  const delivery = deliveryFor(repoRoot);
+  const block = !('error' in delivery) && delivery.settings.requireTrailers;
+  const digest = capsuleDigest(call.inputs.capsule);
+  const expected = new Set([digest]);
+  const flag = trailerFlagOf(digest);
+  const terms = call.inputs.capsule.settlementContract.taskVerification ?? {};
+  const findings: TrailerFinding[] = [];
+  for (const claim of call.inputs.claims) {
+    if (claim.status !== undefined) continue;
+    const base = terms[claim.taskId]?.baseCommit;
+    const head = headOfTask(call, claim.taskId);
+    const repo = repoOfClaim(call, claim);
+    if (base === undefined || head === undefined || repo === undefined) continue;
+    const gap = gapOfRange(repo, base, head, expected, flag);
+    if (gap === undefined) continue;
+    findings.push({ taskId: claim.taskId, code: 'TRAILER_MISSING', ...gap, message: trailerMessage(gap) });
+  }
+  return { block, findings };
+}
+
 /**
  * One attempt of a settle call. It reads the stream and judges the batch. While the judgement verifies
  * and names a segment that the call did not run, the attempt runs that segment, then reads and judges
@@ -1529,6 +1576,17 @@ async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
     judgement = (await readAndJudge(call)).judgement;
   }
   if (judgement.verifies && judgement.refusal !== undefined) return judgement.refusal;
+  const trailers = trailerCheckOf(call);
+  if (trailers.block && trailers.findings.length > 0) {
+    call.inputs = {
+      ...call.inputs,
+      trailerGaps: new Map(trailers.findings.map((finding) => [finding.taskId, { message: finding.message }])),
+    };
+    judgement = (await readAndJudge(call)).judgement;
+  } else if (!trailers.block) {
+    const advisory = trailerAdvisoryOf(trailers.findings);
+    if (advisory !== undefined) call.trailerAdvisory = advisory;
+  }
   const gatedCapsule = call.namedAuthority.capsule;
   const laterStages = gatedCapsule.graph.tasks.length > 0 && call.inputs.documents !== undefined;
   if (gatedCapsule.settlementContract.integration !== undefined
@@ -2188,6 +2246,7 @@ async function commitJudgement(
                 acceptedTasks: verdict.acceptedTasks,
                 ...(unresolved.length > 0 ? { unresolved } : {}),
                 findings: verdict.findings,
+                ...(call.trailerAdvisory === undefined ? {} : { trailerGap: call.trailerAdvisory }),
                 adjudicated: verdict.adjudicated,
                 requestDigest,
                 tailSequence: snapshot.version + events.length,

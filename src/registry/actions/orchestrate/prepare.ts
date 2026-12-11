@@ -93,6 +93,7 @@ export const prepareActions: readonly BuiltinToolAction[] = [
           .describe(
             'Absolute path of the worktree where the integration branch is checked out. The capsule pins its repository and checkout',
           ),
+        push: z.boolean().optional().describe('Push the workflow ref after prepare. Pass false to leave the ref unchanged.'),
       })
       .strict(),
     /**

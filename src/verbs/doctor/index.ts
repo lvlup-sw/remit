@@ -40,6 +40,7 @@ import { storePathDivergence } from './checks/store-path-divergence.js';
 import { runBundleIntegrity } from './checks/run-bundle-integrity.js';
 import { envVariables } from './checks/env-variables.js';
 import { vcsGitAvailable } from './checks/vcs-git-available.js';
+import { deliveryOutgoing } from './checks/delivery-outgoing.js';
 import { agentConfigValid } from './checks/agent-config-valid.js';
 import { onrampBlockDrift } from './checks/onramp-block-drift.js';
 import { staleSkillDirs } from './checks/stale-skill-dirs.js';
@@ -60,6 +61,7 @@ export const ALL_CHECKS: ReadonlyArray<CheckFn> = [
   runBundleIntegrity,
   envVariables,
   vcsGitAvailable,
+  deliveryOutgoing,
   agentConfigValid,
   onrampBlockDrift,
   staleSkillDirs,

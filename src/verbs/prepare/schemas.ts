@@ -13,6 +13,7 @@ import { EnvelopeSchema } from '../../contract/schemas/envelope.js';
 import { CapsuleIdentitySchema, CapsuleTaskContextSchema, CapsuleFieldDescriptorSchema } from '../../contract/capsule/remit-capsule.js';
 import { SharedStableIdSchema } from '../../contract/capsule/stable-id.js';
 import { BundleRefV1Schema } from '../../events/bundle/digest-references.js';
+import { TRAILER_FLAG_PATTERN } from '../../workflow/capsule/capsule-trailer.js';
 
 const ReceiptBundleRefSchema = z
   .object({
@@ -28,6 +29,7 @@ export const PreparedCapsuleReceiptData = z
     workflowId: z.string().min(1),
     capsuleVersion: z.number().int().min(1),
     capsuleDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    trailerFlag: z.string().min(1).optional(),
     definitionVersion: z.string().min(1),
     capsule: z.record(z.string(), z.unknown()),
     tailSequence: z.number().int().nonnegative(),
@@ -82,6 +84,7 @@ const PreparedTaskPageSchema = z.object({
   total: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   invariantIds: z.array(z.string().min(1)),
   trailer: z.string().regex(/^Remit-Capsule: [a-f0-9]{64}$/),
+  trailerFlag: z.string().regex(TRAILER_FLAG_PATTERN),
   offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   limit: z.number().int().min(1).max(10),
   count: z.number().int().min(0).max(10),

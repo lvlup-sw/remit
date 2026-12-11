@@ -17,7 +17,7 @@
 packet:
   id: remit-semantic-plane
   version: 2
-  as_of: 2026-12-07
+  as_of: 2026-12-10
   main_at: 605bfac8
   owner_issue: 1875            # the decision record and build-order log
   roadmap_issue: 1599
@@ -1536,6 +1536,18 @@ decisions:
       The capsule pins absolute checkout and repository paths. A steward settles in a checkout at the pinned path, and pull reports whether repoRoot matches. A rebinding of the paths is a later issue. The harness writes the trailer, and remit capsule and push print it. remit capsule lists the invariant ids that the capsule cites.
       Local custody stays the source of truth. The ref is a copy that pull checks, not a second store.
     status: "Built on the PR of this entry. Tests: tests/outcome/push-pull.test.ts, tests/unit/verbs/delivery/pull-refusals.test.ts, tests/unit/storage/import-event-chain.test.ts, tests/unit/lifecycle/receipt-prepared.test.ts and tests/unit/verbs/prepare/read-prepared-capsule-citations.test.ts."
+  - date: "2026-12-10"
+    source: "Reed, 2026-12-10. The four delivery choices were closed before this build. This entry revises the delivery part of the #2425 entry above."
+    decision: >-
+      Automatic push lives in prepare and settle. The verdict never depends on the push. A push failure leaves the prepare result and the settle verdict unchanged.
+      delivery.push defaults to manual. The values are manual, on-prepare, on-settle and always. A flag on the call wins over the value.
+      Remit still does not write the Remit-Capsule trailer. capsule, prepare and push print trailerFlag, the Git commit flag for that trailer.
+      Settle compares the trailer from the capsule base to each claimed task head. Push compares the same range before it writes the ref when head is set.
+      A missing trailer is advisory unless delivery.requireTrailers is true. With that flag the finding trailer-missing blocks the task.
+      remit push --delete fetches the ref and deletes it with a lease of the fetched commit. A stale lease refuses REF_MOVED. The event store keeps the stream.
+      The delete refuses REF_AHEAD_LOCAL when the local chain holds rows the remote receipt does not, unless --discard-unpushed is set. A dry run reports the commit and moves no ref.
+      REF_DIVERGED keeps the refusal and adds the fork sequence, both heads, the remote signer key id, the local-only count, the remote-only count and three next steps. There is no merge of two chains.
+    status: "Built on the pull request of this entry. Tests: tests/unit/verbs/delivery/trailer-flag.test.ts, tests/unit/verbs/delivery/delete-ref.test.ts, tests/unit/verbs/delivery/after-verb.test.ts and tests/unit/verbs/delivery/claim-handoff.test.ts."
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:
@@ -1589,6 +1601,9 @@ build_order:
     - leg: "second runtime adapter"
       status: "not started"
       candidates: "Claude dynamic workflows; Pi (#1661 cluster)"
+    - leg: "cross-machine delivery"
+      status: "in progress on the delivery parity pull request. The exact ref fetch, authenticated claim import, automatic push, trailer check and leased delete are built. The pull request is not merged."
+      refs: "#2425, #2430"
 
 # ─── drift (design vs built) and resolutions ─────────────────────────────────
 
@@ -1705,6 +1720,10 @@ drift:
     design: "no text that an agent reads names a retired action as a call to make (#2218)"
     built: "after slice 6, three phase-machine texts still name retired orchestrate actions. The synthesis-opted-in guard of src/workflow/guards.ts gives the suggestedFix remit_orchestrate request_synthesize. The playbooks of src/workflow/playbooks.ts tell the agent to call prepare_review (feature plan-review compactGuidance) and request_synthesize (oneshot implementing tools row and compactGuidance). A caller who follows any of them gets ACTION_RETIRED. tests/unit/workflow/__fixtures__/built-in.golden.json pins the guard suggestedFix and the playbook rows, so an edit moves the golden of the phase machine. The delegation readiness blocker that named prepare_delegation is reworded on twoverb/s6-coordination-retire. After slice 7 the guards of src/workflow/guards.ts also give suggestedFix calls of the retired remit_workflow update and remit_event append, the playbooks name workflow get, update, append and batch_append, and the telemetry auto-correction table keys on the retired get and query. The capped prepare and settle receipts name remit capsule and remit export."
     resolution: "unresolved until the phase-machine slices of the two-verb stack (slices 10 and 11), which delete the next_actions affordance, the playbooks and the guards with the HSM. No skill names these calls (the skill protocol guard), and R20 refuses the on-request policy at bootstrap, so no typed workflow reaches the guard."
+  - id: "delivery-ref"
+    design: "one Remit ref per workflow. The harness writes the capsule trailer. Push is explicit unless delivery.push says otherwise, and the default is manual. A missing trailer is advisory unless requireTrailers is set. Delete uses a lease and refuses unpushed local rows unless discard is set. Two chains are not merged."
+    built: "prepare and settle push when delivery.push or the flag says so, and a push failure leaves the verdict. capsule, prepare and push print trailerFlag. Settle and push --head compare the trailer range. The finding blocks only when requireTrailers is true. push --delete uses a lease. REF_DIVERGED names the fork and three next steps."
+    resolution: "recorded 2026-12-10. Built on the delivery parity pull request. The event store stays the only workflow record."
 
 # ─── measured facts (re-check before relying on them) ────────────────────────
 
@@ -1906,7 +1925,7 @@ issue_map:
   deletion_inventory: "2220 (the deletion inventory of the CLI-only design). The row 'Sync and outbox (C3)' is built on twoverb/s8-sync-analytic-views: remit_sync, src/sync/ and the outbox methods of the storage backends are deleted, and the outbox table stays as inert DDL. The analytic part of the row 'Views and their projections (C2, C5)' is built on the same branch: eleven analytic views retire with ACTION_RETIRED and their projections are deleted. The workflow part of the row 'Views and their projections (C2, C5)' is built on twoverb/s9-workflow-views: twelve workflow view rows retire with ACTION_RETIRED, and the workflow view projections, the ps and wait folds, the worktree view handlers, the stack read, the taskstore reducer, the liveness registry and the task-polling follow mode are deleted. The row is built. The workflow-state fold stays at its path, and inspect, export and inspect --follow stay. #2146 (views backlog) lines on every deleted view are moot. The phase machine, playbooks, cutover modules, state writers and next_actions are retired by slices 10 and 11."
   registration_events: "1252 (a line of #1927). Moot: the cut leaves a closed command set, so no registration event has a writer or a reader."
   plan_gate_parsers: "1657 and 1999 (closed; lines of #1927). Slice 5 of the two-verb stack deletes the markdown plan-gate handlers (plan-coverage, spec-coverage-check, provenance-chain, generate-traceability, check-exploration-depth, task-decomposition). Prepare keeps the typed plan checks of bootstrap-plan.ts."
-  cross_machine_delivery: "2425 (push and pull through refs/remit); readiness 2426; epic lvlup-sw/.github#347"
+  cross_machine_delivery: "2425 (push and pull through refs/remit). The 2026-12-10 revision adds automatic push, the trailer check and a leased delete. readiness 2426; epic lvlup-sw/.github#347"
   vcs_demotion: 1928                   # widened 2026-10-01 to every Git/PR write: merge_orchestrate, merge_pr, add_pr_comment, create_issue
   verification_scope_leg: 1929
   knowledge_binding_leg: 1930

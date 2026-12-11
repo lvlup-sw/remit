@@ -1,7 +1,9 @@
 /**
  * Remit stores capsules in its own state directory and searches envelope fields only.
  * Only the delivery ref module writes Git: objects, the Remit ref namespace and a push of that ref. No module writes a hook, a trailer or a branch.
- * The census scans `src/` for a Git hook installer, a Remit ref, a trailer writer and a Git write command outside that owner.
+ *
+ * One print-only module names the trailer flag that the operator passes to `git commit`. It runs no Git command.
+ * The census scans `src/` for a Git hook installer, a Remit ref, a trailer writer and a Git write command outside those owners.
  * It also checks that the capsule search reads no body field.
  * Each rule is proven non-vacuous on a planted line.
  */
@@ -20,6 +22,15 @@ const GIT_REF_OWNER = 'verbs/delivery/git-ref.ts';
 
 /** The rules that the owner module is exempt from. It still installs no hook. */
 const OWNER_EXEMPT_RULES: ReadonlySet<string> = new Set(['remit-ref', 'git-write']);
+
+/** The one module that prints the trailer flag. It is exempt from the trailer rule only, so it cannot run a Git write. */
+const TRAILER_FLAG_OWNER = 'workflow/capsule/capsule-trailer.ts';
+
+/** The rules that each module skips. A module that no entry names skips no rule. */
+const EXEMPT_RULES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [GIT_REF_OWNER, OWNER_EXEMPT_RULES],
+  [TRAILER_FLAG_OWNER, new Set(['trailer'])],
+]);
 
 /** One forbidden pattern and its reason. */
 interface CensusRule {
@@ -81,7 +92,7 @@ describe('Git and discovery census', () => {
   /** No module installs a hook or writes a trailer. Only the owner names a Remit ref or runs a Git write command. */
   it('Source_HasNoGitMutation_OutsideTheRefOwner', () => {
     const found = files.flatMap((file) => violations(file, fs.readFileSync(path.join(SRC, file), 'utf8'),
-      file === GIT_REF_OWNER ? GIT_RULES.filter((rule) => !OWNER_EXEMPT_RULES.has(rule.id)) : GIT_RULES));
+      GIT_RULES.filter((rule) => !(EXEMPT_RULES.get(file)?.has(rule.id) ?? false))));
     expect(found).toEqual([]);
   });
 
@@ -92,6 +103,14 @@ describe('Git and discovery census', () => {
     for (const rule of GIT_RULES.filter((entry) => OWNER_EXEMPT_RULES.has(entry.id))) {
       expect(violations(GIT_REF_OWNER, text, [rule]).length, rule.id).toBeGreaterThan(0);
     }
+  });
+
+  /** The trailer flag owner exists, still names the flag, and imports no process or Git module. */
+  it('TrailerFlagOwner_PrintsTheFlagAndRunsNothing', () => {
+    expect(files).toContain(TRAILER_FLAG_OWNER);
+    const text = fs.readFileSync(path.join(SRC, TRAILER_FLAG_OWNER), 'utf8');
+    expect(violations(TRAILER_FLAG_OWNER, text, GIT_RULES.filter((rule) => rule.id === 'trailer')).length).toBeGreaterThan(0);
+    expect(text).not.toMatch(/^import\b/mu);
   });
 
   /** The capsule search reads envelope fields only. */

@@ -257,6 +257,11 @@ export interface SettlementInputs {
   readonly documentObservations?: ReadonlyMap<string, DocumentObservation>;
   /** Optional incremental task slice targeted by this settlement batch. */
   readonly taskSlice?: readonly string[];
+  /**
+   * Trailer gaps that block claimed tasks. Absent unless the checkout requires trailers.
+   * The final pass reads the map, so a commit judges the same gaps again.
+   */
+  readonly trailerGaps?: ReadonlyMap<string, { readonly message: string }>;
 }
 
 /** The integration tip that one gate observed. `suiteEvidenceDigest` is present only when a resolved suite ran for the tip. */
@@ -500,6 +505,7 @@ export function judgeSettlement(
     ...(inputs.checkTables === undefined ? {} : { checkTables: (taskId: string) => inputs.checkTables?.get(taskId) }),
     ...(inputs.planDecisions === undefined ? {} : { planDecisions: inputs.planDecisions }),
     ...(inputs.taskSlice === undefined ? {} : { taskSlice: new Set(inputs.taskSlice) }),
+    ...(inputs.trailerGaps === undefined ? {} : { trailerGaps: inputs.trailerGaps }),
   };
 
   const needsEvidenceCheck = [...facts.cited.values()].filter((cited) => checkedIntact(cited) === undefined);

@@ -130,6 +130,37 @@ export interface EventChainRow {
   readonly rowHash: string;
 }
 
+/** One decide-once claim as a delivery ref stores it. The text columns stay exact. */
+export interface StoredOperationClaim {
+  readonly operationId: string;
+  readonly eventIds: string;
+  readonly sequences: string;
+  readonly timestamps: string;
+  readonly envelope: string;
+  readonly claimedAt: string;
+}
+
+/** One segment input as a delivery ref stores it. The payload text stays exact. */
+export interface StoredSegmentInput {
+  readonly operationId: string;
+  readonly payload: string;
+  readonly claimedAt: string;
+}
+
+/** The claims and segment inputs of one workflow. */
+export interface StoredClaimSet {
+  readonly claims: readonly StoredOperationClaim[];
+  readonly inputs: readonly StoredSegmentInput[];
+}
+
+/** A claim import that wrote nothing. The message says the claim does not authenticate. */
+export class ClaimImportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ClaimImportError';
+  }
+}
+
 /** Why a chain import refused. `diverged` means that a local row differs from the imported row of the same sequence. */
 export type ChainImportRefusal = 'diverged' | 'hash-mismatch' | 'not-contiguous' | 'malformed-payload';
 
@@ -232,6 +263,20 @@ export interface StorageBackend {
    * With `checkOnly`, it runs the same checks and writes nothing.
    */
   importEventChain?(streamId: string, rows: readonly EventChainRow[], options?: { readonly checkOnly?: boolean }): number;
+
+  /**
+   * Read the decide-once claims and segment inputs of one workflow.
+   * A claim belongs to the workflow when its envelope names that stream.
+   * A segment input belongs when its payload names that stream, or when its operation is one of those claims.
+   */
+  readWorkflowClaims?(streamId: string): StoredClaimSet;
+
+  /**
+   * Import claims and segment inputs in one transaction.
+   * An existing row with the same text is kept. A different row throws {@link ClaimImportError} and writes nothing.
+   * With `checkOnly`, it runs the same checks and writes nothing.
+   */
+  importWorkflowClaims?(streamId: string, claims: StoredClaimSet, options?: { readonly checkOnly?: boolean }): void;
 
   /**
    * Register a stream with its workflow type in the `streams` table (optional).
