@@ -366,7 +366,7 @@ describe('handleDoctor — verification-toolchain roster (task 009)', () => {
    * not only in the export. With the benign probe it gives Pass, and its six
    * policy cells pass `DoctorOutputSchema.parse`.
    */
-  it('HandleDoctorWithChecks_RosterIncludesVerificationToolchain_FifteenChecks', async () => {
+  it('HandleDoctorWithChecks_RosterIncludesVerificationToolchain_SixteenChecks', async () => {
     const ctx = fakeContext();
 
     const result = await handleDoctorWithChecks(
@@ -376,10 +376,10 @@ describe('handleDoctor — verification-toolchain roster (task 009)', () => {
       () => benignProbes(),
     );
 
-    expect(ALL_CHECKS).toHaveLength(15);
+    expect(ALL_CHECKS).toHaveLength(16);
     expect(result.success).toBe(true);
     const data = result.data as { checks: CheckResult[] };
-    expect(data.checks).toHaveLength(15);
+    expect(data.checks).toHaveLength(16);
 
     const vt = data.checks.find((c) => c.name === 'verification-toolchain');
     expect(vt).toBeDefined();

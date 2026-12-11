@@ -24,6 +24,16 @@ export function remitRefOf(featureId: string): string {
   return `${REF_NAMESPACE}${featureId}`;
 }
 
+/** The commit of the local Remit ref, or undefined when the ref is absent. */
+export function localRemitCommit(repoRoot: string, featureId: string): string | undefined {
+  try {
+    const commit = gitText(repoRoot, ['rev-parse', '--verify', '--quiet', `${remitRefOf(featureId)}^{commit}`]);
+    return commit.length > 0 ? commit : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The scratch ref of one fetch. Push and pull read it, then the fetch deletes it. */
 export function incomingRefOf(featureId: string): string {
   return `${INCOMING_NAMESPACE}${featureId}`;

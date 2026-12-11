@@ -16,6 +16,7 @@ import { workflowStateReducer } from '../../workflow-state/index.js';
 import { followField } from './schema-fields.js';
 import type { WorkflowStateView } from '../workflow-state-projection.js';
 import { EnvelopeSchema } from '../../../contract/schemas/envelope.js';
+import { outgoingOf } from '../../../verbs/delivery/after-verb.js';
 
 /** Size of the `recentEvents` tail when the caller omits `limit`. The handler reads the full stream, and only this tail has a bound. */
 const DEFAULT_RECENT_EVENTS = 20;
@@ -211,11 +212,13 @@ export async function handleViewInspect(
       };
     }
 
+    const chain = eventStore.getReadBackend().readEventChain?.(featureId) ?? [];
+    const delivery = outgoingOf(ctx.cwd ?? process.cwd(), featureId, chain);
     if (capsuleDiff !== undefined) {
       const [fromVersion, toVersion] = capsuleDiff.split('..').map(Number);
       const read = await recordedCapsuleDiff(featureId, events, fromVersion ?? 0, toVersion ?? 0, eventStore.bundleStore);
       if (!read.ok) return { success: false, error: { code: read.refusal.code, message: read.refusal.message } };
-      return inspected(featureId, events, limit, foldWorkflowState(events), { capsuleDiff: read.report });
+      return inspected(featureId, events, limit, foldWorkflowState(events), { capsuleDiff: read.report, delivery });
     }
 
     if (predicate !== undefined) {
@@ -231,7 +234,7 @@ export async function handleViewInspect(
         },
       };
       const searched = match === undefined ? events : events.slice(0, match.eventCount);
-      return inspected(featureId, searched, limit, match?.state, { firstWhen });
+      return inspected(featureId, searched, limit, match?.state, { firstWhen, delivery });
     }
 
     const target = range?.to ?? bound;
@@ -241,9 +244,9 @@ export async function handleViewInspect(
       : await projectAt(workflowStateReducer, eventStore, featureId, target, events);
     if (range !== undefined) {
       const before = await projectAt(workflowStateReducer, eventStore, featureId, range.from, events);
-      return inspected(featureId, seen, limit, state, { diff: { ...range, ...diffStates(before, state) } });
+      return inspected(featureId, seen, limit, state, { diff: { ...range, ...diffStates(before, state) }, delivery });
     }
-    return inspected(featureId, seen, limit, state, bound === undefined ? {} : { at: bound });
+    return inspected(featureId, seen, limit, state, { ...(bound === undefined ? {} : { at: bound }), delivery });
   } catch (error) {
     return {
       success: false,
@@ -371,6 +374,12 @@ const InspectData = z
       to: z.object({ capsuleVersion: z.number(), capsuleDigest: z.string() }),
       sections: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
       flags: z.array(z.record(z.string(), z.unknown())),
+    }).optional(),
+    delivery: z.object({
+      featureId: z.string(),
+      outgoing: z.boolean(),
+      localHead: z.object({ sequence: z.number(), rowHash: z.string() }).nullable(),
+      refHead: z.object({ sequence: z.number(), rowHash: z.string() }).nullable(),
     }).optional(),
   })
   .passthrough();

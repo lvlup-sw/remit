@@ -31,6 +31,7 @@ const PINNED_ROSTER: ReadonlyArray<{
   { category: 'storage', name: 'run-bundle-integrity' },
   { category: 'env', name: 'variables' },
   { category: 'vcs', name: 'git-available' },
+  { category: 'vcs', name: 'delivery-outgoing' },
   { category: 'agent', name: 'agent-config-valid' },
   { category: 'agent', name: 'onramp-block-drift' },
   { category: 'plugin', name: 'stale-skill-dirs' },
@@ -123,11 +124,11 @@ describe('doctor roster characterization (T0 baseline)', () => {
    * The schema check proves that each entry returns a valid `CheckResult`.
    */
   it('DoctorRoster_CurrentBuild_ExactlyNineteenChecksWithStableNames', async () => {
-    expect(ALL_CHECKS).toHaveLength(15);
-    expect(PINNED_ROSTER).toHaveLength(15);
+    expect(ALL_CHECKS).toHaveLength(16);
+    expect(PINNED_ROSTER).toHaveLength(16);
 
     const results = await runRoster();
-    expect(results).toHaveLength(15);
+    expect(results).toHaveLength(16);
 
     const observedIdentity = results.map((r) => ({
       category: r.category,
@@ -136,7 +137,7 @@ describe('doctor roster characterization (T0 baseline)', () => {
     expect(observedIdentity).toEqual(PINNED_ROSTER);
 
     const observedNames = new Set(results.map((r) => r.name));
-    expect(observedNames.size).toBe(15);
+    expect(observedNames.size).toBe(16);
     for (const { name } of PINNED_ROSTER) {
       expect(observedNames.has(name)).toBe(true);
     }
