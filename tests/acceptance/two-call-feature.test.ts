@@ -102,6 +102,7 @@ interface FixtureOptions {
   readonly files?: Readonly<Record<string, string>>;
   readonly config?: string;
   readonly source?: string;
+  readonly highRisk?: boolean;
   readonly taskFiles?: readonly string[];
   readonly policyChecks?: ReturnType<typeof task>['policyChecks'];
 }
@@ -113,7 +114,7 @@ interface FixtureOptions {
  */
 async function fixture(ids: readonly string[], options: FixtureOptions = {}) {
   const calls: CallCount = { prepare: 0, settle: 0 };
-  const tasks = ids.map(id => task(id, { files: [`src/${id}.cjs`, ...(options.taskFiles ?? [])], testFiles: [`tests/${id}.test.cjs`],
+  const tasks = ids.map(id => task(id, { ...(options.highRisk ? { riskTier: 'high' } : {}), files: [`src/${id}.cjs`, ...(options.taskFiles ?? [])], testFiles: [`tests/${id}.test.cjs`],
     ...(options.policyChecks === undefined ? {} : { policyChecks: options.policyChecks }) }));
   const text = textOf(tasks);
   const repo = await scopedRepository({ integrationBranch: 'integration', files: { 'design.md': text, 'command.cjs': COMMAND,
@@ -213,6 +214,34 @@ function settleHops(rows: readonly { readonly type: string; readonly data?: unkn
 }
 
 describe('the two-call feature workflow', () => {
+
+  it('runs only affected tests for task heads and the full suite once at the tip', async () => {
+    const config = JSON.parse(CONFIG);
+    config.verification.integration.affected = 'node command.cjs affected @baseCommit@ @headCommit@';
+    const command = COMMAND + `
+      if(process.argv[2]==='affected'){
+        if(!process.argv.slice(3).every(value=>/^[0-9a-f]{40}$/.test(value)))process.exit(1);
+        fs.appendFileSync(process.env.FIXTURE_SUITE_LOG,'task:'+process.argv[4]+'\\n');
+      }`;
+    const f = await fixture(['alpha', 'beta'], { highRisk: true, config: JSON.stringify(config), files: { 'command.cjs': command } });
+    const tip = await f.land('alpha', 'beta');
+    const result = await f.settle(['alpha', 'beta'], 'affected', f.critic(tip));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
+    const runs = await f.suiteTips();
+    expect(runs.filter(line => line.startsWith('task:'))).toHaveLength(2);
+    expect(runs.filter(line => !line.startsWith('task:'))).toEqual([tip]);
+  }, 120000);
+
+  it('allows plan delegation only for named satisfied audits', async () => {
+    const config = JSON.parse(catalogConfig());
+    config.verification.delegableAudits = ['TEAM-AUDIT'];
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-AUDIT', 'audit') },
+      config: JSON.stringify(config) });
+    const tip = await f.land('alpha');
+    const results = [{ id: 'TEAM-AUDIT', verdict: 'satisfied', quote: '+module.exports = 1;' }];
+    const result = await f.settle(['alpha'], 'delegated', f.critic(tip, { invariantAudit: { results } }));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
+  }, 120000);
 
   it('accepts a scope delta only against the approved prior design', async () => {
     const f = await fixture(['alpha']);
