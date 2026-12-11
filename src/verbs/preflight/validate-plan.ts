@@ -191,7 +191,8 @@ const GLOB_CHARACTER = /[*?[\]{}]/u;
 function inspectExactPaths(snapshot: DesignRecordSnapshot, isDirectory?: (file: string) => boolean): ValidatePlanIssue[] {
   const issues: ValidatePlanIssue[] = [];
   for (const task of snapshot.tasks) {
-    for (const [field, list] of [['files', task.files], ['testFiles', task.testFiles]] as const) {
+    const fields: ReadonlyArray<readonly [string, readonly string[]]> = [['files', task.files], ['testFiles', task.testFiles]];
+    for (const [field, list] of fields) {
       for (const file of list) {
         const directory = file.endsWith('/') || isDirectory?.(file) === true;
         if (!directory && !GLOB_CHARACTER.test(file)) continue;
