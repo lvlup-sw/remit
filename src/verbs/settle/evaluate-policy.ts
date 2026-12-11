@@ -74,6 +74,15 @@ async function boundedPolicyDiffs(
   return [...left, ...right];
 }
 
+/**
+ * The whole diff of one rule, from its recorded pieces.
+ * Each piece holds whole file sections, so the joined text is the diff of every matched path.
+ * A check reads the whole diff, so a `not`, an `any-of` or a count threshold keeps its meaning across pieces.
+ */
+function wholeDiff(records: readonly InvariantEvidence['inputs'][number][]): string {
+  return records.map((record) => (record.diff.length === 0 || record.diff.endsWith('\n') ? record.diff : `${record.diff}\n`)).join('');
+}
+
 function observedPaths(text: string): string[] {
   if (text.length === 0) return [];
   const fields = text.split('\0');
@@ -174,7 +183,7 @@ export async function evaluatePinnedPolicy(input: {
               : (await Promise.all(pathsByTask(capsule, matched).map((group) =>
                 boundedPolicyDiffs(observer, identity, base, tip, group)))).flat();
             if (evidence.inputs.length + pieces.length > MAX_EVIDENCE_INPUTS) {
-              throw new Error('The retained policy input exceeds 512 KiB.');
+              throw new Error(`The retained policy input needs more than ${MAX_EVIDENCE_INPUTS} diffs of at most 512 KiB each.`);
             }
             records = pieces.map((diff) => ({ ids: [], diff }));
             for (const record of records) evidence.inputs.push(record);
@@ -195,25 +204,12 @@ export async function evaluatePinnedPolicy(input: {
             }
             if (answer.verdict === 'violated') result.outcome = 'failed';
           } else {
-            let applicable = false;
-            let failed = false;
-            let detail: string | undefined;
-            const node = CheckNodeSchema.parse(check);
-            for (const record of records) {
-              const findings = evaluatePolicyTree(node, record.diff, phase, budget);
-              if (findings === undefined) continue;
-              applicable = true;
-              if (findings.length !== 0) {
-                failed = true;
-                detail = findings[0]?.message?.slice(0, 4096);
-                break;
-              }
-            }
-            if (failed) {
-              result.outcome = 'failed';
-              if (detail !== undefined) result.detail = detail;
-            } else if (!applicable) {
+            const findings = evaluatePolicyTree(CheckNodeSchema.parse(check), wholeDiff(records), phase, budget);
+            if (findings === undefined) {
               result.outcome = 'not_applicable';
+            } else if (findings.length !== 0) {
+              result.outcome = 'failed';
+              result.detail = findings[0]?.message?.slice(0, 4096);
             }
           }
         }

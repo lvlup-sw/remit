@@ -29,14 +29,14 @@ const claim: CriticClaim = {
   low: 0,
 };
 
-function rule(id: string, paths: readonly string[] = []): CapsuleInvariantRule {
+function rule(id: string, paths: readonly string[] = [], tree: unknown = { kind: 'grep', pattern: 'zzz-never-present' }): CapsuleInvariantRule {
   return {
     id,
     summary: `Rule ${id}`,
     paths: [...paths],
     effect: 'blocking',
     source: { kind: 'shipped', reference: 'catalog', digest: 'a'.repeat(64) },
-    enforcement: { mode: 'check', tree: JSON.stringify({ kind: 'grep', pattern: 'zzz-never-present' }) },
+    enforcement: { mode: 'check', tree: JSON.stringify(tree) },
   };
 }
 
@@ -155,6 +155,43 @@ describe('evaluatePinnedPolicy', () => {
     expect(byId.get('P-big')).toBe('unresolved');
     expect(byId.get('P-small')).toBe('passed');
     expect(judged.evidence?.results.find((result) => result.id === 'P-big')?.detail).toContain('512 KiB');
+  });
+
+  /**
+   * A rule reads the whole diff of its paths, not one piece at a time.
+   * A required line in the second task satisfies a `not` check, and a threshold counts across both tasks.
+   */
+  it('EvaluatePolicy_SplitDiff_KeepsWholeDiffMeaning', async () => {
+    const capsule = capsuleOf(
+      [taskOf('task-a', ['src/a.ts']), taskOf('task-b', ['src/b.ts'])],
+      [
+        rule('P-need', [], { not: { kind: 'grep', pattern: 'required-marker' } }),
+        rule('P-count', [], { kind: 'structural', pattern: 'counted-line', threshold: 1 }),
+      ],
+      false,
+    );
+    const section = (file: string, body: string): string => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n${body}\n`;
+    const judged = await evaluatePinnedPolicy({
+      capsule,
+      claim,
+      localOperator: false,
+      gitPath: 'git',
+      scope: SCOPE,
+      ref: 'feature/policy',
+      base: 'a'.repeat(40),
+      tip: 'b'.repeat(40),
+      phase: 'review',
+      readGit: {
+        nameStatus: async () => ({ kind: 'observed', value: namesOf(['src/a.ts', 'src/b.ts']) }),
+        policyDiff: async (_identity, _base, _tip, paths) => ({
+          kind: 'observed',
+          value: paths.map((file) => section(file, file === 'src/a.ts' ? '+ counted-line' : '+ required-marker\n+ counted-line')).join(''),
+        }),
+      },
+    });
+    const byId = new Map(judged.evidence?.results.map((result) => [result.id, result.outcome]));
+    expect(byId.get('P-need')).toBe('passed');
+    expect(byId.get('P-count')).toBe('failed');
   });
 
   /** The scope finding lists every path outside the plan. */
