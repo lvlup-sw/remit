@@ -24,6 +24,7 @@ import { CLAIMS_FILE } from '../../../../src/verbs/delivery/claims.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { task, textOf } from '../../../helpers/capsule/settlement-fixture.js';
 import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
+import { GIT_CONFIG } from '../../../../tools/test-helpers/repo-sandbox.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 
 const TIME = '2026-12-10T00:00:00.000Z';
@@ -32,7 +33,7 @@ afterEach(async () => { for (const fn of close.splice(0).reverse()) await fn(); 
 
 /** Runs git and returns the trimmed stdout. */
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  return (await execFileAsync('git', args, { cwd })).trim();
+  return (await execFileAsync('git', [...GIT_CONFIG, ...args], { cwd })).trim();
 }
 
 /** A repository with one commit and a bare remote named origin. */
