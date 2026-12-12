@@ -17,6 +17,7 @@ import type { DoctorProbes } from '../../../../src/verbs/doctor/probes.js';
 import { finishDelivery, inspectDelivery, outgoingOf, outgoingWorkflows, pushRequested } from '../../../../src/verbs/delivery/after-verb.js';
 import { fixture, prepared } from '../../../helpers/capsule/prepared-authority.js';
 import { execFileAsync, isolatedSync } from '../../../../tools/test-helpers/spawn.js';
+import { GIT_CONFIG } from '../../../../tools/test-helpers/repo-sandbox.js';
 import { makeTempDir, rmrfAsync } from '../../../../tools/test-helpers/temp-dir.js';
 
 const close: (() => Promise<void>)[] = [];
@@ -36,7 +37,7 @@ async function repository(): Promise<string> {
   fs.mkdirSync(repo);
   await execFileAsync('git', ['init', '-q', '--bare', remote]);
   await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
-  await execFileAsync('git', ['commit', '-q', '--allow-empty', '-m', 'base'], { cwd: repo });
+  await execFileAsync('git', [...GIT_CONFIG, 'commit', '-q', '--allow-empty', '-m', 'base'], { cwd: repo });
   await execFileAsync('git', ['remote', 'add', 'origin', remote], { cwd: repo });
   return repo;
 }

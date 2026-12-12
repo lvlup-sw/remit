@@ -46,8 +46,8 @@ export interface RepoSandbox {
   remove(): void;
 }
 
-/** Fixed settings so a developer's global git config cannot change a sandbox commit. */
-const GIT_CONFIG = [
+/** Fixed settings so a developer's global git config, or a runner with no identity, cannot change a test commit. */
+export const GIT_CONFIG = [
   '-c', 'user.name=remit-sandbox',
   '-c', 'user.email=sandbox@remit.invalid',
   '-c', 'commit.gpgsign=false',
