@@ -307,7 +307,10 @@ function inspectTestFiles(
   return issues;
 }
 
-/** Pure stateless validator for draft design bytes against optional verification profile. */
+/**
+ * Pure stateless validator for draft design bytes against optional verification profile.
+ * The `isDirectory` option reports a plan path that is a directory in the checkout.
+ */
 export function validatePlanBytes(
   bytes: Uint8Array,
   reference: string,
@@ -316,7 +319,6 @@ export function validatePlanBytes(
     readonly designVersion?: number;
     readonly requireBoundaryCoverage?: boolean;
     readonly verificationProfile?: VerificationProfile;
-    /** Reports a plan path that is a directory in the checkout. */
     readonly isDirectory?: (file: string) => boolean;
   } = {},
 ): ValidatePlanOutput {
