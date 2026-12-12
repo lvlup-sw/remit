@@ -10,7 +10,7 @@
         "source": "git-subdir",
         "url": "https://github.com/lvlup-sw/remit.git",
         "path": "./plugin",
-        "ref": "v3.0.3"
+        "ref": "v3.0.4"
       },
       "policy": {
         "installation": "AVAILABLE",
