@@ -239,7 +239,7 @@ describe('claims, replay and incomplete attempts', () => {
     expect(outcomes.crashed).toBeInstanceOf(Error);
     expect(outcomes.retried).toMatchObject({ kind: 'ran', replayed: false, attempt: 2 });
     expect(outcomes.replayed).toMatchObject({ kind: 'ran', replayed: true, attempt: 2 });
-    expect(await markerLines('crash')).toBe(2);
+    expect(await markerLines('crash')).toBe(1);
   }, CASE_TIMEOUT_MS);
 
   /** A segment check of a clean bound checkout that changes the checkout gives the same refusal as a direct check. */
@@ -272,4 +272,33 @@ describe('claims, replay and incomplete attempts', () => {
     expect(outcomes.replayed).toEqual(outcomes.ran);
     expect(await markerLines('changes')).toBe(1);
   }, CASE_TIMEOUT_MS);
+});
+
+it('resumes a multi-leg check without launching the first leg twice', async () => {
+  const plan = nodePlan(markerScript('first'), markerScript('next'));
+  await runAsTrustedCaller(root, async () => {
+    await expect(runApprovedCheck(requestOf(plan), async session => {
+      await session.run({ leg: 0 });
+      throw new Error('interrupted');
+    })).rejects.toThrow('interrupted');
+    expect(await runApprovedCheck(requestOf(plan), everyLeg(plan))).toMatchObject({ kind: 'ran' });
+  });
+  expect(await markerLines('first')).toBe(1);
+  expect(await markerLines('next')).toBe(1);
+});
+
+it('compares complete named failures with the pinned base and caches its observation', async () => {
+  const script = markerScript('baseline') + `
+    const name = require('node:fs').existsSync('inside.sh') && process.env.NEW_FAILURE ? 'new' : 'old';
+    console.log(JSON.stringify({numFailedTests:1,numTotalTests:1,numFailedTestSuites:1,
+      testResults:[{name: process.cwd() + '/suite.ts',status:'failed',assertionResults:[{status:'failed',fullName:name}]}]}));
+    process.exitCode=1;`;
+  const plan: CheckPlan = { operation: 'integration-suite', report: 'vitest-json',
+    legs: [{ name: 'integration', kind: 'integration', argv: ['node', '-e', script] }] };
+  const run = (taskId: string) => runAsTrustedCaller(root, () => runApprovedCheck(requestOf(plan, {
+    taskId, operation: 'integration-suite', baseline: { base: repo.baseCommit, capsule: '1' },
+  }), async (session) => [await session.run({ leg: 0, compare: true })]));
+  expect(await run('one')).toMatchObject({ kind: 'ran', value: [{ inherited: { base: repo.baseCommit } }] });
+  expect(await run('two')).toMatchObject({ kind: 'ran', value: [{ inherited: { base: repo.baseCommit } }] });
+  expect(await markerLines('baseline')).toBe(3);
 });

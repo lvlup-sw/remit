@@ -46,6 +46,7 @@ export interface DisposableCopySource {
   /** The common Git directory of the checkout. Its object store is the alternate of the private Git directory. */
   readonly repository: string;
   readonly head: string;
+  readonly isolateModules?: boolean;
   readonly reads: Pick<ConstrainedGitReads, 'treeListing' | 'blobs'>;
 }
 
@@ -173,7 +174,7 @@ export async function buildDisposableCopy(source: DisposableCopySource): Promise
     }
     await writePrivateGitDirectory(copy, source.repository, source.head);
     const modules = join(source.checkout, 'node_modules');
-    if (await present(modules) && !await present(join(copy, 'node_modules'))) {
+    if (!source.isolateModules && await present(modules) && !await present(join(copy, 'node_modules'))) {
       await symlink(await realpath(modules), join(copy, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
     }
   } catch (error) {

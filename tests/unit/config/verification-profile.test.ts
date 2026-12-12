@@ -119,7 +119,8 @@ describe('the layers of the verification profile', () => {
       },
     ]);
     const seeds = nodeTestProfile();
-    expect({ ...profile, boundaryChecks: [], staticAnalysis: seeds.staticAnalysis, integration: seeds.integration, prValidation: undefined }).toEqual(seeds);
+    expect({ ...profile, boundaryChecks: [], staticAnalysis: seeds.staticAnalysis, integration: seeds.integration, prValidation: undefined, setup: undefined }).toEqual(seeds);
+    expect(profile.setup).toEqual([{ state: 'resolved', argv: ['npm', 'ci'], source: 'detection' }]);
   });
 
   /** A second toolchain adds only its test-name globs, so the dotnet directory globs claim no file of a Node root. */
@@ -509,4 +510,15 @@ describe('the layers of the verification profile', () => {
       reason: `${head}${'e'.repeat(317 - head.length)}...`,
     });
   });
+});
+
+it('pins setup, affected commands and millisecond limits without changing legacy commands', () => {
+  const verification = { setup: 'npm ci', staticAnalysis: { lint: { command: 'npm run lint', timeout: 9000 } },
+    integration: { command: 'npm test', timeout: 840000, affected: 'node selected.js @baseCommit@ @headCommit@' } };
+  const profile = profileAt(rootWith({ '.remit.yml': remitYml({ verification }) }));
+  expect(profile).toMatchObject({ setup: [{ argv: ['npm', 'ci'] }], staticAnalysis: { checks: [{ name: 'lint', timeout: 9000 }] },
+    integration: { timeout: 840000, affected: { argv: ['node', 'selected.js', '@baseCommit@', '@headCommit@'] } } });
+  for (const timeout of [0, -1, 1.25, 3_600_001]) {
+    expect(FullRemitConfigSchema.safeParse({ verification: { integration: { command: 'npm test', timeout } } }).success).toBe(false);
+  }
 });

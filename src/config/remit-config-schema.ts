@@ -267,6 +267,27 @@ export const EscalationConfigSchema = z
   })
   .strict();
 
+/** A Git remote name or URL. A leading hyphen is refused, so the value cannot read as a Git option. */
+const DeliveryRemoteSchema = z.string().min(1).regex(/^[^-\s][^\s]*$/u);
+
+/**
+ * `delivery` names the remote and the push rule for one repository.
+ * `deliverySettings` fills the defaults when the block is absent, so an upgrade changes no repository.
+ */
+export const DeliveryConfigSchema = z
+  .object({
+    remote: DeliveryRemoteSchema.default('origin'),
+    push: z.enum(['manual', 'on-prepare', 'on-settle', 'always']).default('manual'),
+    trustedKeys: z.array(z.string().min(1)).max(32).default([]),
+    requireTrailers: z.boolean().default(false),
+  })
+  .strict();
+
+/** The delivery settings of a config, with the defaults filled in. */
+export function deliverySettings(config: RemitConfig | undefined): z.infer<typeof DeliveryConfigSchema> {
+  return DeliveryConfigSchema.parse(config?.delivery ?? {});
+}
+
 /** The test-runtime fields shared with the full project schema. */
 export const RemitConfigBaseSchema = z
   .object({
@@ -282,6 +303,7 @@ export const RemitConfigBaseSchema = z
     storage: StorageConfigSchema.optional(),
     synthesis: SynthesisConfigSchema.optional(),
     escalation: EscalationConfigSchema.optional(),
+    delivery: DeliveryConfigSchema.optional(),
   })
   .strict();
 

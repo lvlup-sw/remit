@@ -14,7 +14,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { capsuleDigest, contentDigest } from '../../src/contract/capsule/capsule-digest.js';
+import { capsuleDigest, contentDigest, policyApproval } from '../../src/contract/capsule/capsule-digest.js';
 import { resolvePreparedCapsuleReferences } from '../../src/contract/capsule/capsule-references.js';
 import { RemitCapsuleV1Schema, type RemitCapsuleV1 } from '../../src/contract/capsule/remit-capsule.js';
 import type { DesignTask } from '../../src/workflow/design-record/schema.js';
@@ -411,12 +411,20 @@ describe('complete approved graph compilation', () => {
   });
 
   /**
-   * A plan with no decisions list compiles to the capsule of the build before decisions were bound.
-   * The pinned digest was measured with that build. Only the temporary checkout paths are set to fixed values.
+   * Only the policy approval changes for a plan without decisions. Reconstruct the earlier
+   * envelope-bound approval to check every other field against the original golden digest.
    */
   it('NoDecisionsList_PreparesToTheSameCapsuleDigestAsBefore', async () => {
     const receipt = await (await fixture(textOf(threeWaves()))).prepare();
-    expect(fixedPathDigest(receipt.capsule)).toBe('4aa35c93a5e96309b452716125affdfc55f7451b53eb2858b169f6e435814785');
+    const capsule = receipt.capsule;
+    const terms = capsule.settlementContract;
+    const policy = terms.invariantPolicy;
+    if (!policy) throw new Error('Expected a pinned policy');
+    expect(terms.invariantPolicyApproval).toBe(policyApproval(policy));
+    const previous = contentDigest({ policy, profile: terms.verificationProfileApproval,
+      definition: capsule.identity.definitionVersion, config: terms.scope?.configDigest,
+      design: capsule.provenance.sources.find(source => source.sourceId === 'design-record')?.digest });
+    expect(fixedPathDigest({ ...capsule, settlementContract: { ...terms, invariantPolicyApproval: previous } })).toBe('4aa35c93a5e96309b452716125affdfc55f7451b53eb2858b169f6e435814785');
     expect(receipt).not.toHaveProperty('decisions');
     expect(summarizePreparedCapsuleReceipt(receipt)).not.toHaveProperty('decisions');
   });

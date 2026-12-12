@@ -102,6 +102,7 @@ interface FixtureOptions {
   readonly files?: Readonly<Record<string, string>>;
   readonly config?: string;
   readonly source?: string;
+  readonly highRisk?: boolean;
   readonly taskFiles?: readonly string[];
   readonly policyChecks?: ReturnType<typeof task>['policyChecks'];
 }
@@ -113,7 +114,7 @@ interface FixtureOptions {
  */
 async function fixture(ids: readonly string[], options: FixtureOptions = {}) {
   const calls: CallCount = { prepare: 0, settle: 0 };
-  const tasks = ids.map(id => task(id, { files: [`src/${id}.cjs`, ...(options.taskFiles ?? [])], testFiles: [`tests/${id}.test.cjs`],
+  const tasks = ids.map(id => task(id, { ...(options.highRisk ? { riskTier: 'high' } : {}), files: [`src/${id}.cjs`, ...(options.taskFiles ?? [])], testFiles: [`tests/${id}.test.cjs`],
     ...(options.policyChecks === undefined ? {} : { policyChecks: options.policyChecks }) }));
   const text = textOf(tasks);
   const repo = await scopedRepository({ integrationBranch: 'integration', files: { 'design.md': text, 'command.cjs': COMMAND,
@@ -189,13 +190,14 @@ async function fixture(ids: readonly string[], options: FixtureOptions = {}) {
       .map(id => [id, { passed: true, findingCount: 0 }]));
     return { stageId: 'review', reviewedTip, high: 0, medium: 0, low: 1, dimensionResults, ...overrides };
   };
-  const reprepare = async (nextTasks = tasks) => {
+  const reprepare = async (nextTasks = tasks, scopeDigest?: string) => {
     const next = textOf(nextTasks);
     if (await readFile(join(repo.checkout, 'design.md'), 'utf8') !== next) await commitOnIntegration('design.md', next);
     calls.prepare += 1;
     return runAsTrustedCaller(stateDir, () => handlePrepare({
       ...args, intent: { ...args.intent, mode: 'compile', approval: {
-        ...args.intent.approval, designDigest: createHash('sha256').update(next).digest('hex'),
+        ...args.intent.approval, ...(scopeDigest === undefined
+          ? { designDigest: createHash('sha256').update(next).digest('hex') } : { scopeDigest }),
       } },
     }, stateDir, fixtureWiring(stateDir, events)));
   };
@@ -212,6 +214,103 @@ function settleHops(rows: readonly { readonly type: string; readonly data?: unkn
 }
 
 describe('the two-call feature workflow', () => {
+
+  it('runs only affected tests for task heads and the full suite once at the tip', async () => {
+    const config = JSON.parse(CONFIG);
+    config.verification.integration.affected = 'node command.cjs affected @baseCommit@ @headCommit@';
+    const command = COMMAND + `
+      if(process.argv[2]==='affected'){
+        if(!process.argv.slice(3).every(value=>/^[0-9a-f]{40}$/.test(value)))process.exit(1);
+        fs.appendFileSync(process.env.FIXTURE_SUITE_LOG,'task:'+process.argv[4]+'\\n');
+      }`;
+    const f = await fixture(['alpha', 'beta'], { highRisk: true, config: JSON.stringify(config), files: { 'command.cjs': command } });
+    const tip = await f.land('alpha', 'beta');
+    const result = await f.settle(['alpha', 'beta'], 'affected', f.critic(tip));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
+    const runs = await f.suiteTips();
+    expect(runs.filter(line => line.startsWith('task:'))).toHaveLength(2);
+    expect(runs.filter(line => !line.startsWith('task:'))).toEqual([tip]);
+  }, 120000);
+
+  it('allows plan delegation only for named satisfied audits', async () => {
+    const config = JSON.parse(catalogConfig());
+    config.verification.delegableAudits = ['TEAM-AUDIT'];
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-AUDIT', 'audit') },
+      config: JSON.stringify(config) });
+    const tip = await f.land('alpha');
+    const results = [{ id: 'TEAM-AUDIT', verdict: 'satisfied', quote: '+module.exports = 1;' }];
+    const result = await f.settle(['alpha'], 'delegated', f.critic(tip, { invariantAudit: { results } }));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
+  }, 120000);
+
+  it('accepts a scope delta only against the approved prior design', async () => {
+    const f = await fixture(['alpha']);
+    const tasks = f.tasks.map(task => ({ ...task, files: [...task.files, 'extra.ts'] }));
+    const preview = await f.reprepare(tasks, '0'.repeat(64));
+    expect(preview.error?.message).toContain('extra.ts');
+    const digest = /scopeDigest: ([a-f0-9]{64})/.exec(preview.error?.message ?? '')?.[1];
+    if (!digest) throw new Error('Missing scope approval');
+    const result = await f.reprepare(tasks, digest);
+    expect(result.success, JSON.stringify(result)).toBe(true);
+  }, 120000);
+
+  it('keeps a sibling merge outside feature scope and checks every new feature path before suites', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
+    await git(f.scope.checkout, 'checkout', '-b', 'sibling');
+    await f.commitOnIntegration('sibling.txt');
+    await git(f.scope.checkout, 'checkout', 'integration');
+    await f.land('alpha');
+    await git(f.scope.checkout, 'merge', '--no-edit', 'sibling');
+    const tip = await git(f.scope.checkout, 'rev-parse', 'HEAD');
+    const result = await f.settle(['alpha'], 'merge', f.critic(tip));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
+    const g = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
+    await g.land('alpha');
+    await g.commitOnIntegration('extra-a');
+    const outside = await g.commitOnIntegration('extra-b');
+    const blocked = await g.settle(['alpha'], 'scope', g.critic(outside));
+    expect(blocked.error?.message).toContain('["extra-a","extra-b"]');
+    expect(await g.suiteTips()).toEqual([]);
+  }, 120000);
+
+  it('shows the audit approval digest even while the suite fails', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-AUDIT', 'audit') },
+      config: catalogConfig(), taskFiles: ['FAIL'] });
+    await f.land('alpha');
+    const tip = await f.commitOnIntegration('FAIL');
+    const results = [{ id: 'TEAM-AUDIT', verdict: 'satisfied', quote: '+module.exports = 1;' }];
+    const result = await f.settle(['alpha'], 'audit-red', f.critic(tip, { invariantAudit: { results } }));
+    expect(JSON.stringify(result.data)).toContain('approval digest');
+    expect(JSON.stringify(result.data)).toContain('critic-integration-failed');
+  }, 120000);
+  it('reports inherited failures with base evidence and blocks different names', async () => {
+    const command = "const fs=require('node:fs');if(process.argv[2]==='integration'){"
+      + "const name=fs.existsSync('NEW')?'new':'old';console.log('  Failed Suite.'+name+' [1 ms]');"
+      + "console.log('Failed!  - Failed: 1, Passed: 4, Total: 5');process.exitCode=1;}";
+    for (const changed of [false, true]) {
+      const f = await fixture(['alpha'], { files: { 'command.cjs': command } });
+      const head = await f.land('alpha');
+      const tip = changed ? await f.commitOnIntegration('NEW') : head;
+      const result = await f.settle(['alpha'], 'baseline', f.critic(tip));
+      expect(result.success, JSON.stringify(result)).toBe(true);
+      if (changed) expect(result.data).toMatchObject({ outcome: 'corrective-capsule' });
+      else expect(result.data).toMatchObject({ outcome: 'settled', inherited: expect.stringContaining('evidence') });
+    }
+  }, 120000);
+
+  it('runs setup before gates and keeps timeouts distinct from red exits', async () => {
+    const config = JSON.parse(CONFIG);
+    config.verification.setup = 'node command.cjs setup';
+    config.verification.integration.timeout = 75;
+    const command = "const fs=require('node:fs');if(process.argv[2]==='setup')fs.mkdirSync('node_modules',{recursive:true});"
+      + "else if(!fs.existsSync('node_modules'))process.exit(1);else if(process.argv[2]==='integration')setTimeout(()=>{},3000);";
+    const f = await fixture(['alpha'], { config: JSON.stringify(config), files: { 'command.cjs': command, '.gitignore': 'node_modules/\n' } });
+    const tip = await f.land('alpha');
+    const result = await f.settle(['alpha'], 'timeout', f.critic(tip));
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(JSON.stringify(result.data)).toContain('timed-out');
+  }, 120000);
+
   it('Prepare_AnAdvancedIntegrationRetainsTheApprovedRootAndAcceptedStanding', async () => {
     const f = await fixture(['alpha', 'beta']);
     const root = f.capsule.settlementContract.taskVerification?.alpha?.baseCommit;
@@ -550,11 +649,9 @@ describe('the two-call feature workflow', () => {
     await h.settle(['alpha'], 'first', h.critic(hTip, { high: 2 }));
     const removed = await h.commitOnIntegration('team-invariants.md', reviewCatalog('TEAM-2'));
     const second = await h.settle([], 'removed', h.critic(removed));
-    expect(second.success, JSON.stringify(second)).toBe(true);
-    expect(second.data).toMatchObject({ outcome: 'corrective-capsule', unresolved: [{ taskId: 'review', cause: 'critic-needs-fixes' }],
-      critic: { verdict: 'NEEDS_FIXES', tip: removed } });
-    expect(second.data).toMatchObject({ phaseMove: { kind: 'moved', from: 'review', to: 'delegate' } });
-    expect(await h.phase()).toBe('delegate');
+    expect(second).toMatchObject({ success: false, error: { code: 'INTEGRATION_REFUSED',
+      message: expect.stringContaining('team-invariants.md') } });
+    expect(await h.phase()).toBe('review');
 
     const g = await fixture(['alpha'], { files, config: catalogConfig() });
     const gTip = await g.land('alpha');

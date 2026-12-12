@@ -317,6 +317,25 @@ export const BUILTIN_TOOLCHAINS: readonly Toolchain[] = [
   },
 ];
 
+/** One install seed: the lockfile that selects it, the install argv, and the flag that names the directory of a nested lockfile. */
+export interface SetupSeed {
+  readonly lockfile: string;
+  readonly argv: readonly string[];
+  readonly directoryFlag: string;
+}
+
+/**
+ * The install seeds of the setup term, in priority order. A directory takes the first seed whose lockfile it holds.
+ * Each seed installs exactly the locked versions, so a task worktree gets the dependencies of its own head.
+ */
+export const SETUP_SEEDS: readonly SetupSeed[] = [
+  { lockfile: 'bun.lock', argv: ['bun', 'install', '--frozen-lockfile'], directoryFlag: '--cwd' },
+  { lockfile: 'bun.lockb', argv: ['bun', 'install', '--frozen-lockfile'], directoryFlag: '--cwd' },
+  { lockfile: 'pnpm-lock.yaml', argv: ['pnpm', 'install', '--frozen-lockfile'], directoryFlag: '--dir' },
+  { lockfile: 'yarn.lock', argv: ['yarn', 'install', '--frozen-lockfile'], directoryFlag: '--cwd' },
+  { lockfile: 'package-lock.json', argv: ['npm', 'ci'], directoryFlag: '--prefix' },
+];
+
 /**
  * The co-located test globs: `*.test.*`, `*.spec.*`, and each file under a `__tests__/` directory.
  * Each matches the whole repo-relative path. Every root takes them, also beside the globs of a toolchain.

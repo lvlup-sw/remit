@@ -236,6 +236,31 @@ describe('settle — the decision round', () => {
     ]);
   });
 
+  /** A propose-decision escalation is not a held settle batch. The refusal names the overlay route. */
+  it('Settle_ADecisionOnAProposeDecisionBatch_NamesTheOverlayRoute', async () => {
+    const batchId = 'escalate:task-verify:esc-1';
+    await store.append(STREAM, {
+      type: 'deviation.proposed',
+      data: DeviationProposedData.parse({
+        operationId: 'propose-decision:seed',
+        workflowId: STREAM,
+        capsuleVersion: 7,
+        batchId,
+        deviationId: 'esc-1',
+        deviationKind: 'invalidated-assumption',
+        statement: '[escalation:D-1] which way?',
+        affectedTasks: ['task-verify'],
+      }),
+    });
+    const result = await decide(batchId, [{ deviationId: 'esc-1', decision: 'accepted', actor: ACTOR, rationale: RATIONALE }]);
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe('BATCH_NOT_HELD');
+    expect(result.error?.message).toContain('prepare --overlay-of');
+    expect(result.error?.message).not.toContain('submit the batch first');
+    const described = descriptionsIn(zodToJsonSchema(settleActions[0]!.schema));
+    expect(described.join('\n')).toContain('prepare --overlay-of');
+  });
+
   /**
    * A batch that was never submitted has nothing to decide. A settled batch is closed, and nothing waits for a decision.
    * The refusal for a batch that is not held names the call after its outcome, from the outcome rules.

@@ -58,7 +58,7 @@ import {
   type DesignUnitTextHit,
 } from './sqlite/design-unit-rows.js';
 import type { Statements } from './sqlite/statements.js';
-import { ChainImportError, type EventChainRow } from './backend.js';
+import { ChainImportError, ClaimImportError, type EventChainRow, type StoredClaimSet, type StoredOperationClaim, type StoredSegmentInput } from './backend.js';
 import {
   WORKFLOW_TYPE_EXPR,
   SQLITE_BUSY_RETRY_POLICY,
@@ -156,6 +156,72 @@ function importedInsertOf(row: EventChainRow): ChainedInsert {
     correlationId: stringField(parsed, 'correlationId'),
     causationId: stringField(parsed, 'causationId'),
   };
+}
+
+/** A JSON object, or undefined when the text is not one. */
+function jsonObject(text: string): object | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The stream named by a claim envelope, or undefined when the envelope names none. */
+function envelopeStreamId(envelope: string): string | undefined {
+  const parsed = jsonObject(envelope);
+  if (parsed === undefined) return undefined;
+  const streamId = Reflect.get(parsed, 'streamId');
+  return typeof streamId === 'string' ? streamId : undefined;
+}
+
+/** One selected claim row, or undefined when the columns are missing. */
+function storedClaimRow(value: unknown): StoredOperationClaim | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const operationId = Reflect.get(value, 'idempotencyKey');
+  const eventIds = Reflect.get(value, 'eventIds');
+  const sequences = Reflect.get(value, 'sequences');
+  const timestamps = Reflect.get(value, 'timestamps');
+  const envelope = Reflect.get(value, 'events_json');
+  const claimedAt = Reflect.get(value, 'claimedAt');
+  if (typeof operationId !== 'string' || typeof eventIds !== 'string' || typeof sequences !== 'string'
+    || typeof timestamps !== 'string' || typeof envelope !== 'string' || typeof claimedAt !== 'string') return undefined;
+  return { operationId, eventIds, sequences, timestamps, envelope, claimedAt };
+}
+
+/** One selected segment input, or undefined when the columns are missing. */
+function storedInputRow(value: unknown): StoredSegmentInput | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const operationId = Reflect.get(value, 'idempotencyKey');
+  const payload = Reflect.get(value, 'events_json');
+  const claimedAt = Reflect.get(value, 'claimedAt');
+  if (typeof operationId !== 'string' || typeof payload !== 'string' || typeof claimedAt !== 'string') return undefined;
+  return { operationId, payload, claimedAt };
+}
+
+/**
+ * A segment input belongs to a workflow when its payload names that stream.
+ * An input that names no stream belongs when its operation is a claim of the workflow.
+ */
+function inputBelongs(input: StoredSegmentInput, streamId: string, claimIds: ReadonlySet<string>): boolean {
+  const parsed = jsonObject(input.payload);
+  if (parsed === undefined) return false;
+  const named = Reflect.get(parsed, 'streamId');
+  if (typeof named === 'string') return named === streamId;
+  return claimIds.has(input.operationId);
+}
+
+/** The stored claim columns, or undefined when the selected value is not a row. */
+function existingClaimRow(value: unknown): { eventIds: string; sequences: string; timestamps: string; events_json: string } | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const eventIds = Reflect.get(value, 'eventIds');
+  const sequences = Reflect.get(value, 'sequences');
+  const timestamps = Reflect.get(value, 'timestamps');
+  const eventsJson = Reflect.get(value, 'events_json');
+  if (typeof eventIds !== 'string' || typeof sequences !== 'string' || typeof timestamps !== 'string' || typeof eventsJson !== 'string') return undefined;
+  return { eventIds, sequences, timestamps, events_json: eventsJson };
 }
 
 /** One selected chain row in the backend shape. */
@@ -910,6 +976,69 @@ export class SqliteBackend implements StorageBackend {
       sequences: JSON.parse(row.sequences) as number[],
       timestamps: JSON.parse(row.timestamps) as string[],
     };
+  }
+
+  /** The decide-once claims and segment inputs whose envelopes name this workflow. */
+  readWorkflowClaims(streamId: string): StoredClaimSet {
+    const selected: unknown = this.db.prepare(
+      'SELECT idempotencyKey, eventIds, sequences, timestamps, events_json, claimedAt FROM idempotency_claims WHERE streamId = ? ORDER BY idempotencyKey',
+    ).all(DECIDE_ONCE_CLAIM_STREAM);
+    const claims: StoredOperationClaim[] = [];
+    if (Array.isArray(selected)) {
+      for (const row of selected) {
+        const parsed = storedClaimRow(row);
+        if (parsed === undefined || envelopeStreamId(parsed.envelope) !== streamId) continue;
+        claims.push(parsed);
+      }
+    }
+    const claimIds = new Set(claims.map((claim) => claim.operationId));
+    const selectedInputs: unknown = this.db.prepare(
+      'SELECT idempotencyKey, events_json, claimedAt FROM idempotency_claims WHERE streamId = ? ORDER BY idempotencyKey',
+    ).all(SEGMENT_INPUT_CLAIM_STREAM);
+    const inputs: StoredSegmentInput[] = [];
+    if (Array.isArray(selectedInputs)) {
+      for (const row of selectedInputs) {
+        const parsed = storedInputRow(row);
+        if (parsed === undefined || !inputBelongs(parsed, streamId, claimIds)) continue;
+        inputs.push(parsed);
+      }
+    }
+    return { claims, inputs };
+  }
+
+  /**
+   * Imports claims and segment inputs in one immediate transaction.
+   * An existing row with the same text is kept. A different row throws and writes nothing.
+   * With `checkOnly`, the checks run and the table stays unchanged.
+   */
+  importWorkflowClaims(streamId: string, claims: StoredClaimSet, options: { readonly checkOnly?: boolean } = {}): void {
+    const checkOnly = options.checkOnly === true;
+    const transaction = this.db.transaction(() => {
+      for (const claim of claims.claims) {
+        if (envelopeStreamId(claim.envelope) !== streamId) throw new ClaimImportError(`The transferred claim '${claim.operationId}' does not authenticate.`);
+        this.importClaimRow(DECIDE_ONCE_CLAIM_STREAM, claim.operationId, claim.eventIds, claim.sequences, claim.timestamps, claim.envelope, claim.claimedAt, checkOnly, 'claim');
+      }
+      for (const input of claims.inputs) {
+        const named = jsonObject(input.payload);
+        const namedStream = named === undefined ? undefined : Reflect.get(named, 'streamId');
+        if (typeof namedStream === 'string' && namedStream !== streamId) throw new ClaimImportError(`The transferred segment input '${input.operationId}' does not authenticate.`);
+        this.importClaimRow(SEGMENT_INPUT_CLAIM_STREAM, input.operationId, '[]', '[]', '[]', input.payload, input.claimedAt, checkOnly, 'segment input');
+      }
+    });
+    if (!hasImmediateTransaction(transaction)) throw new SqliteImmediateUnsupportedError();
+    transaction.immediate();
+  }
+
+  /** Inserts one claim row, or keeps an identical row. A different stored row refuses the import. */
+  private importClaimRow(tableStream: string, operationId: string, eventIds: string, sequences: string, timestamps: string, envelope: string, claimedAt: string, checkOnly: boolean, label: string): void {
+    const existing = existingClaimRow(this.stmts.selectIdempotencyClaim.get(tableStream, operationId));
+    if (existing !== undefined) {
+      if (existing.eventIds !== eventIds || existing.sequences !== sequences || existing.timestamps !== timestamps || existing.events_json !== envelope) {
+        throw new ClaimImportError(`The transferred ${label} '${operationId}' does not authenticate.`);
+      }
+      return;
+    }
+    if (!checkOnly) this.stmts.insertIdempotencyClaim.run(tableStream, operationId, eventIds, sequences, timestamps, envelope, claimedAt);
   }
 
   /**

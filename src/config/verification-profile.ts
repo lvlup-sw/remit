@@ -7,7 +7,11 @@
  * Each term stays within the bound of its schema. A value outside its bound gives an unresolved term with a reason.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
 import { boundaryChecksAt } from './boundary-adapters.js';
+import { dotnetSuiteSplit } from './dotnet-suite.js';
 import { DEFAULT_FIRST_PARTY_GLOBS } from './remit-config-schema.js';
 import { loadRemitConfigOutcome, type RemitConfigOutcome } from './load-remit-config.js';
 import { resolveTaskRunner, taskRunnerProbeRow } from './task-runners.js';
@@ -23,6 +27,7 @@ import {
   DEFAULT_TEST_FAILURE_EXIT_CODES,
   DEFAULT_TEST_GLOBS,
   DEFAULT_TEST_SUPPORT_SEGMENTS,
+  SETUP_SEEDS,
   detectToolchains,
   testFailureExitCodesFor,
   toolchainFromConfig,
@@ -207,6 +212,7 @@ function profileOf(
       probe: probeTerm(ctx, runtime, scopedTest),
     },
     staticAnalysis: staticAnalysisTerm(ctx),
+    ...setupTerm(ctx),
     integration: integrationTerm(ctx, runtime),
     ...prValidationTerm(ctx),
     contract: contractTerm(ctx, runtime),
@@ -467,7 +473,70 @@ function integrationTerm(ctx: ProfileContext, runtime: ResolvedVerificationRunti
     configured?.failureExitCodes === undefined
       ? failureCodesOf(seedRowOf(origin === undefined ? undefined : argvOf(origin.command)))
       : { codes: [...configured.failureExitCodes], source: 'config' };
-  return { command, report: configured?.report ?? 'exit-code', failureExitCodes };
+  const split = configured === undefined && origin?.source === 'detection' && ctx.builtins[0]?.id === 'dotnet'
+    ? dotnetSuiteSplit(ctx.checkout) : undefined;
+  return { command, report: configured?.report ?? 'exit-code', failureExitCodes,
+    ...(configured?.timeout === undefined ? {} : { timeout: configured.timeout }),
+    ...(split === undefined ? {} : { legs: split.legs.map(leg => ({ ...leg, argv: [...leg.argv], reaches: [...leg.reaches] })),
+      projects: [...split.projects] }),
+    ...(configured?.affected === undefined ? {} : {
+      affected: commandTerm('integration.affected', { command: configured.affected, source: 'config', key: 'verification.integration.affected' }),
+    }),
+  };
+}
+
+/** The largest number of detected install commands, and the deepest directory that detection reads. */
+const MAX_SETUP_COMMANDS = 8;
+const SETUP_DEPTH = 2;
+
+/** The directory names that install detection never enters: tool state, build output and test fixtures. */
+const SETUP_SKIPPED = new Set(['node_modules', 'bin', 'obj', 'dist', 'build', 'target', 'vendor', 'test', 'tests', 'fixtures', '__fixtures__']);
+
+/**
+ * The install commands of the lockfiles at the root and in the directories below it, to {@link SETUP_DEPTH} levels.
+ * A directory takes the first seed whose lockfile it holds. A nested directory goes after the flag of its seed.
+ */
+function detectedSetup(checkout: string): string[] {
+  const commands: string[] = [];
+  const visit = (directory: string, depth: number): void => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(checkout, directory)).sort();
+    } catch {
+      return;
+    }
+    const seed = SETUP_SEEDS.find(candidate => names.includes(candidate.lockfile));
+    if (seed !== undefined && commands.length < MAX_SETUP_COMMANDS) {
+      commands.push([...seed.argv, ...(directory === '' ? [] : [seed.directoryFlag, directory])].join(' '));
+    }
+    if (depth >= SETUP_DEPTH) return;
+    for (const name of names) {
+      if (name.startsWith('.') || SETUP_SKIPPED.has(name)) continue;
+      const child = directory === '' ? name : `${directory}/${name}`;
+      try {
+        if (fs.statSync(path.join(checkout, child)).isDirectory()) visit(child, depth + 1);
+      } catch {
+        continue;
+      }
+    }
+  };
+  visit('', 0);
+  return commands;
+}
+
+/**
+ * The setup term: the commands that settle runs in each checkout before its checks.
+ * `verification.setup` replaces the detected install commands. With no key, each lockfile gives the install command of its seed.
+ */
+function setupTerm(ctx: ProfileContext): Pick<VerificationProfile, 'setup'> {
+  const configured = ctx.config?.verification?.setup;
+  if (configured !== undefined) {
+    const list = typeof configured === 'string' ? [configured] : configured;
+    return { setup: list.map(command => commandTerm('setup', { command, source: 'config', key: 'verification.setup' })) };
+  }
+  const detected = detectedSetup(ctx.checkout);
+  if (detected.length === 0) return {};
+  return { setup: detected.map(command => commandTerm('setup', { command, source: 'detection', key: 'the detected lockfile' })) };
 }
 
 /**
@@ -509,7 +578,10 @@ function staticAnalysisTerm(ctx: ProfileContext): StaticAnalysisTerm {
   if (block !== undefined) {
     const configured = Object.entries(block).map(([name, command]) => ({
       name,
-      command: commandTerm(`staticAnalysis.${name}`, { command, source: 'config', key: `verification.staticAnalysis.${name}` }),
+      command: commandTerm(`staticAnalysis.${name}`, {
+        command: typeof command === 'string' ? command : command.command, source: 'config', key: `verification.staticAnalysis.${name}`,
+      }),
+      ...(typeof command === 'string' || command.timeout === undefined ? {} : { timeout: command.timeout }),
     }));
     if (configured.length === 0) {
       return unresolved(
@@ -600,4 +672,26 @@ function firstPartyTerm(ctx: ProfileContext): VerificationProfile['firstParty'] 
     );
   }
   return { state: 'resolved', globs: [...globs], source };
+}
+
+/** True when `file` lies in the directory `directory`. The directory `.` holds each file. */
+function within(file: string, directory: string): boolean {
+  return directory === '.' || file === directory || file.startsWith(`${directory}/`);
+}
+
+/**
+ * The legs that a task head runs for its changed files. A changed file in no project directory selects each leg.
+ * A file in a project directory selects each leg that reaches the deepest such directory.
+ * A test project with no project reference reaches only itself. It can read any file, so each task head runs it.
+ */
+export function affectedLegs<T extends { readonly reaches: readonly string[] }>(
+  legs: readonly T[], projects: readonly string[], changed: readonly string[],
+): T[] {
+  const owners = new Set<string>();
+  for (const file of changed) {
+    const owner = projects.filter(directory => within(file, directory)).sort((a, b) => b.length - a.length)[0];
+    if (owner === undefined) return [...legs];
+    owners.add(owner);
+  }
+  return legs.filter(leg => leg.reaches.length === 1 || leg.reaches.some(directory => owners.has(directory)));
 }

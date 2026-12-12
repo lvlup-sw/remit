@@ -64,6 +64,7 @@ export const prepareActions: readonly BuiltinToolAction[] = [
       'Compile the work selected by the pinned compiler into one capsule and record workflow.prepared. ' +
       'A new workflow starts only as a bootstrap of an empty stream with type, base, relative designRef and approved SHA-256. ' +
       'Use an approved compile intent for later preparation. An exact historical replay can omit the intent. ' +
+      'After the base moves, the rebase intent records the new base with the approvals of the last capsule. ' +
       'Repeat the same bootstrap request to recover its committed receipt. ' +
       'Run without governance calls, then settle with capsuleVersion and batchId. ' +
       'Refusals: WORKFLOW_NOT_FOUND, BOOTSTRAP_UNSUPPORTED, BOOTSTRAP_CONFLICT, BOOTSTRAP_INTEGRITY, STATE_SYNC_FAILED, PREPARE_INTENT_REQUIRED, ' +
@@ -93,6 +94,7 @@ export const prepareActions: readonly BuiltinToolAction[] = [
           .describe(
             'Absolute path of the worktree where the integration branch is checked out. The capsule pins its repository and checkout',
           ),
+        push: z.boolean().optional().describe('Push the workflow ref after prepare. Pass false to leave the ref unchanged.'),
       })
       .strict(),
     /**

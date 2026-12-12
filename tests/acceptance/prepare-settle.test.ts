@@ -50,6 +50,20 @@ import { approvedPlanIntent, task as designTask } from '../helpers/capsule/prepa
 vi.mock('../../src/registry.js', async (importOriginal) =>
   (await import('../helpers/internal-step-registry.js')).withInternalStepRegistry(await importOriginal()));
 
+/** The checkouts where Git cannot resolve a commit, so a trailer range there cannot be read. A case adds a path and clears it. */
+const unreadableCheckouts = vi.hoisted(() => new Set<string>());
+
+vi.mock('../../src/verbs/delivery/git-ref.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/verbs/delivery/git-ref.js')>();
+  return {
+    ...actual,
+    resolveCommit: (repoRoot: string, revision: string): string => {
+      if (unreadableCheckouts.has(repoRoot)) throw new actual.GitRefError('GIT_FAILED', `cannot read ${revision} in ${repoRoot}`);
+      return actual.resolveCommit(repoRoot, revision);
+    },
+  };
+});
+
 const STREAM = 'feat-prepare-settle-acceptance';
 
 /** Real npm scripts — the cheapest processes that exit 0 and 1. */
@@ -89,6 +103,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  unreadableCheckouts.clear();
   eventStore.close();
   await rmrfAsync(stateDir);
   for (const dir of scratchDirs.splice(0)) await rmrfAsync(dir);
@@ -593,6 +608,9 @@ describe('prepare then settle, through the dispatcher', () => {
 
     const first = await call('remit', args);
     expect(first.data).toMatchObject({ outcome: 'settled', acceptedTasks: ['task-a', 'task-b', 'task-c'] });
+    expect(first.data).toMatchObject({
+      trailerGap: { code: 'TRAILER_MISSING', tasks: ['task-a', 'task-b', 'task-c'], taskCount: 3, commitCount: 3 },
+    });
     const blobs = await blobCount();
     const retried = await call('remit', args);
 
@@ -1156,6 +1174,52 @@ describe('prepare then settle, through the dispatcher', () => {
     await expectReplayReturnsTheReceiptAndTheSettleActionAppendsNoRow(firstBatch, first);
 
     expect(await phaseOf()).toBe('review');
+  });
+
+  /**
+   * The checkout sets `delivery.requireTrailers`. Each task commit carries the capsule trailer, but Git cannot read
+   * the trailer range of one task after its verification. That task stays unresolved with a trailer finding, and the other tasks complete.
+   * The segment of the task wrote a completion row. So the settlement writes a failure row after it, and the plan shows the task as failed.
+   */
+  it('PrepareSettle_AnUnreadableTrailerRangeUnderRequireTrailers_LeavesItsTaskUnresolved', async () => {
+    repository = await scopedRepository({ integrationBranch: INTEGRATION_BRANCH, files: {
+      ...GREEN_PROJECT,
+      '.gitignore': '/approved-fixture-plan.md\n',
+      '.remit.yml': 'delivery:\n  requireTrailers: true\n',
+    } });
+    scratchDirs.push(repository.root);
+    await seedDelegatingFeature();
+    const prepared = await prepareApprovedBatch();
+    expect(prepared.success, JSON.stringify(prepared)).toBe(true);
+    const { capsuleDigest: digest, capsuleVersion } = prepared.data as PreparedReceipt;
+    const trailer = `Remit-Capsule: ${digest}`;
+    const claims: Record<string, unknown>[] = [];
+    for (const { id } of TASKS) {
+      const tree = await repository.worktreeFor(id);
+      await writeFixtureFile(tree, `src/${id}.ts`, 'export const value = 1;\n');
+      await git(tree, ['add', '--', `src/${id}.ts`]);
+      await git(tree, ['commit', '-q', '-m', `${id}: the work of the task`, '--trailer', trailer]);
+      await repository.land(id);
+      claims.push(claimOn(id, tree));
+    }
+    unreadableCheckouts.add(await repository.worktreeFor('task-b'));
+
+    const settled = await call('remit', { action: 'settle', featureId: STREAM, capsuleVersion, batchId: 'batch-1', claims });
+    expect(settled.success, JSON.stringify(settled)).toBe(true);
+    expect(settled.data).toMatchObject({
+      outcome: 'corrective-capsule',
+      acceptedTasks: ['task-a', 'task-c'],
+      findings: [{ kind: 'trailer-missing', subject: 'task-b', at: 'claims[1]' }],
+    });
+    expect((settled.data as { findings: { message: string }[] }).findings[0]?.message).toContain('Git cannot read the commits');
+    expect(settled.data).not.toHaveProperty('trailerGap');
+    const unresolved = [expect.objectContaining({ taskId: 'task-b', cause: 'trailer-missing' })];
+    expect((settled.data as { unresolved?: unknown }).unresolved).toEqual(unresolved);
+    expect((await settlementRecords()).map((record) => [record.outcome, record.acceptedTasks, record.unresolvedTasks])).toEqual([
+      ['corrective-capsule', ['task-a', 'task-c'], unresolved],
+    ]);
+    const statuses = (await described()).data.tasks.map((entry) => [entry.id, entry.status]);
+    expect(statuses).toEqual([['task-a', 'complete'], ['task-b', 'failed'], ['task-c', 'complete']]);
   });
 
   /**

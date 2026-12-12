@@ -203,6 +203,7 @@ function classifyByCategory(category: CheckResult['category']): StepClassificati
  * step. `apply` then writes a `.remit.yml` that the finding did not ask for and reports success.
  */
 export const NON_REMEDIABLE_CHECKS: ReadonlySet<string> = new Set([
+  'delivery-outgoing',
   'run-bundle-integrity',
   'store-path-divergence',
 ]);

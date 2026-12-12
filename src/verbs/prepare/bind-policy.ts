@@ -116,6 +116,10 @@ export function bindInvariantPolicy(input: {
         paths: [...task.files, ...task.testFiles], taskId: task.id, effect: 'blocking', enforcement: namedEnforcement(EnforcementSchema.parse(rule.enforcement)) });
     }
   }
+  const delegated = new Set(config.catalogConfig?.verification?.delegableAudits);
+  for (const rule of rules) {
+    if (rule.enforcement.mode === 'audit' && delegated.has(rule.id)) rule.enforcement.delegable = true;
+  }
   rules.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
   const predicates = new Map<string, string>();

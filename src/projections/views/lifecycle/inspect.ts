@@ -372,6 +372,12 @@ const InspectData = z
       sections: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
       flags: z.array(z.record(z.string(), z.unknown())),
     }).optional(),
+    delivery: z.object({
+      featureId: z.string(),
+      outgoing: z.boolean(),
+      localHead: z.object({ sequence: z.number(), rowHash: z.string() }).nullable(),
+      refHead: z.object({ sequence: z.number(), rowHash: z.string() }).nullable(),
+    }).optional(),
   })
   .passthrough();
 

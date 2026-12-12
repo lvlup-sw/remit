@@ -15,6 +15,7 @@ import { handleViewExport } from '../projections/views/lifecycle/export.js';
 import { handleReceipt } from './receipt/handler.js';
 import { handlePush } from './delivery/push.js';
 import { handlePull } from './delivery/pull.js';
+import { finishDelivery, inspectDelivery } from './delivery/after-verb.js';
 import { backfillDesignUnits } from '../projections/views/design-units/store.js';
 import { handleFleet } from './fleet/handler.js';
 import { handleFind } from '../projections/views/lifecycle/find.js';
@@ -268,9 +269,10 @@ export const ACTION_HANDLERS: Readonly<Record<string, ActionHandler>> = {
    */
   settle: async (args, stateDir, ctx) => {
     if (!ctx) throw new Error('DispatchContext required for settle');
-    return handleSettle(args, stateDir, ctx, {
+    const settled = await handleSettle(args, stateDir, ctx, {
       execute: productionExecuteDeps(ACTION_HANDLERS, ACTION_HANDLERS_TOOL),
     });
+    return finishDelivery(settled, 'settle', args, ctx);
   },
   read_prepared_capsule: async (args, stateDir, ctx) => {
     if (!ctx) throw new Error('DispatchContext required for read_prepared_capsule');
@@ -284,7 +286,8 @@ export const ACTION_HANDLERS: Readonly<Record<string, ActionHandler>> = {
   /** The compilation endpoint, the pair of `settle`. It reads the workflow and commits through the store, so it needs the real context. */
   prepare: async (args, stateDir, ctx) => {
     if (!ctx) throw new Error('DispatchContext required for prepare');
-    return handlePrepare(args, stateDir, ctx);
+    const prepared = await handlePrepare(args, stateDir, ctx);
+    return finishDelivery(prepared, 'prepare', args, ctx);
   },
   /** Stateless pre-approval design validation. Appends no event. */
   validate_plan: async (args, stateDir, ctx) => {
@@ -343,7 +346,7 @@ export async function handleOrchestrate(
   }
 
   if (action === 'inspect') {
-    return envelopeWrap(await handleViewInspect(rest, ctx), startedAt);
+    return envelopeWrap(inspectDelivery(await handleViewInspect(rest, ctx), rest, ctx), startedAt);
   }
 
   if (action === 'export') {

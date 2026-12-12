@@ -204,6 +204,19 @@ function recoveryOf(cause: ScopeCause, terms: ScopeTerms): string {
       );
     case 'unobservable':
       return 'Make the worktree readable to git, then claim the task in a new batch.';
+    case 'shared-worktree':
+    case 'the-checkout':
+      return (
+        'Each task needs a worktree of its own, and no two tasks share one. ' +
+        `Fork a worktree for this task from ${quoted(terms.baseRef)} at ${terms.baseCommit}, do the work of the ` +
+        'task there, then claim the task in a new batch.'
+      );
+    case 'base-not-held':
+      return (
+        'Run prepare with the intent {"mode":"rebase"} to record the moved base. ' +
+        'It keeps the approved digests when the plan bytes did not change. ' +
+        'Fork a worktree from the recorded base, do the work of the task there, then claim the task in a new batch.'
+      );
     default:
       return (
         `Fork a worktree of its own from ${quoted(terms.baseRef)} at ${terms.baseCommit}, do the work of the ` +

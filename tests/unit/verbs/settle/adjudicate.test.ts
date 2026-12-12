@@ -210,6 +210,12 @@ function withDocumentStage(capsule: RemitCapsuleV1): RemitCapsuleV1 {
 }
 
 const CASES: readonly AdjudicationCase[] = [
+  bend('a claimed task whose commits lack the capsule trailer', 'trailer-missing', 'unresolved', 'claims[0]',
+    [passingClaim()], (base) => base, undefined, {
+      evidenceResolves: () => true,
+      verification: new Map([['task-verify', { kind: 'verified' }]]),
+      trailerGaps: new Map([['task-verify', { message: 'TRAILER_MISSING: 1 commit(s) from a to b do not carry --trailer "Remit-Capsule: digest". Commits: c.' }]]),
+    }),
   bend('a document claim whose head tree lacks a claimed path', 'document-unverified', 'unresolved', 'documents[0].paths',
     [passingClaim()], withDocumentStage, undefined, {
       evidenceResolves: () => true, verification: new Map([['task-verify', { kind: 'verified' }]]),
@@ -475,14 +481,12 @@ describe('settlement adjudication', () => {
   });
 
   /**
-   * The class table holds each declared kind and no other key. One kind is stale, and two hold: a deviation and a blocked critic.
-   * Each other kind refuses the batch, so thirteen kinds do not refuse.
-   *
-   * Nine leave a task or a stage unresolved. The first is a failed verification, and three more are the statuses of an incomplete claim.
-   * The next is a claimed worktree out of scope. Three are critic kinds: a stale tip, a critic that needs fixes and a failed integration tip.
-   * The last is a document claim whose head tree lacks a path.
+   * The class table holds each declared kind and no other key.
+   * One kind is stale and two kinds hold.
+   * Fourteen kinds do not refuse the batch.
+   * Eleven of those leave a task or a stage unresolved.
    */
-  it('Adjudicate_TheClassTable_CoversEachKindAndNamesTheThirteenThatDoNotRefuse', () => {
+  it('Adjudicate_TheClassTable_CoversEachKindAndNamesTheFourteenThatDoNotRefuse', () => {
     expect(Object.keys(SETTLEMENT_FINDING_CLASSES).sort()).toEqual([...SETTLEMENT_FINDING_KINDS].sort());
     const kindsOf = (findingClass: SettlementFindingClass): SettlementFindingKind[] =>
       SETTLEMENT_FINDING_KINDS.filter((kind) => SETTLEMENT_FINDING_CLASSES[kind] === findingClass);
@@ -499,8 +503,9 @@ describe('settlement adjudication', () => {
       'critic-needs-fixes',
       'critic-integration-failed',
       'document-unverified',
+      'trailer-missing',
     ]);
-    expect(kindsOf('refuse')).toHaveLength(SETTLEMENT_FINDING_KINDS.length - 13);
+    expect(kindsOf('refuse')).toHaveLength(SETTLEMENT_FINDING_KINDS.length - 14);
   });
 
   /** The six outcome names. The first three are the names that stored rows, bundles and claims carry. */
@@ -1685,7 +1690,7 @@ describe('the findings that stop verification', () => {
     },
   );
 
-  /** Each declared kind but the ten that leave a task or a stage unresolved stops verification. */
+  /** Each declared kind but the eleven that leave a task or a stage unresolved stops verification. */
   it('VerificationRuns_ForEachDeclaredKind_IsTrueOnlyForAKindThatLeavesATaskUnresolved', () => {
     const letsItRun = SETTLEMENT_FINDING_KINDS.filter((kind) => verificationRuns([finding(kind)]));
     expect(letsItRun).toEqual([
@@ -1699,6 +1704,7 @@ describe('the findings that stop verification', () => {
       'critic-needs-fixes',
       'critic-integration-failed',
       'document-unverified',
+      'trailer-missing',
     ]);
   });
 

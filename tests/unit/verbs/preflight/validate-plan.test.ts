@@ -3,7 +3,7 @@
  * @oracle-sources: ../../../../src/verbs/preflight/validate-plan.ts, ../../../../.remit/invariants.md
  */
 import { createHash } from 'node:crypto';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -70,6 +70,59 @@ function buildDesign(options: {
 }
 
 describe('stateless pre-approval validator (validate-plan, P4a)', () => {
+  /** A route file with brackets in its name is an exact path, not a pattern. */
+  it('ValidatePlan_ABracketedRouteFile_IsAnExactPath', () => {
+    const draft = buildDesign({ tasks: [baseTask({ files: ['src/routes/[id].ts'] })] });
+    const result = validatePlanBytes(Buffer.from(draft, 'utf8'), 'draft.md');
+    expect(result.issues.filter((issue) => issue.code === 'FILE_ENTRY_NOT_EXACT')).toEqual([]);
+  });
+
+  /** A directory or a pattern in files or testFiles fails before approval, and the repair states what each list changes. */
+  it('ValidatePlan_ADirectoryOrPatternEntry_FailsBeforeApproval', async () => {
+    const draft = buildDesign({ tasks: [baseTask({ files: ['src/feature/', 'src/kept.ts'], testFiles: ['tests/**/*.test.ts'] })] });
+    const result = validatePlanBytes(Buffer.from(draft, 'utf8'), 'draft.md');
+    const found = result.issues.filter((issue) => issue.code === 'FILE_ENTRY_NOT_EXACT');
+    expect(found.map((issue) => issue.path)).toEqual(['src/feature/', 'tests/**/*.test.ts']);
+    expect(found[0]?.message).toContain('a directory');
+    expect(found[1]?.message).toContain('a pattern');
+    expect(found[0]?.fix).toContain('Only files decides which parallel tasks overlap');
+    expect(result.valid).toBe(false);
+
+    const repoRoot = await mkdtemp(path.join(tmpdir(), 'validate-plan-dir-'));
+    tempDirs.push(repoRoot);
+    await mkdir(path.join(repoRoot, 'src', 'feature'), { recursive: true });
+    await writeFile(path.join(repoRoot, 'src', 'kept.ts'), 'export {};\n');
+    await writeFile(path.join(repoRoot, 'draft.md'), buildDesign({ tasks: [baseTask({ files: ['src/feature', 'src/kept.ts'] })] }));
+    const handled = await handleValidatePlan({ repoRoot, designRef: 'draft.md' }, repoRoot);
+    const data = handled.data as { issues: { code: string; path?: string }[] };
+    expect(data.issues.filter((issue) => issue.code === 'FILE_ENTRY_NOT_EXACT').map((issue) => issue.path)).toEqual(['src/feature']);
+  });
+
+  /** A task that lists more than 64 files, or more than 64 testFiles, fails before approval. */
+  it('ValidatePlan_ATaskOverTheFileCap_FailsBeforeApproval', () => {
+    const over = Array.from({ length: 65 }, (_item, index) => `src/file-${index}.ts`);
+    const tooMany = validatePlanBytes(Buffer.from(buildDesign({ tasks: [baseTask({ files: over })] }), 'utf8'), 'draft.md');
+    expect(tooMany.valid).toBe(false);
+    expect(tooMany.issues).toContainEqual(expect.objectContaining({
+      code: 'TASK_FILE_CAP',
+      unitId: 'T-01',
+      severity: 'error',
+    }));
+    expect(tooMany.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.message).toContain('65');
+    expect(tooMany.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.fix).toContain('testFiles');
+
+    const tests = over.map((file) => file.replace('src/', 'tests/'));
+    const atCap = validatePlanBytes(Buffer.from(buildDesign({
+      tasks: [baseTask({ files: over.slice(0, 64), testFiles: tests.slice(0, 64) })],
+    }), 'utf8'), 'draft.md');
+    expect(atCap.issues.filter((issue) => issue.code === 'TASK_FILE_CAP')).toEqual([]);
+
+    const tooManyTests = validatePlanBytes(Buffer.from(buildDesign({
+      tasks: [baseTask({ files: over.slice(0, 1), testFiles: tests })],
+    }), 'utf8'), 'draft.md');
+    expect(tooManyTests.issues.find((issue) => issue.code === 'TASK_FILE_CAP')?.message).toContain('65 paths in testFiles');
+  });
+
   it('validates a conformant draft and computes exact approval and profile digests without writing events', async () => {
     const repoRoot = await mkdtemp(path.join(tmpdir(), 'validate-plan-ok-'));
     tempDirs.push(repoRoot);

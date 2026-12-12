@@ -183,6 +183,43 @@ describe('constrained Git structural reader', () => {
     expect((await f.observer.checkout(f.input)).kind).toBe('observed');
   });
 
+  it('ShallowClone_StrictRefusalNamesTheFetchCommand', async () => {
+    const f = await fixture();
+    await writeFile(join(f.repository, 'shallow'), `${f.base}\n`);
+    const outcome = await f.observer.checkout(f.input);
+    expect(outcome).toMatchObject({ kind: 'refused', reason: expect.stringContaining('git fetch --unshallow') });
+    expect(outcome).toMatchObject({ reason: expect.not.stringContaining('--deepen') });
+    await rm(join(f.repository, 'shallow'));
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
+  });
+
+  it('WorktreeConfig_StrictPolicyAcceptsTheOneExtensionAndNamesEachRefusal', async () => {
+    const f = await fixture(); const configPath = join(f.repository, 'config'); const config = await readFile(configPath);
+    await git(f.main, 'config', 'extensions.worktreeConfig', 'true');
+    await git(f.linked, 'config', '--worktree', 'user.name', 'Task Worktree');
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
+    const extra = '[extensions]\n\tobjectformat = sha256\n';
+    await writeFile(configPath, Buffer.concat([await readFile(configPath), Buffer.from(extra)]));
+    expect(await f.observer.checkout(f.input)).toMatchObject({ kind: 'refused', reason: expect.stringContaining('section [extensions]') });
+    await writeFile(configPath, config); await git(f.main, 'config', 'extensions.worktreeConfig', 'true');
+    await git(f.main, 'config', 'extensions.partialClone', 'true');
+    expect(await f.observer.checkout(f.input)).toMatchObject({ kind: 'refused', reason: expect.stringContaining('key extensions.partialclone') });
+    await git(f.main, 'config', '--unset', 'extensions.partialClone');
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
+    const worktreeFile = join(f.repository, 'worktrees', 'linked', 'config.worktree');
+    const kept = await readFile(worktreeFile);
+    for (const [line, section] of [['[include]\n\tpath = /untrusted/config\n', 'include'], ['[extensions]\n\tobjectformat = sha256\n', 'extensions']] as const) {
+      await writeFile(worktreeFile, Buffer.concat([kept, Buffer.from(line)]));
+      expect(await f.observer.checkout(f.input)).toMatchObject({
+        kind: 'refused', reason: expect.stringMatching(new RegExp(`config\\.worktree sets section \\[${section}\\]`)),
+      });
+    }
+    await writeFile(worktreeFile, Buffer.concat([kept, Buffer.from('# see [include] in the docs\n; [extensions] stays off\n')]));
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
+    await writeFile(worktreeFile, kept);
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
+  });
+
   it('StatusCallbacks_ReachableButCleanlinessNeverExecutesThem', async ({ skip }) => {
     if (process.platform !== 'linux') return skip();
     const f = await fixture(); const marker = join(f.root, 'callback'); const hook = join(f.root, 'callback.cjs');
@@ -462,13 +499,13 @@ describe('the observational located form and its storage policy', () => {
     await expect(observeHead(locatedOf(await locate(unborn)))).rejects.toThrow('no readable head');
   });
 
-  /** Git writes the worktreeConfig section with a leading tab. The located form accepts those exact bytes, and the strict forms refuse them. */
-  it('WorktreeConfigWrittenByGit_ExactBytesAcceptedByTheObservationalPolicyOnly', async () => {
+  /** Git writes the worktreeConfig section with a leading tab. The located form and the strict forms accept those exact bytes. */
+  it('WorktreeConfigWrittenByGit_ExactBytesAcceptedByBothPolicies', async () => {
     const f = await worktreeConfigFixture();
     expect(f.config).toContain('[extensions]\n\tworktreeConfig = true\n');
     expect(locatedOf(await locate(f.linked))).toMatchObject({ worktreeConfig: true });
-    expect((await f.observer.checkout(f.input)).kind).toBe('refused');
-    expect((await f.observer.ancestry(f.input, f.base, f.head)).kind).toBe('refused');
+    expect((await f.observer.checkout(f.input)).kind).toBe('observed');
+    expect((await f.observer.ancestry(f.input, f.base, f.head)).kind).not.toBe('refused');
     const sparse = await fixture();
     await git(sparse.main, 'sparse-checkout', 'set', '--no-cone', '/file.txt');
     expect(locatedOf(await locate(sparse.main))).toMatchObject({ worktreeConfig: true });

@@ -8,7 +8,7 @@
  * A profile that pins a pull-request validation adds it as a second leg, which runs only after the suite passes.
  * The executor claims the attempt before the suite starts and stores the terminal observation.
  * A later call of the same attempt replays that observation with no new run.
- * An attempt with a claim and no observation is incomplete, and the next call records it and runs the suite again.
+ * An attempt with a claim and no observation is incomplete, and the next call resumes from the latest completed checkout leg.
  * A moved tip gives another identity, so it needs a fresh attempt. Each attempt read of the stream and of the binding table stays in this module.
  */
 
@@ -23,7 +23,7 @@ import type { EventStore } from '../../events/store.js';
 import type { ToolResult } from '../../format.js';
 import { ContentDigestV1Schema } from '../../workflow/admission/types.js';
 import type { VerificationProfile } from '../../workflow/verification/profile.js';
-import { integrationSuitePlan } from '../gates/check-integration-suite.js';
+import { integrationSuitePlan, runSuiteLegs } from '../gates/check-integration-suite.js';
 import { HostedAdequacyPending, hostedPendingResult } from '../gates/gate-runner.js';
 import { NO_EXIT_STATUS, interpretReducedIntegration, runIntegrationSuite, type RunIntegrationSuiteResult } from '../pure/integration-suite.js';
 import { resolveWorkflowState } from '../resolve-state.js';
@@ -84,6 +84,7 @@ export interface IntegrationAttemptTerms {
   readonly tip: string;
   readonly heads: readonly string[];
   readonly preparedDigest: string;
+  readonly capsuleVersion?: number;
   readonly scope: CapsuleScope;
   readonly profile: VerificationProfile;
   /** The one base commit of the capsule tasks. A pull-request validation leg gets it for `@baseCommit@`. */
@@ -97,8 +98,8 @@ export interface IntegrationAttemptTerms {
  * `refused` is a refusal of the executor or a binding that differs. `pending` is a running or interrupted attempt. Neither of them commits.
  */
 export type IntegrationAttemptOutcome =
-  | { readonly kind: 'passed'; readonly attemptBinding: string; readonly evidenceDigest: string }
-  | { readonly kind: 'failed'; readonly attemptBinding: string; readonly evidenceDigest: string; readonly message: string }
+  | { readonly kind: 'passed'; readonly inherited?: string; readonly flaky?: string; readonly attemptBinding: string; readonly evidenceDigest: string }
+  | { readonly kind: 'failed' | 'timed-out'; readonly attemptBinding: string; readonly evidenceDigest: string; readonly message: string }
   | { readonly kind: 'refused'; readonly result: ToolResult }
   | { readonly kind: 'pending'; readonly result: ToolResult };
 
@@ -171,7 +172,8 @@ async function runPrValidation(terms: IntegrationAttemptTerms, session: CheckSes
     return { prValidationProblem: 'the pull-request validation names @baseCommit@, and the capsule tasks have no single base commit' };
   }
   const substitute: Record<string, string> = { '@headCommit@': terms.tip, ...(terms.baseCommit === undefined ? {} : { '@baseCommit@': terms.baseCommit }) };
-  const run = commandResultOf(await session.run({ leg: 1, substitute }));
+  const leg = integrationSuitePlan(terms.profile.integration).legs.length;
+  const run = commandResultOf(await session.run({ leg, substitute }));
   const integration = { command: term.command, report: 'exit-code' as const, failureExitCodes: term.failureExitCodes };
   return { prValidation: runIntegrationSuite({ repoRoot: terms.scope.checkout, integration, runCommand: () => run }) };
 }
@@ -256,15 +258,20 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   const binding = { attemptId, request: canonicalJson(request) };
   const integration = terms.profile.integration;
   const executor = terms.executor ?? runApprovedCheck;
+  const setup = (terms.profile.setup ?? []).flatMap(term => term.state === 'resolved' ? [term.argv] : []);
+  const compare = terms.baseCommit !== undefined && terms.capsuleVersion !== undefined;
   let ran: ApprovedCheckOutcome<AttemptVerdicts>;
   try {
     ran = await executor({
       eventStore: terms.eventStore, operation: 'integration-suite', streamId: terms.streamId, plan: settleIntegrationPlan(terms.profile),
       profileDigest: contentDigest(terms.profile), checkout: terms.scope.checkout, workspace: 'checkout',
+      ...(compare ? {
+        baseline: { base: terms.baseCommit, capsule: String(terms.capsuleVersion), ...(setup.length > 0 ? { setup } : {}) },
+      } : {}),
       integration: { ref: terms.ref, tip: terms.tip, attempt: attemptId },
     }, async (session): Promise<AttemptVerdicts> => {
-      const run = commandResultOf(await session.run({ leg: 0 }));
-      const suite = runIntegrationSuite({ repoRoot: terms.scope.checkout, integration, runCommand: () => run });
+      const indices = (integration.legs ?? [undefined]).map((_, index) => index);
+      const suite = await runSuiteLegs(session, terms.scope.checkout, integration, indices, (leg) => ({ leg }), compare);
       if (!suite.passed || suite.verdict !== 'pass') return { suite };
       return { suite, ...await runPrValidation(terms, session) };
     });
@@ -276,7 +283,10 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   const verdict = ran.value.suite;
   const message = verdict.passed && verdict.verdict === 'pass' ? prValidationMessage(terms.tip, ran.value) : failureMessage(terms.tip, verdict);
   const outcome: IntegrationAttemptOutcome = message === undefined
-    ? { kind: 'passed', attemptBinding: attemptId, evidenceDigest: ran.observation }
-    : { kind: 'failed', attemptBinding: attemptId, evidenceDigest: ran.observation, message };
+    ? { kind: 'passed', attemptBinding: attemptId, evidenceDigest: ran.observation,
+      ...(verdict.discriminant === 'inherited' && verdict.reason ? { inherited: verdict.reason } : {}),
+      ...(verdict.discriminant === 'flaky' && verdict.reason ? { flaky: verdict.reason } : {}) }
+    : { kind: verdict.noVerdictCause === 'timeout' || ran.value.prValidation?.noVerdictCause === 'timeout' ? 'timed-out' : 'failed',
+      attemptBinding: attemptId, evidenceDigest: ran.observation, message };
   return { outcome, binding };
 }

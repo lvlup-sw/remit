@@ -452,14 +452,16 @@ it('Delegate_BootstrapRetry_KeepsEntryIntent', () => {
 it('Delegate_PlanEdit_UsesCompileMode', () => {
   for (const file of DELEGATE_RECIPES) {
     const [first, continuation] = recipes(file);
+    const firstIntent = first?.intent?.mode === 'rebase' ? undefined : first?.intent;
+    const nextIntent = continuation?.intent?.mode === 'rebase' ? undefined : continuation?.intent;
     expect(continuation).toMatchObject({
       featureId: first?.featureId, repoRoot: first?.repoRoot,
       intent: {
-        mode: 'compile', designDepth: 'standard', designRef: first?.intent?.designRef,
+        mode: 'compile', designDepth: 'standard', designRef: firstIntent?.designRef,
         approval: { decision: 'approved', designDigest: typedSnapshot(editedBytes).digest },
       },
     });
-    expect(continuation?.intent?.approval.designDigest).not.toBe(first?.intent?.approval.designDigest);
+    expect(nextIntent?.approval.designDigest).not.toBe(firstIntent?.approval.designDigest);
     expect(read(path.join(DELEGATE, file))).toMatch(/approv(?:e|al)[^.]+(?:new|edited)[^.]+bytes/i);
   }
 });

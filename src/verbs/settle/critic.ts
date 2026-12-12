@@ -132,12 +132,16 @@ export function judgeCritic(
   const stage = criticStageOf(capsule, claim.stageId);
   if (stage === undefined || claim.blockedReason !== undefined) return { findings: [] };
   if (integrationFailure !== undefined) {
+    const independent = segment?.invariantEvidence?.results.some(result =>
+      (result.outcome === 'unresolved' || result.outcome === 'failed') && !result.detail?.startsWith('Integration suite evidence '));
+    const review = tip !== undefined && tip === claim.reviewedTip && segment && (independent || criticClaimVerdict(claim) === 'NEEDS_FIXES')
+      ? judgeCritic(capsule, claim, tip, segment).findings : [];
     return {
-      findings: [{
+      findings: [...review, {
         kind: 'critic-integration-failed',
         subject: stage.stageId,
         at: 'settlementContract.integration.ref',
-        message: `the integration ref ${integrationFailure.ref} gives the critic stage ${JSON.stringify(stage.stageId)} no green tip to judge: ` +
+        message: `the integration ref ${integrationFailure.ref} failed at the critic stage ${JSON.stringify(stage.stageId)}: ` +
           `${integrationFailure.message}. Land the fixes on the integration ref and claim the critic again`,
       }],
     };

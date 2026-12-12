@@ -71,6 +71,11 @@ export interface PreparedCapsuleReceipt {
   readonly capsuleVersion: number;
   /** The capsule's content address. Settlement refuses a capsule that does not match it. */
   readonly capsuleDigest: string;
+  /**
+   * The Git flag that writes the capsule trailer on a commit.
+   * A replay of a claim from an older build does not carry the field.
+   */
+  readonly trailerFlag?: string | undefined;
   readonly definitionVersion: string;
   readonly capsule: RemitCapsuleV1;
   readonly tailSequence: number;

@@ -50,6 +50,14 @@ function isObjectId(value: string): boolean {
 /** A section header that loads another file or turns on a repository extension. Git starts a section at any `[`, also after another header on one line. */
 const LOADING_HEADER = /\[\s*(?:include|includeif|extensions)\b/i;
 
+/** A whole-line comment. Git ignores the line, so a header word in it loads nothing. */
+const COMMENT_LINE = /^[ \t]*[#;]/u;
+
+/** True when the line holds a loading header outside a whole-line comment. */
+function loadsFile(line: string): boolean {
+  return !COMMENT_LINE.test(line) && LOADING_HEADER.test(line);
+}
+
 /** The one extensions header line that the observational policy accepts in the common config. */
 const EXTENSIONS_HEADER_LINE = /^[ \t]*\[extensions\][ \t]*$/i;
 
@@ -62,22 +70,35 @@ type StoragePolicy = 'strict' | 'observational';
 /** The most shallow boundary commits for which the decision helper decides a negative result. */
 const SHALLOW_BOUNDARY_LIMIT = 64;
 
-/** Refuse a config file that holds a loading header at any position. */
-function refuseLoadingHeaders(config: string): void {
-  if (LOADING_HEADER.test(config)) throw new Error('Unsupported repository config include or extension');
+/** The section name of one header line, such as `include` or `extensions`, in lower case. */
+function sectionOf(line: string): string {
+  return /\[\s*([A-Za-z.-]+)/.exec(line)?.[1]?.toLowerCase() ?? line.trim();
+}
+
+/** The refusal of one config file. It names the file, the section and, when there is one, the key. */
+function configRefusal(file: string, section: string, key?: string): Error {
+  const named = key === undefined ? `section [${section}]` : `key ${section}.${key}`;
+  return new Error(`Unsupported repository config include or extension: ${file} sets ${named}. `
+    + 'Remit accepts only extensions.worktreeConfig = true in the common config.');
+}
+
+/** Refuse a config file that holds a loading header at any position. The refusal names the file and the section. */
+function refuseLoadingHeaders(config: string, file: string): void {
+  const line = config.split(/\r?\n/).find((entry) => loadsFile(entry));
+  if (line !== undefined) throw configRefusal(file, sectionOf(line.slice(line.search(LOADING_HEADER))));
 }
 
 /**
- * Check the common config under the observational policy and tell whether it turns on `worktreeConfig`.
+ * Check the common config and tell whether it turns on `worktreeConfig`.
  * One `[extensions]` header line is allowed. Its body holds exactly the key line `worktreeConfig = true`, with blank lines and comments.
- * Each other loading header refuses, and so does each other body line.
+ * Each other loading header refuses, and so does each other body line. The refusal names the section and the key.
  */
-function observationalCommonConfig(config: string): boolean {
+function commonConfigWorktreeFlag(config: string, file: string): boolean {
   const lines = config.split(/\r?\n/);
   let accepted: number | undefined;
   for (const [index, line] of lines.entries()) {
-    if (!LOADING_HEADER.test(line)) continue;
-    if (accepted !== undefined || !EXTENSIONS_HEADER_LINE.test(line)) throw new Error('Unsupported repository config include or extension');
+    if (!loadsFile(line)) continue;
+    if (accepted !== undefined || !EXTENSIONS_HEADER_LINE.test(line)) throw configRefusal(file, sectionOf(line.slice(line.search(LOADING_HEADER))));
     accepted = index;
   }
   if (accepted === undefined) return false;
@@ -85,12 +106,11 @@ function observationalCommonConfig(config: string): boolean {
   for (const line of lines.slice(accepted + 1)) {
     if (/^[ \t]*\[/.test(line)) break;
     if (/^[ \t]*$/.test(line) || /^[ \t]*[#;]/.test(line)) continue;
-    if (keys > 0 || TRUE_KEY_LINE.exec(line)?.[1]?.toLowerCase() !== 'worktreeconfig') {
-      throw new Error('Unsupported repository config include or extension');
-    }
+    const key = /^[ \t]*([A-Za-z0-9-]+)/.exec(line)?.[1]?.toLowerCase() ?? line.trim();
+    if (keys > 0 || TRUE_KEY_LINE.exec(line)?.[1]?.toLowerCase() !== 'worktreeconfig') throw configRefusal(file, 'extensions', key);
     keys += 1;
   }
-  if (keys !== 1) throw new Error('Unsupported repository config include or extension');
+  if (keys !== 1) throw configRefusal(file, 'extensions');
   return true;
 }
 
@@ -106,9 +126,9 @@ interface LocatedStorage {
 /**
  * Locate a checkout root and run the storage checks of a policy, with no process.
  * Both policies refuse a `.git` symlink, a bad linked-worktree backpointer, a loading header in a checked config file, alternates and grafts.
- * The strict policy also refuses each extensions section and a non-empty shallow file.
- * The observational policy accepts exactly `worktreeConfig = true` and a shallow file whose lines are full object IDs.
- * It also checks the config.worktree of the common directory, because the worktree listing loads it.
+ * Both policies accept exactly `extensions.worktreeConfig = true` in the common config and refuse each other extension.
+ * Both check the config.worktree of the checkout and of the common directory, so a worktree file cannot load another file or turn on an extension.
+ * The strict policy refuses a non-empty shallow file. The observational policy accepts one whose lines are full object IDs.
  */
 async function locateStorage(input: { readonly checkout: string; readonly repository?: string }, policy: StoragePolicy): Promise<LocatedStorage> {
   const checkout = await realpath(input.checkout);
@@ -135,25 +155,25 @@ async function locateStorage(input: { readonly checkout: string; readonly reposi
     const back = await optionalFile(join(gitDir, 'gitdir'));
     if (back === undefined || await realpath(resolve(gitDir, pointerLine(back))) !== await realpath(dotGit)) throw new Error('Linked worktree backpointer differs');
   }
-  const common = await optionalFile(join(repository, 'config'));
-  let worktreeConfig = false;
-  if (common !== undefined) {
-    if (policy === 'strict') refuseLoadingHeaders(common);
-    else worktreeConfig = observationalCommonConfig(common);
-  }
-  const worktreeFiles = policy === 'observational' && gitDir !== repository
+  const commonPath = join(repository, 'config');
+  const common = await optionalFile(commonPath);
+  const worktreeConfig = common === undefined ? false : commonConfigWorktreeFlag(common, commonPath);
+  const worktreeFiles = gitDir !== repository
     ? [join(gitDir, 'config.worktree'), join(repository, 'config.worktree')]
     : [join(gitDir, 'config.worktree')];
   for (const path of worktreeFiles) {
     const config = await optionalFile(path);
-    if (config !== undefined) refuseLoadingHeaders(config);
+    if (config !== undefined) refuseLoadingHeaders(config, path);
   }
   const objects = join(repository, 'objects');
   if (await realpath(objects) !== objects || await optionalFile(join(objects, 'info', 'alternates')) !== undefined
     || await optionalFile(join(repository, 'info', 'grafts')) !== undefined) throw new Error('Unsupported object storage or shallow ancestry');
   const shallowFile = await optionalFile(join(repository, 'shallow'));
   if (policy === 'strict') {
-    if (shallowFile?.trim()) throw new Error('Unsupported object storage or shallow ancestry');
+    if (shallowFile?.trim()) {
+      throw new Error('Unsupported object storage or shallow ancestry: the repository is a shallow clone. '
+        + 'Run git fetch --unshallow in the checkout, then try again.');
+    }
     return { checkout, repository, gitDir, shallow: [], worktreeConfig };
   }
   const shallow = (shallowFile ?? '').split(/\r?\n/).filter(line => line !== '');
@@ -436,18 +456,33 @@ export async function createGitObserver(executable: string) {
       await reads.requireCommit(selected.gitDir, selected.checkout, base);
       return reads.policyDiff(selected.gitDir, selected.checkout, base, head, paths);
     }),
-    nameStatus: (input: Parameters<typeof identity>[0], base: string, head: string) => observe(async () => {
+    nameStatus: (input: Parameters<typeof identity>[0], base: string, head: string, tasks: readonly string[] = []) => observe(async () => {
       commitId(base); commitId(head);
       const selected = await identity(input);
       if (selected.head !== head) throw new Error('Registered head differs from the selected commit');
       await reads.requireCommit(selected.gitDir, selected.checkout, base);
       await reads.ancestry(selected.gitDir, selected.checkout, base, head);
       const diff = await reads.nameStatus(selected.gitDir, selected.checkout, base, head);
+      const own = new Set((await reads.featurePaths(selected.gitDir, selected.checkout, base, head)).split('\0'));
+      for (const task of new Set(tasks)) {
+        if (task === head) continue;
+        commitId(task);
+        await reads.ancestry(selected.gitDir, selected.checkout, base, task);
+        await reads.ancestry(selected.gitDir, selected.checkout, task, head);
+        for (const path of (await reads.featurePaths(selected.gitDir, selected.checkout, base, task)).split('\0')) own.add(path);
+      }
+      const fields = diff.split('\0');
+      if (fields.pop() !== '' || fields.length % 2) throw new Error('Malformed changed paths');
+      let feature = '';
+      for (let i = 0; i < fields.length; i += 2) {
+        const file = fields[i + 1];
+        if (file && own.has(file)) feature += `${fields[i]}\0${file}\0`;
+      }
       const current = await identity(input);
       if (current.head !== head || current.gitDir !== selected.gitDir || current.repository !== selected.repository) {
         throw new Error('Registered checkout changed during the immutable diff');
       }
-      return diff;
+      return feature;
     }),
     treePaths: (input: { readonly checkout: string; readonly repository: string }, head: string) =>
       observe(async () => (await regularFiles(input, head)).files),

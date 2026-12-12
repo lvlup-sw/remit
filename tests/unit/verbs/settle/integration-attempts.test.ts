@@ -60,13 +60,16 @@ async function attemptStore(exitCode: number | ((program: string, args: readonly
 }
 
 describe('integration attempts', () => {
-  /** A suite that exits with its red code fails the attempt. The message names the tip and the verdict, and the evidence is the stored observation. */
+  /**
+   * A suite that exits with its red code twice fails the attempt. The rerun tells a flaky test from a real failure.
+   * The message names the tip and the verdict, and the evidence is the stored observation.
+   */
   it('IntegrationAttempt_ARedSuite_FailsWithTheTipAndTheVerdict', async () => {
     const { terms, fake } = await attemptStore(1);
 
     const { outcome, binding } = await runIntegrationAttempt(terms);
 
-    expect(fake.legs).toEqual([['node', 'suite.cjs']]);
+    expect(fake.legs).toEqual([['node', 'suite.cjs'], ['node', 'suite.cjs']]);
     expect(outcome).toMatchObject({ kind: 'failed', attemptBinding: integrationAttemptId(terms), evidenceDigest: '0'.repeat(64) });
     expect(outcome.kind === 'failed' ? outcome.message : '').toMatch(new RegExp(`^the integration suite at ${TIP} gave the verdict fail: `));
     expect(binding?.attemptId).toBe(integrationAttemptId(terms));
@@ -149,13 +152,13 @@ describe('pull-request validation leg', () => {
     expect(outcome.kind === 'failed' ? outcome.message : '').toMatch(new RegExp(`^the pull-request validation at ${TIP} gave the verdict fail: `));
   });
 
-  /** A red suite fails the attempt before the leg, so the leg does not run. */
+  /** A red suite fails the attempt after its rerun and before the leg, so the leg does not run. */
   it('PrValidation_ARedSuite_DoesNotRunTheLeg', async () => {
     const store = await attemptStore((program) => program === 'node' ? 1 : 0);
 
     const { outcome } = await runIntegrationAttempt(withPrValidation(store.terms, ['pr']));
 
-    expect(store.fake.legs).toEqual([['node', 'suite.cjs']]);
+    expect(store.fake.legs).toEqual([['node', 'suite.cjs'], ['node', 'suite.cjs']]);
     expect(outcome.kind === 'failed' ? outcome.message : '').toMatch(/^the integration suite at /);
   });
 

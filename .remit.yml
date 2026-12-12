@@ -4,6 +4,9 @@ workflow:
   # Allow up to five plan-review revisions before blocking the workflow.
   max-plan-revisions: 5
 
+delivery:
+  push: on-settle
+
 invariants:
   catalogs:
     - { path: .remit/invariants.md, tier: dev }

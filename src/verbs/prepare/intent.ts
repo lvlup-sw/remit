@@ -48,6 +48,7 @@ const intentFields = {
     decision: z.literal('approved'),
     invariantPolicyDigest: z.string().regex(/^[0-9a-f]{64}$/).optional()
       .describe('Operator-approved digest of applicable repository or task policy and its verification terms.'),
+    scopeDigest: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('Approve a scope-only revision against the previous designDigest.'),
     designDigest: z.string().regex(/^[0-9a-f]{64}$/).describe('SHA-256 of the entire design file'),
     verificationProfileDigest: z.string().regex(/^[0-9a-f]{64}$/).optional()
       .describe('Operator-approved SHA-256 of the resolved verification profile. Required for a new typed capsule.'),
@@ -76,10 +77,19 @@ export const PrepareIntentSchema = z.discriminatedUnion('mode', [
     mode: z.literal('compile'),
     workflowType: DurableWorkflowTypeSchema.optional(),
     baseRef: CapsuleBaseRefSchema.optional(),
+    rebindBase: z.boolean().optional().describe(
+      'Record a moved base on this workflow. The approved plan digest stays when the plan bytes did not change.',
+    ),
     overlayOf: PrepareOverlaySchema.optional(),
     ...intentFields,
   }).strict(),
+  z.object({
+    mode: z.literal('rebase').describe(
+      'Record the moved base of this workflow with the approvals of its last capsule. The design file must hold the approved bytes.',
+    ),
+  }).strict(),
 ]).superRefine((intent, ctx) => {
+  if (intent.mode === 'rebase') return;
   if (intent.mode === 'bootstrap' && COMMIT_LIKE_BASE.test(intent.baseRef)) {
     ctx.addIssue({
       code: 'custom', path: ['baseRef'],

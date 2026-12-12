@@ -356,3 +356,17 @@ describe('handleAnalyzeDesign (Multi-Lens Extraction + Entailment Pruning + Subm
     expect(escaped.error?.code).toBe('INVALID_INPUT');
   });
 });
+
+it('draws questions from open design decisions and omits answered ones', async () => {
+  const { extractLensCandidates } = await import('../../../../src/verbs/analyze/lenses.js');
+  const decisions = [
+    { id: 'D1', question: 'Which tenant owns a transferred subscription?', default: 'The recipient', appliesTo: ['T1'] },
+    { id: 'D2', question: 'Are receipts portable?', default: 'No', status: 'answered' },
+  ];
+  const markdown = ['# Transfers', 'Must a transfer retain the invoice number?', '```remit-plan-v1',
+    JSON.stringify({ decisions }), '```'].join('\n');
+  const { candidates } = await extractLensCandidates({ markdown, mockups: [], sourceFiles: [], testFiles: [],
+    precedentUnits: [], tasks: [], scope: [] });
+  expect(candidates.map(candidate => candidate.question)).toEqual(['Which tenant owns a transferred subscription?',
+    'Must a transfer retain the invoice number?']);
+});

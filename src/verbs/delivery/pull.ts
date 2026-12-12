@@ -2,6 +2,7 @@
  * `remit pull` fetches the Remit ref of one workflow, checks it, and loads it into the local store.
  * Every check runs before the first write. A refusal leaves the store unchanged.
  * Bundle bytes are written before the chain rows that pin them, and the rows go in one transaction.
+ * Authenticated operation claims and segment inputs are loaded with the chain.
  */
 
 import * as fs from 'node:fs';
@@ -13,20 +14,22 @@ import { EnvelopeSchema } from '../../contract/schemas/envelope.js';
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
 import { decodePreparedBundle, type PreparedBundleV1 } from '../../contract/capsule/prepared-bundle.js';
 import { payloadRecordOf, receiptKeyId, verifyReceipt, type ReceiptFile } from '../../lifecycle/receipt.js';
-import { ChainImportError } from '../../storage/backend.js';
+import { ChainImportError, ClaimImportError } from '../../storage/backend.js';
 import { localReceiptPublicKey } from '../receipt/handler.js';
-import { GitRefError, capsuleTrailersOf, fetchRemitRef, observeCheckout, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
-import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, receiptOfRef } from './push.js';
-import { bundleDigestsOf, malformedEventOf, partialSettlementOf, bundlePathOf, capsuleTrailerLine, firstPrefixBreak, sha256Hex } from './ref-content.js';
+import { GitRefError, capsuleTrailersOf, commitsMissingCapsule, fetchRemitRef, observeCheckout, publicRemoteOf, readRefFile, remitRefOf, resolveCommit } from './git-ref.js';
+import { CLAIMS_FILE, ClaimTransferSchema, claimHandoff, type ClaimTransfer } from './claims.js';
+import { DeliveryFeatureIdSchema, RemoteSchema, RepoRootSchema, deliveryFor, receiptOfRef } from './push.js';
+import { capsuleTrailerLine } from '../../workflow/capsule/capsule-trailer.js';
+import { bundleDigestsOf, divergenceFacts, malformedEventOf, partialSettlementOf, bundlePathOf, firstPrefixBreak, sha256Hex } from './ref-content.js';
 
 const HexDigest = z.string().regex(/^[0-9a-f]{64}$/u, 'A digest is 64 lowercase hex characters.');
 
 export const PullArgumentsSchema = z.object({
   featureId: DeliveryFeatureIdSchema,
-  remote: RemoteSchema.default('origin').describe('The Git remote that holds the ref. The default is origin.'),
+  remote: RemoteSchema.optional().describe('The Git remote that holds the ref. The default is delivery.remote, and that defaults to origin.'),
   repoRoot: RepoRootSchema.optional().describe('The absolute path of a work tree of the repository. The default is the working directory.'),
-  trustedKeys: z.array(z.string().min(1)).max(32).default([])
-    .describe('Public key files in PEM form of the trusted authors. The key of the local receipt signer is also trusted.'),
+  trustedKeys: z.array(z.string().min(1)).max(32).optional()
+    .describe('Public key files in PEM form of the trusted authors. The default is delivery.trustedKeys. The local receipt signer is also trusted.'),
   planDigest: HexDigest.optional().describe('The approved SHA-256 of the typed plan. Pull refuses a capsule of another plan.'),
   head: z.string().min(1).regex(/^[^-\s][^\s]*$/u).optional()
     .describe('A revision. Each commit from the capsule base to it must carry a Remit-Capsule trailer that names a capsule of the workflow.'),
@@ -79,15 +82,21 @@ function baseCommitOf(bundle: PreparedBundleV1): string | undefined {
 export async function handlePull(raw: Record<string, unknown>, ctx: DispatchContext): Promise<ToolResult> {
   const parsed = PullArgumentsSchema.safeParse(raw);
   if (!parsed.success) return refusal('INVALID_INPUT', parsed.error.message);
-  const { featureId, remote, planDigest, head } = parsed.data;
+  const { featureId, planDigest, head } = parsed.data;
   const dryRun = parsed.data.dryRun ?? false;
   const baseDir = ctx.cwd ?? process.cwd();
   const repoRoot = path.resolve(parsed.data.repoRoot ?? baseDir);
+  const delivery = deliveryFor(repoRoot);
+  if ('error' in delivery) return refusal('CONFIG_INVALID', delivery.error);
+  const remote = parsed.data.remote ?? delivery.settings.remote;
+  const published = publicRemoteOf(repoRoot, remote);
+  const keyFiles = parsed.data.trustedKeys ?? delivery.settings.trustedKeys;
   const backend = ctx.eventStore.getReadBackend();
-  if (backend.readEventChain === undefined || backend.importEventChain === undefined) {
+  if (backend.readEventChain === undefined || backend.importEventChain === undefined
+    || backend.readWorkflowClaims === undefined || backend.importWorkflowClaims === undefined) {
     return refusal('RECEIPT_UNSUPPORTED', 'This store keeps no hash chain.');
   }
-  const trusted = trustedKeyIds(parsed.data.trustedKeys, baseDir, ctx.eventStore.dir);
+  const trusted = trustedKeyIds(keyFiles, baseDir, ctx.eventStore.dir);
   if ('error' in trusted) return refusal('INVALID_INPUT', trusted.error);
 
   try {
@@ -136,7 +145,7 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
       const base = baseCommitOf(preparedBundle);
       if (base === undefined) return refusal('TRAILER_MISMATCH', 'The capsule pins no base commit, so the trailer range has no start.');
       const commits = capsuleTrailersOf(repoRoot, base, resolveCommit(repoRoot, head));
-      const missing = commits.filter((entry) => entry.capsuleDigests.length === 0 || entry.capsuleDigests.some((value) => !prepared.digests.has(value)));
+      const missing = commitsMissingCapsule(commits, prepared.digests);
       if (missing.length > 0) {
         return refusal('TRAILER_MISMATCH', `${missing.length} commit(s) from ${base} to ${head} do not carry a Remit-Capsule trailer of this workflow.`,
           { commits: missing.map((entry) => entry.commit), expected: [...prepared.digests].sort() });
@@ -148,14 +157,31 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
     const breakAt = firstPrefixBreak(local, receipt.chain);
     if (breakAt !== undefined) {
       return refusal('REF_DIVERGED', `The local chain of '${featureId}' differs from the ref at sequence ${breakAt}.`,
-        { localHead: local.at(-1) ?? null, refHead: receipt.body.head });
+        { ...divergenceFacts(featureId, local, receipt.chain, receipt.signature.keyId), refHead: receipt.body.head });
     }
 
     const malformed = malformedEventOf(featureId, receipt.chain);
     if (malformed !== undefined) return refusal('CUSTODY_CORRUPT', malformed);
 
+    const claimBytes = readRefFile(repoRoot, tip, CLAIMS_FILE);
+    let transferred: ClaimTransfer = { claims: [], inputs: [] };
+    if (claimBytes !== undefined) {
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(claimBytes.toString('utf8'));
+      } catch {
+        return refusal('PARTIAL_SETTLEMENT', 'The transferred claims do not authenticate.');
+      }
+      const parsedClaims = ClaimTransferSchema.safeParse(parsedJson);
+      if (!parsedClaims.success) return refusal('PARTIAL_SETTLEMENT', 'The transferred claims do not authenticate.');
+      transferred = parsedClaims.data;
+    }
+    const localClaims = backend.readWorkflowClaims(featureId);
+    const handoff = claimHandoff(featureId, receipt.chain, transferred, localClaims);
+    if (handoff.refusal !== undefined) return refusal('PARTIAL_SETTLEMENT', handoff.refusal);
+
     const partial = partialSettlementOf(receipt.body.capsuleVersion, receipt.chain,
-      Object.keys(preparedBundle.capsule.settlementContract.taskVerification ?? {}), local.length);
+      Object.keys(preparedBundle.capsule.settlementContract.taskVerification ?? {}), local.length, handoff.covered);
     if (partial !== undefined) return refusal('PARTIAL_SETTLEMENT', partial);
 
     const scope = preparedBundle.capsule.settlementContract.scope;
@@ -167,14 +193,22 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
       if (error instanceof ChainImportError) return refusal(error.reason === 'diverged' ? 'REF_DIVERGED' : 'CUSTODY_CORRUPT', error.message);
       throw error;
     }
+    try {
+      backend.importWorkflowClaims(featureId, transferred, { checkOnly: true });
+    } catch (error) {
+      if (error instanceof ClaimImportError) return refusal('PARTIAL_SETTLEMENT', error.message);
+      throw error;
+    }
     if (!dryRun) {
       for (const [digest, bytes] of bundles) await ctx.eventStore.bundleStore.put(bytes, { algorithm: 'sha256', value: digest });
       try {
         imported = backend.importEventChain(featureId, receipt.chain);
+        backend.importWorkflowClaims(featureId, transferred);
       } catch (error) {
         if (error instanceof ChainImportError) {
           return refusal(error.reason === 'diverged' ? 'REF_DIVERGED' : 'CUSTODY_CORRUPT', error.message);
         }
+        if (error instanceof ClaimImportError) return refusal('PARTIAL_SETTLEMENT', error.message);
         throw error;
       }
       if (prepared.workflowType !== undefined) ctx.eventStore.registerStream(featureId, prepared.workflowType);
@@ -188,6 +222,8 @@ export async function handlePull(raw: Record<string, unknown>, ctx: DispatchCont
         dryRun,
         commit: tip,
         ref: remitRefOf(featureId),
+        remote: published.remote,
+        remoteUrl: published.remoteUrl,
         imported,
         rows: receipt.chain.length,
         bundles: bundles.size,
@@ -222,6 +258,8 @@ const PullData = z.object({
   dryRun: z.boolean(),
   commit: z.string(),
   ref: z.string(),
+  remote: z.string(),
+  remoteUrl: z.string(),
   imported: z.number(),
   rows: z.number(),
   bundles: z.number(),

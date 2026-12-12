@@ -71,6 +71,44 @@ remit design --history '<featureId>#<decisionId>' --json
 remit describe prepare --json
 ```
 
+## Configure settlement
+
+Settlement works with no `.remit.yml` keys. Remit detects these defaults, and you approve the resolved profile at prepare:
+
+- **Setup.** Each lockfile at the root and two levels below gives its install command, for example `npm ci --prefix contracts`. Settle runs setup in each task worktree and in the integration checkout before the checks.
+- **Timeouts.** Each integration leg has 30 minutes. Other checks have 10 minutes. The maximum is 60 minutes.
+- **Split .NET suites.** With one `.sln` or `.slnx` at the root and no configured integration command, each test project of the solution is one leg.
+- **Affected tests.** A task head runs only the legs whose project its changed files reach through `ProjectReference`. A change outside every project runs each leg. A test project with no `ProjectReference` runs on each task head, because it can read any file. Without a split, a task head runs the full suite, because remit cannot compute the reach of a change. A configured `integration.affected` command or `tests.probe` narrows it. The integration tip always runs the full suite.
+
+Set keys only to replace a default:
+
+```yaml
+verification:
+  setup: [npm ci, scripts/start-postgres.sh]
+  staticAnalysis:
+    lint:
+      command: npm run lint
+      timeout: 120000
+  integration:
+    command: npm test
+    timeout: 1800000
+    affected: node scripts/affected.js @baseCommit@ @headCommit@
+  delegableAudits: [TEAM-1]
+```
+
+Timeouts use milliseconds. A setup command can write `KEY=VALUE` lines to the file that `REMIT_ENV` names. Each later leg of that settle run gets those variables. Setup runs again in each new settle process, so it must be safe to run more than once.
+
+A failed leg runs once more. A leg that passes on the rerun is reported as `flaky` and does not block. Settle then compares the named failures with a cached run of the same leg at the pinned base. A failure that the base shares is `inherited` and does not block. Settle reads Vitest JSON reports, VSTest TRX reports and the .NET console summaries of VSTest and Microsoft.Testing.Platform. Unknown failures still block.
+
+A signal, an out-of-memory kill or a crashed test host is an interruption, not a failure. Settle stops and asks for a retry. The retry continues from that leg, and each finished leg keeps its result. The third crash of the same leg is its result.
+
+When the base branch moves, run `remit prepare` with the intent `{"mode":"rebase"}`. It records the new base with the approvals of the last capsule. It refuses when the design file, the profile or the policy changed, and then you prepare with new approvals.
+
+For scope-only edits, keep the prior design digest. Review the path changes and pass `intent.approval.scopeDigest`.
+For audit rules, submit `critic.invariantAudit.results` with exact diff lines including their prefixes.
+When every applicable audit is delegable and satisfied, the policy approval covers the review.
+Otherwise, a local operator supplies `critic.invariantAudit.approvalDigest` in a new batch.
+
 ## Benchmarks
 
 Across 32 held-out builds, **every tree passed public CI (32/32)** — yet blanket approval violated **45.8% of design obligations (27/59)**. Explicit pre-build answers cut violations by **41%** (`16/59`), prior-aware asks reused settled decisions **6/6** times, and 13 of the 16 remaining faults were missed questions — the exact gap `analyze-design` now targets. [Read the experiment results (#2395)](https://github.com/lvlup-sw/remit/issues/2395).

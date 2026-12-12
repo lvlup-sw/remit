@@ -173,8 +173,9 @@ const VerificationTestsConfig = z
  * `verification.staticAnalysis`: a map of named checks, each a command, run in key order. It replaces every seeded check.
  * `{}` loads, and the profile reads it as an unresolved term.
  */
+const timeout = PROFILE_TERMS.integration.shape.timeout;
 const VerificationStaticAnalysisConfig = z
-  .record(StaticAnalysisCheckName, safeCommand)
+  .record(StaticAnalysisCheckName, z.union([safeCommand, z.object({ command: safeCommand, timeout }).strict()]))
   .refine((checks) => Object.keys(checks).length <= MAX_STATIC_ANALYSIS_CHECKS, {
     message: `holds more than ${MAX_STATIC_ANALYSIS_CHECKS} checks`,
   });
@@ -186,6 +187,8 @@ const VerificationStaticAnalysisConfig = z
 const VerificationIntegrationConfig = z
   .object({
     command: safeCommand,
+    timeout,
+    affected: safeCommand.optional(),
     report: z.enum(SUITE_REPORT_FORMATS).optional(),
     failureExitCodes: ProfileFailureExitCodes.optional(),
   })
@@ -241,6 +244,8 @@ const VerificationConfig = z
     policy: VerificationPolicyConfig.optional(),
     tests: VerificationTestsConfig.optional(),
     staticAnalysis: VerificationStaticAnalysisConfig.optional(),
+    delegableAudits: z.array(z.string().min(1).max(128)).max(64).optional(),
+    setup: z.union([safeCommand, z.array(safeCommand).min(1).max(8)]).optional(),
     integration: VerificationIntegrationConfig.optional(),
     prValidation: VerificationPrValidationConfig.optional(),
     boundaryChecks: z.array(VerificationBoundaryCheckConfig).max(MAX_BOUNDARY_CHECKS).optional(),

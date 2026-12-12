@@ -768,7 +768,7 @@ function registerLedger(): readonly EffectOwnershipRule[] {
       'delivery-ref-owner',
       'idempotent: hash-object, mktree and commit-tree write content-addressed objects, so the same files give the same ids; ' +
         'push sends one commit to the Remit ref of a workflow without force, and update-ref moves the local copy to it; ' +
-        'ls-remote, fetch of that ref, ls-tree, cat-file, rev-parse and log of trailers are reads',
+        'an exact fetch of that ref into the scratch namespace, ls-tree, cat-file, rev-parse and log of trailers are reads',
       'none: a refused push leaves the remote ref unchanged, and an object with no ref is unreachable and changes nothing',
     ),
     rule(

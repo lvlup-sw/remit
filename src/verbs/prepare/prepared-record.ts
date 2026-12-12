@@ -14,6 +14,7 @@ import {
 } from '@lvlup-sw/bifrost-contracts/workflow';
 
 import { capsuleDigest } from '../../contract/capsule/capsule-digest.js';
+import { trailerFlagOf } from '../../workflow/capsule/capsule-trailer.js';
 import {
   type RemitCapsuleV1,
 } from '../../contract/capsule/remit-capsule.js';
@@ -262,6 +263,7 @@ export async function commitPreparedCapsule(
               workflowId: capsule.identity.workflowId,
               capsuleVersion: capsule.identity.capsuleVersion,
               capsuleDigest: digest,
+              trailerFlag: trailerFlagOf(digest),
               definitionVersion: capsule.identity.definitionVersion,
               capsule,
               tailSequence: snapshot.version + events.length,

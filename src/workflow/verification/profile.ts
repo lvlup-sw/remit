@@ -159,8 +159,9 @@ const ProbeTermSchema = z
   .strict();
 
 /** One static-analysis check: its name and its command. */
+export const CheckTimeout = z.number().int().min(1).max(3_600_000);
 const StaticAnalysisCheckSchema = z
-  .object({ name: CheckNameSchema, command: CommandTermSchema })
+  .object({ name: CheckNameSchema, timeout: CheckTimeout.optional(), command: CommandTermSchema })
   .strict();
 
 /** The static-analysis checks, run in their order. A profile with no check is an unresolved term. */
@@ -175,9 +176,35 @@ const StaticAnalysisTermSchema = z.discriminatedUnion('state', [
   UnresolvedTermSchema,
 ]);
 
-/** The command of the integration suite, the format of its report, and its red exit codes. */
+/** The maximum number of projects in the project map of a split suite. */
+const MAX_PROJECTS = 256;
+
+/** The maximum number of legs of a split suite. */
+const MAX_SUITE_LEGS = 64;
+
+/**
+ * One leg of a split suite: the test project, the argv that runs it alone, and the project directories that it reaches.
+ * `reaches` holds the directory of the test project and of each project that it references, directly or through other projects.
+ */
+const IntegrationLegSchema = z
+  .object({
+    project: RelativePathSchema,
+    argv: z.array(ArgvTokenSchema).min(1).max(MAX_ARGV_TOKENS),
+    reaches: z.array(RelativePathSchema).min(1).max(MAX_PROJECTS),
+  })
+  .strict();
+
+/**
+ * The command of the integration suite, the format of its report, and its red exit codes.
+ * `legs` splits the suite into one leg for each test project. `projects` then holds the directory of each project of the solution.
+ * A task head runs only the legs that reach a changed project. A changed file outside each project runs each leg.
+ */
 const IntegrationTermSchema = z
   .object({
+    timeout: CheckTimeout.optional(),
+    affected: CommandTermSchema.optional(),
+    legs: z.array(IntegrationLegSchema).min(1).max(MAX_SUITE_LEGS).optional(),
+    projects: z.array(RelativePathSchema).min(1).max(MAX_PROJECTS).optional(),
     command: CommandTermSchema,
     report: z.enum(SUITE_REPORT_FORMATS),
     failureExitCodes: FailureExitCodesSchema,
@@ -242,6 +269,7 @@ export const VerificationProfileSchema = z
         probe: ProbeTermSchema,
       })
       .strict(),
+    setup: z.array(CommandTermSchema).min(1).max(8).optional(),
     staticAnalysis: StaticAnalysisTermSchema,
     integration: IntegrationTermSchema,
     prValidation: PrValidationTermSchema.optional(),
@@ -256,6 +284,7 @@ export type VerificationProfile = z.infer<typeof VerificationProfileSchema>;
 
 /** A pinned profile and the version of the capsule that pins it. It is the value of the dispatch context. */
 export interface PinnedVerificationProfile {
+  readonly taskTests?: ReadonlyMap<string, readonly string[]>;
   readonly capsuleVersion: number;
   readonly profile: VerificationProfile;
 }

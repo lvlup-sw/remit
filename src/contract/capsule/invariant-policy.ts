@@ -21,12 +21,12 @@ export const AuthoredPolicyCheckSchema = z.object({
 }).strict();
 
 const CheckSchema = z.object({ mode: z.literal('check'), tree: z.string().min(1).max(32_768) }).strict();
-const AuditSchema = z.object({ mode: z.literal('audit'), rubric: z.string().min(1).max(8_192) }).strict();
+const AuditSchema = z.object({ mode: z.literal('audit'), delegable: z.boolean().optional(), rubric: z.string().min(1).max(8_192) }).strict();
 export const CapsuleInvariantRuleSchema = z.object({
   id: SharedStableIdSchema,
   summary: z.string().min(1).max(4_096),
   source: RuleSourceSchema,
-  paths: z.array(z.string().min(1).max(512)).max(64),
+  paths: z.array(z.string().min(1).max(512)).max(128),
   effect: z.enum(['blocking', 'advisory']),
   taskId: SharedStableIdSchema.optional(),
   enforcement: z.discriminatedUnion('mode', [CheckSchema, AuditSchema]),
@@ -42,7 +42,7 @@ export type CapsuleInvariantPolicy = z.infer<typeof CapsuleInvariantPolicySchema
 export type CapsuleInvariantRule = z.infer<typeof CapsuleInvariantRuleSchema>;
 
 export const InvariantAuditReviewSchema = z.object({
-  approvalDigest: DigestSchema,
+  approvalDigest: DigestSchema.optional(),
   results: z.array(z.object({
     id: SharedStableIdSchema,
     verdict: z.enum(['satisfied', 'violated', 'insufficient']),

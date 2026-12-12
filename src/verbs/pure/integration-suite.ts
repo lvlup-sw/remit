@@ -41,7 +41,7 @@ export interface RunIntegrationSuiteResult extends IntegrationSuiteParse, Closed
   /** The cause of an `indeterminate` verdict of a run. Unset on a verdict, and on a term that is not resolved. */
   readonly noVerdictCause?: IntegrationNoVerdictCause;
   /** Set only for a term that is not resolved. */
-  readonly discriminant?: typeof PROFILE_UNRESOLVED;
+  readonly discriminant?: typeof PROFILE_UNRESOLVED | 'timed-out' | 'inherited' | 'flaky';
   /** The reason of a term that is not resolved. */
   readonly reason?: string;
   /** True when the verdict is `indeterminate`. The counts are then not authoritative. */
@@ -148,6 +148,7 @@ function noVerdictResult(repoRoot: string, exitCode: number, end: NoVerdictEnd):
     verdict: 'indeterminate',
     completeness: 'complete',
     noVerdictCause: end.cause,
+    ...(end.cause === 'timeout' ? { discriminant: 'timed-out', reason: 'timed-out' } : {}),
     parseError: true,
     ...(parseFailureKind === undefined ? {} : { parseFailureKind }),
     exitCode,
