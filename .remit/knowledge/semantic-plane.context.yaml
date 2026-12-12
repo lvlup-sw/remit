@@ -1544,6 +1544,9 @@ decisions:
       Remit still does not write the Remit-Capsule trailer. capsule, prepare and push print trailerFlag, the Git commit flag for that trailer.
       Settle compares the trailer from the capsule base to each claimed task head. Push compares the same range before it writes the ref when head is set.
       A missing trailer is advisory unless delivery.requireTrailers is true. With that flag the finding trailer-missing blocks the task.
+      With that flag a range that Git cannot read also blocks the task. A verified task that settlement leaves unresolved gets a task.failed row after its completion row, so the plan shows it as failed.
+      Pull imports a claim only when its members are one contiguous run of chain rows and its envelope holds exactly those rows. Two claims never share a row.
+      A settlement claim ends on its execution.settled row. That row derives the claim key and names the request digest. A segment claim holds one orchestrate.intent_executed row with its key and digest.
       remit push --delete fetches the ref and deletes it with a lease of the fetched commit. A stale lease refuses REF_MOVED. The event store keeps the stream.
       The delete refuses REF_AHEAD_LOCAL when the local chain holds rows the remote receipt does not, unless --discard-unpushed is set. A dry run reports the commit and moves no ref.
       REF_DIVERGED keeps the refusal and adds the fork sequence, both heads, the remote signer key id, the local-only count, the remote-only count and three next steps. There is no merge of two chains.

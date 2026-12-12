@@ -6,9 +6,11 @@
 
 import { z } from 'zod';
 import type { ReceiptChainRow } from '../../lifecycle/receipt.js';
-import { payloadRecordOf } from '../../lifecycle/receipt.js';
+import { payloadRecordOf, type PayloadRecord } from '../../lifecycle/receipt.js';
 import type { StoredClaimSet, StoredOperationClaim, StoredSegmentInput } from '../../storage/backend.js';
-import { settlementClaimKey, verificationOperationId } from '../settle/settlement-reads.js';
+import { canonicalJson } from '../../contract/request-context.js';
+import { EXECUTION_SETTLED_SETTLEMENT, INTENT_EXECUTED_SETTLEMENT } from '../../events/bundle/digest-references.js';
+import { SEGMENT_CLAIM_PREFIX, SETTLEMENT_CLAIM_PREFIX, settlementClaimKey, verificationOperationId } from '../settle/settlement-reads.js';
 import type { SettledCapsuleIdentity } from '../settle/types.js';
 import { COMPLETING_OUTCOMES } from './ref-content.js';
 
@@ -100,42 +102,98 @@ function sameClaim(left: StoredOperationClaim, right: StoredOperationClaim): boo
     && left.timestamps === right.timestamps && left.envelope === right.envelope;
 }
 
-/**
- * The reason a claim does not match the chain, or undefined when every member row matches.
- * The envelope must name the workflow, and each sequence must be that row's event id and timestamp.
- */
-function claimMembers(featureId: string, rows: ReadonlyMap<number, ReceiptChainRow>, claim: StoredOperationClaim): string | undefined {
-  const envelope = jsonObject(claim.envelope);
-  const digest = envelope === undefined ? undefined : Reflect.get(envelope, 'requestDigest');
-  if (envelope === undefined || Reflect.get(envelope, 'streamId') !== featureId || typeof digest !== 'string' || digest.length === 0) {
-    return refusal('claim', claim.operationId);
-  }
-  let sequencesText: unknown;
-  let eventText: unknown;
-  let timeText: unknown;
+/** The members of a claim that matched the chain: the sequences and the parsed rows, in order. */
+interface ClaimMatch {
+  readonly sequences: readonly number[];
+  readonly records: readonly PayloadRecord[];
+}
+
+/** The member lists of a claim, or undefined when a list does not parse or the lengths differ. */
+function memberLists(claim: StoredOperationClaim): { sequences: readonly number[]; eventIds: readonly string[]; timestamps: readonly string[] } | undefined {
   try {
-    sequencesText = JSON.parse(claim.sequences);
-    eventText = JSON.parse(claim.eventIds);
-    timeText = JSON.parse(claim.timestamps);
+    const sequences = numberList(JSON.parse(claim.sequences));
+    const eventIds = textList(JSON.parse(claim.eventIds));
+    const timestamps = textList(JSON.parse(claim.timestamps));
+    if (sequences === undefined || eventIds === undefined || timestamps === undefined || sequences.length === 0
+      || sequences.length !== eventIds.length || sequences.length !== timestamps.length) return undefined;
+    return { sequences, eventIds, timestamps };
   } catch {
+    return undefined;
+  }
+}
+
+/**
+ * True when the claimed result agrees with the claim. A result that names an operation or a request digest must name this claim and its digest.
+ */
+function resultAgrees(result: unknown, operationId: string, requestDigest: string): boolean {
+  if (typeof result !== 'object' || result === null) return true;
+  const named = Reflect.get(result, 'operationId');
+  const digest = Reflect.get(result, 'requestDigest');
+  return (named === undefined || named === operationId) && (digest === undefined || digest === requestDigest);
+}
+
+/**
+ * True when the anchor row of a settlement or segment claim binds the claim key and the request digest.
+ * A settlement claim ends on its `execution.settled` row, and that row derives the key again.
+ * A segment claim holds exactly one `orchestrate.intent_executed` row.
+ * Other claim kinds cover no settlement, so they need no anchor.
+ */
+function anchorAgrees(featureId: string, operationId: string, requestDigest: string, records: ClaimMatch['records']): boolean {
+  const settlement = operationId.startsWith(SETTLEMENT_CLAIM_PREFIX);
+  const segment = operationId.startsWith(SEGMENT_CLAIM_PREFIX);
+  if (!settlement && !segment) return true;
+  const anchor = records[records.length - 1];
+  const data = anchor?.data;
+  if (anchor === undefined || data === undefined || data.operationId !== operationId || data.requestDigest !== requestDigest) return false;
+  if (segment) return records.length === 1 && anchor.type === INTENT_EXECUTED_SETTLEMENT.type;
+  const identity = identityOf(featureId, data);
+  return anchor.type === EXECUTION_SETTLED_SETTLEMENT.type && identity !== undefined
+    && settlementClaimKey(featureId, identity, positiveRound(data)) === operationId;
+}
+
+/**
+ * The matched members of a claim, or the refusal when the claim does not bind to the chain.
+ * The members are one contiguous run of rows, as one decide-once commit writes them.
+ * The envelope must hold exactly those rows, and its result must name this claim and its request digest.
+ * A settlement or segment claim must also bind to its anchor row, so a real row cannot carry a forged key or digest.
+ */
+function claimMembers(featureId: string, rows: ReadonlyMap<number, ReceiptChainRow>, claim: StoredOperationClaim): ClaimMatch | string {
+  const envelope = jsonObject(claim.envelope);
+  const requestDigest = envelope === undefined ? undefined : Reflect.get(envelope, 'requestDigest');
+  const written = envelope === undefined ? undefined : Reflect.get(envelope, 'events');
+  const lists = memberLists(claim);
+  if (envelope === undefined || Reflect.get(envelope, 'streamId') !== featureId || typeof requestDigest !== 'string' || requestDigest.length === 0
+    || !Array.isArray(written) || lists === undefined || written.length !== lists.sequences.length
+    || !resultAgrees(Reflect.get(envelope, 'result'), claim.operationId, requestDigest)) {
     return refusal('claim', claim.operationId);
   }
-  const sequences = numberList(sequencesText);
-  const eventIds = textList(eventText);
-  const timestamps = textList(timeText);
-  if (sequences === undefined || eventIds === undefined || timestamps === undefined || sequences.length === 0
-    || sequences.length !== eventIds.length || sequences.length !== timestamps.length) {
-    return refusal('claim', claim.operationId);
-  }
-  for (let index = 0; index < sequences.length; index += 1) {
-    const sequence = sequences[index];
-    const eventId = eventIds[index];
-    const timestamp = timestamps[index];
-    if (sequence === undefined || eventId === undefined || timestamp === undefined) return refusal('claim', claim.operationId);
-    const row = rows.get(sequence);
+  const records: PayloadRecord[] = [];
+  for (let index = 0; index < lists.sequences.length; index += 1) {
+    const sequence = lists.sequences[index];
+    const row = sequence === undefined ? undefined : rows.get(sequence);
     const identity = row === undefined ? undefined : eventIdentity(row.payload);
-    if (identity === undefined || identity.eventId !== eventId || identity.timestamp !== timestamp || identity.sequence !== sequence) {
+    if (row === undefined || identity === undefined || sequence !== (lists.sequences[0] ?? 0) + index
+      || identity.eventId !== lists.eventIds[index] || identity.timestamp !== lists.timestamps[index] || identity.sequence !== sequence
+      || canonicalJson(jsonObject(row.payload)) !== canonicalJson(written[index])) {
       return refusal('claim', claim.operationId);
+    }
+    records.push(payloadRecordOf(row.payload));
+  }
+  if (!anchorAgrees(featureId, claim.operationId, requestDigest, records)) return refusal('claim', claim.operationId);
+  return { sequences: lists.sequences, records };
+}
+
+/**
+ * The refusal when two claims hold the same row, or undefined when each row has at most one claim.
+ * One decide-once commit writes each row, so a second claim on a row is a forged pairing.
+ */
+function disjointMembers(matches: ReadonlyMap<string, ClaimMatch>): string | undefined {
+  const owners = new Map<number, string>();
+  for (const [operationId, match] of matches) {
+    for (const sequence of match.sequences) {
+      const owner = owners.get(sequence);
+      if (owner !== undefined && owner !== operationId) return refusal('claim', operationId);
+      owners.set(sequence, operationId);
     }
   }
   return undefined;
@@ -167,16 +225,25 @@ function inputMembers(featureId: string, input: StoredSegmentInput, claim: Store
 /**
  * The reason the transferred claims do not authenticate, or undefined when every claim matches the chain.
  * A local row with the same operation and different text does not authenticate.
+ * The transferred claims and the local claims that match the chain must hold disjoint rows.
  */
 export function authenticateClaims(featureId: string, chain: readonly ReceiptChainRow[], incoming: StoredClaimSet, local: StoredClaimSet): string | undefined {
   const rows = new Map(chain.map((row) => [row.sequence, row]));
   const byId = new Map(incoming.claims.map((claim) => [claim.operationId, claim]));
+  const matches = new Map<string, ClaimMatch>();
   for (const claim of incoming.claims) {
-    const reason = claimMembers(featureId, rows, claim);
-    if (reason !== undefined) return reason;
+    const match = claimMembers(featureId, rows, claim);
+    if (typeof match === 'string') return match;
     const existing = local.claims.find((item) => item.operationId === claim.operationId);
     if (existing !== undefined && !sameClaim(existing, claim)) return refusal('claim', claim.operationId);
+    matches.set(claim.operationId, match);
   }
+  for (const claim of local.claims) {
+    const match = matches.has(claim.operationId) ? undefined : claimMembers(featureId, rows, claim);
+    if (match !== undefined && typeof match !== 'string') matches.set(claim.operationId, match);
+  }
+  const overlap = disjointMembers(matches);
+  if (overlap !== undefined) return overlap;
   for (const input of incoming.inputs) {
     const reason = inputMembers(featureId, input, byId.get(input.operationId));
     if (reason !== undefined) return reason;
@@ -234,7 +301,7 @@ export function claimHandoff(featureId: string, chain: readonly ReceiptChainRow[
   const rows = new Map(chain.map((row) => [row.sequence, row]));
   const ids = new Set(incoming.claims.map((claim) => claim.operationId));
   for (const claim of local.claims) {
-    if (!ids.has(claim.operationId) && claimMembers(featureId, rows, claim) === undefined) ids.add(claim.operationId);
+    if (!ids.has(claim.operationId) && typeof claimMembers(featureId, rows, claim) !== 'string') ids.add(claim.operationId);
   }
   return { covered: settlementCovered(featureId, chain, ids) };
 }

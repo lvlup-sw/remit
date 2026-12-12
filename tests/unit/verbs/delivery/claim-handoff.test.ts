@@ -101,7 +101,7 @@ async function segment(events: EventStore, featureId: string, bundle: PreparedBu
   events.getAppender().ensureSqliteBackendSync().bindSegmentInput(operationId, payload);
   await events.getAppender().decideOnce(operationId, requestDigest, () => ({
     streamId: featureId,
-    events: [{ type: 'orchestrate.intent_executed', timestamp: TIME, schemaVersion: '1.0', data: { operationId, intent: 'task-completion' } }],
+    events: [{ type: 'orchestrate.intent_executed', timestamp: TIME, schemaVersion: '1.0', data: { operationId, intent: 'task-completion', requestDigest } }],
     result: { operationId, streamId: featureId, requestDigest },
   }));
   return operationId;
@@ -134,14 +134,58 @@ async function pullInto(repo: string, featureId: string, keyPath: string, events
   return handlePull({ featureId, repoRoot: repo, remote: 'origin', trustedKeys: [keyPath] }, { stateDir: events.dir, eventStore: events, cwd: repo, enableTelemetry: false } as DispatchContext);
 }
 
-/** Replaces the event ids of the first claim in a claim file. */
-function tamper(bytes: Buffer): Buffer {
+/** The claim rows of a claim file, for a test to change. */
+type ClaimRows = Record<string, unknown>[];
+
+/** Applies a change to the claim rows of a claim file. */
+function rewrite(bytes: Buffer, change: (claims: ClaimRows) => void): Buffer {
   const parsed: unknown = JSON.parse(bytes.toString('utf8'));
   if (typeof parsed !== 'object' || parsed === null) throw new Error('claims');
-  const claims = Reflect.get(parsed, 'claims');
-  if (!Array.isArray(claims) || typeof claims[0] !== 'object' || claims[0] === null) throw new Error('claim');
-  Reflect.set(claims[0], 'eventIds', JSON.stringify(['00000000-0000-0000-0000-000000000000']));
+  const claims: unknown = Reflect.get(parsed, 'claims');
+  if (!Array.isArray(claims) || !claims.every((claim): claim is Record<string, unknown> => typeof claim === 'object' && claim !== null)) throw new Error('claim');
+  change(claims);
   return Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
+}
+
+/** Replaces the event ids of the first claim in a claim file. */
+function tamper(bytes: Buffer): Buffer {
+  return rewrite(bytes, (claims) => { if (claims[0] !== undefined) claims[0].eventIds = JSON.stringify(['00000000-0000-0000-0000-000000000000']); });
+}
+
+/** Sets one field of the envelope of a claim row. */
+function withEnvelope(claim: Record<string, unknown>, field: string, value: unknown): string {
+  const envelope: unknown = JSON.parse(String(claim.envelope));
+  if (typeof envelope !== 'object' || envelope === null) throw new Error('envelope');
+  Reflect.set(envelope, field, value);
+  return JSON.stringify(envelope);
+}
+
+/** Pushes a ref whose claim file is the pushed one after a change, and pulls it into a new store. */
+async function pullChanged(repo: string, featureId: string, pushed: { key: string; commit: string }, change: (claims: Buffer) => Buffer): Promise<{ result: ToolResult; events: EventStore }> {
+  const receipt = await isolatedSync(() => receiptOfRef(repo, pushed.commit));
+  const claims = await isolatedSync(() => readRefFile(repo, pushed.commit, CLAIMS_FILE));
+  if (receipt === undefined || claims === undefined) throw new Error('ref files');
+  const receiptBytes = await isolatedSync(() => readRefFile(repo, pushed.commit, RECEIPT_FILE));
+  const bundleFiles: RefFile[] = [];
+  for (const digest of bundleDigestsOf(receipt.chain)) {
+    const bytes = await isolatedSync(() => readRefFile(repo, pushed.commit, bundlePathOf(digest)));
+    bundleFiles.push({ path: bundlePathOf(digest), bytes: bytes ?? Buffer.from('') });
+  }
+  const files: RefFile[] = [
+    { path: RECEIPT_FILE, bytes: receiptBytes ?? Buffer.from('') },
+    ...bundleFiles,
+    { path: CLAIMS_FILE, bytes: change(claims) },
+  ];
+  const commit = await isolatedSync(() => writeRefCommit(repo, files, pushed.commit, 'changed claims\n', TIME));
+  await isolatedSync(() => pushRemitRef(repo, 'origin', featureId, commit));
+  return pull(repo, featureId, pushed.key);
+}
+
+/** Expects a pull that refused the claims and wrote no row. */
+async function expectPartial(loaded: { result: ToolResult; events: EventStore }, featureId: string): Promise<void> {
+  expect(loaded.result.success).toBe(false);
+  if (!loaded.result.success) expect(loaded.result.error.code).toBe('PARTIAL_SETTLEMENT');
+  expect(loaded.events.getReadBackend().readEventChain?.(featureId)).toEqual([]);
 }
 
 describe('claim handoff', () => {
@@ -162,27 +206,57 @@ describe('claim handoff', () => {
     const seeded = await source();
     await settle(seeded.events, seeded.featureId, seeded.bundle, 'deviation-pending', []);
     const pushed = await push(seeded.repo, seeded.events, seeded.featureId);
-    const receipt = await isolatedSync(() => receiptOfRef(seeded.repo, pushed.commit));
-    const claims = await isolatedSync(() => readRefFile(seeded.repo, pushed.commit, CLAIMS_FILE));
-    if (receipt === undefined || claims === undefined) throw new Error('ref files');
-    const receiptBytes = await isolatedSync(() => readRefFile(seeded.repo, pushed.commit, RECEIPT_FILE));
-    const bundleFiles: RefFile[] = [];
-    for (const digest of bundleDigestsOf(receipt.chain)) {
-      const bytes = await isolatedSync(() => readRefFile(seeded.repo, pushed.commit, bundlePathOf(digest)));
-      bundleFiles.push({ path: bundlePathOf(digest), bytes: bytes ?? Buffer.from('') });
-    }
-    const files: RefFile[] = [
-      { path: RECEIPT_FILE, bytes: receiptBytes ?? Buffer.from('') },
-      ...bundleFiles,
-      { path: CLAIMS_FILE, bytes: tamper(claims) },
-    ];
-    const commit = await isolatedSync(() => writeRefCommit(seeded.repo, files, pushed.commit, 'tampered claims\n', TIME));
-    await isolatedSync(() => pushRemitRef(seeded.repo, 'origin', seeded.featureId, commit));
-    const loaded = await pull(seeded.repo, seeded.featureId, pushed.key);
-    expect(loaded.result.success).toBe(false);
-    if (loaded.result.success) return;
-    expect(loaded.result.error.code).toBe('PARTIAL_SETTLEMENT');
-    expect(loaded.events.getReadBackend().readEventChain?.(seeded.featureId)).toEqual([]);
+    await expectPartial(await pullChanged(seeded.repo, seeded.featureId, pushed, tamper), seeded.featureId);
+  });
+
+  /** A settlement claim whose request digest is not the digest on its settlement row stays partial. */
+  it('Handoff_ASettlementClaimWithAnotherDigest_StaysPartial', async () => {
+    const seeded = await source();
+    await settle(seeded.events, seeded.featureId, seeded.bundle, 'deviation-pending', []);
+    const pushed = await push(seeded.repo, seeded.events, seeded.featureId);
+    const forged = (bytes: Buffer): Buffer => rewrite(bytes, (claims) => {
+      for (const claim of claims) claim.envelope = withEnvelope(claim, 'requestDigest', `sha256:${'e'.repeat(64)}`);
+    });
+    await expectPartial(await pullChanged(seeded.repo, seeded.featureId, pushed, forged), seeded.featureId);
+  });
+
+  /** A verification key paired with the real settlement row covers no task, so the accepted task stays partial. */
+  it('Handoff_AVerificationKeyOnTheSettlementRow_StaysPartial', async () => {
+    const seeded = await source(textOf([task('t1'), task('t2')]));
+    const settlement = await settle(seeded.events, seeded.featureId, seeded.bundle, 'settled', ['t1']);
+    const pushed = await push(seeded.repo, seeded.events, seeded.featureId);
+    const forgedId = verificationOperationId(settlement, 't1');
+    const forged = (bytes: Buffer): Buffer => rewrite(bytes, (claims) => {
+      const real = claims.find((claim) => claim.operationId === settlement);
+      if (real === undefined) throw new Error('settlement claim');
+      claims.push({ ...real, operationId: forgedId });
+    });
+    await expectPartial(await pullChanged(seeded.repo, seeded.featureId, pushed, forged), seeded.featureId);
+  });
+
+  /** A segment claim and its input that agree on a new digest still differ from the segment row, so the task stays partial. */
+  it('Handoff_ASegmentClaimWithAnotherDigest_StaysPartial', async () => {
+    const seeded = await source(textOf([task('t1'), task('t2')]));
+    await settle(seeded.events, seeded.featureId, seeded.bundle, 'settled', ['t1']);
+    const segmentId = await segment(seeded.events, seeded.featureId, seeded.bundle, 't1');
+    const pushed = await push(seeded.repo, seeded.events, seeded.featureId);
+    const forged = (bytes: Buffer): Buffer => {
+      const parsed: unknown = JSON.parse(bytes.toString('utf8'));
+      const inputs: unknown = typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'inputs') : undefined;
+      if (!Array.isArray(inputs)) throw new Error('inputs');
+      for (const input of inputs) {
+        const payload: unknown = JSON.parse(String(Reflect.get(input, 'payload')));
+        if (typeof payload !== 'object' || payload === null) throw new Error('payload');
+        Reflect.set(payload, 'inputDigest', { algorithm: 'sha256', value: 'e'.repeat(64) });
+        Reflect.set(input, 'payload', JSON.stringify(payload));
+      }
+      return rewrite(Buffer.from(JSON.stringify(parsed), 'utf8'), (claims) => {
+        for (const claim of claims) {
+          if (claim.operationId === segmentId) claim.envelope = withEnvelope(claim, 'requestDigest', `sha256:${'e'.repeat(64)}`);
+        }
+      });
+    };
+    await expectPartial(await pullChanged(seeded.repo, seeded.featureId, pushed, forged), seeded.featureId);
   });
 
   /** An accepted task with an open sibling imports when the verification claim and the segment input match. */

@@ -2357,15 +2357,17 @@ async function commitJudgement(
             const phaseRows = phase.rows.map((row) => stampFromAmbient({ ...row, timestamp: settledAt }));
             const unresolvedTasks = new Set(committed.verdict.unresolved.map(({ taskId }) => taskId));
             const failedTasks = committed.verdict.outcome === 'corrective-capsule'
-              ? committed.traces.filter(trace =>
-                trace.outcome === 'failed' && trace.operationId !== undefined && unresolvedTasks.has(trace.taskId))
+              ? committed.traces.filter(trace => (trace.outcome === 'failed' || trace.outcome === 'verified')
+                && trace.operationId !== undefined && unresolvedTasks.has(trace.taskId))
               : [];
             const failedRows = failedTasks.map(trace => stampFromAmbient({
               type: 'task.failed',
               timestamp: settledAt,
               data: TaskFailedData.parse({
                 taskId: trace.taskId,
-                error: (trace.message ?? 'Task verification failed.').slice(0, 500),
+                error: (trace.outcome === 'failed'
+                  ? trace.message ?? 'Task verification failed.'
+                  : committed.verdict.findings.find(finding => finding.subject === trace.taskId)?.message ?? 'Settlement did not accept the verified task.').slice(0, 500),
               }),
             }));
             const settledRow = phase.phaseMove.kind === 'stayed' && phase.phaseMove.reason === 'decision-required'

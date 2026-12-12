@@ -591,6 +591,12 @@ export function judgementKey(judgement: SettlementJudgement): string {
   });
 }
 
+/** The prefix of a settlement claim key. A transferred claim with this prefix must end on its settlement row. */
+export const SETTLEMENT_CLAIM_PREFIX = 'settle:';
+
+/** The prefix of a verification segment operation. A transferred claim with this prefix must hold one segment row. */
+export const SEGMENT_CLAIM_PREFIX = 'settle-task:';
+
 /**
  * The operation claim of one settlement. It covers only the subject and the
  * settlement key `(capsuleVersion, batchId)` of one workflow.
@@ -607,7 +613,7 @@ export function settlementClaimKey(streamId: string, identity: SettledCapsuleIde
     batchId: identity.batchId,
     ...(round > 0 ? { round } : {}),
   });
-  return `settle:${createHash('sha256').update(key, 'utf8').digest('hex')}`;
+  return `${SETTLEMENT_CLAIM_PREFIX}${createHash('sha256').update(key, 'utf8').digest('hex')}`;
 }
 
 /**
@@ -617,5 +623,5 @@ export function settlementClaimKey(streamId: string, identity: SettledCapsuleIde
  * keeps the id inside the executor length bound.
  */
 export function verificationOperationId(operationId: string, taskId: string): string {
-  return `settle-task:${createHash('sha256').update(`${operationId}\u0000${taskId}`, 'utf8').digest('hex')}`;
+  return `${SEGMENT_CLAIM_PREFIX}${createHash('sha256').update(`${operationId}\u0000${taskId}`, 'utf8').digest('hex')}`;
 }
