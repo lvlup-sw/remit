@@ -245,12 +245,16 @@ const VerificationConfig = z
     tests: VerificationTestsConfig.optional(),
     staticAnalysis: VerificationStaticAnalysisConfig.optional(),
     delegableAudits: z.array(z.string().min(1).max(128)).max(64).optional(),
+    teardown: safeCommand.optional(),
+    setupScope: z.enum(['worktree', 'integration']).optional(),
     setup: z.union([safeCommand, z.array(safeCommand).min(1).max(8)]).optional(),
     integration: VerificationIntegrationConfig.optional(),
     prValidation: VerificationPrValidationConfig.optional(),
     boundaryChecks: z.array(VerificationBoundaryCheckConfig).max(MAX_BOUNDARY_CHECKS).optional(),
   })
-  .strict();
+  .strict()
+  .refine(value => value.setup !== undefined || (value.setupScope === undefined && value.teardown === undefined),
+    { message: 'setupScope and teardown require an explicit verification.setup' });
 
 /**
  * The validated `verification:` block of `.remit.yml`. The overlay replaces cells of the base

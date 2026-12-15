@@ -528,11 +528,14 @@ function detectedSetup(checkout: string): string[] {
  * The setup term: the commands that settle runs in each checkout before its checks.
  * `verification.setup` replaces the detected install commands. With no key, each lockfile gives the install command of its seed.
  */
-function setupTerm(ctx: ProfileContext): Pick<VerificationProfile, 'setup'> {
+function setupTerm(ctx: ProfileContext): Pick<VerificationProfile, 'setup' | 'setupScope' | 'teardown'> {
   const configured = ctx.config?.verification?.setup;
   if (configured !== undefined) {
     const list = typeof configured === 'string' ? [configured] : configured;
-    return { setup: list.map(command => commandTerm('setup', { command, source: 'config', key: 'verification.setup' })) };
+    const setupScope = ctx.config?.verification?.setupScope;
+    const teardown = ctx.config?.verification?.teardown;
+    return { ...(teardown ? { teardown: commandTerm('teardown', { command: teardown, source: 'config', key: 'verification.teardown' }) } : {}),
+      ...(setupScope ? { setupScope } : {}), setup: list.map(command => commandTerm('setup', { command, source: 'config', key: 'verification.setup' })) };
   }
   const detected = detectedSetup(ctx.checkout);
   if (detected.length === 0) return {};

@@ -18,7 +18,11 @@ Settlement checks that every accepted head is an ancestor of the integration tip
 
 If the capsule includes a critic stage, give an independent reviewer the landed integration tip and the [critic instructions](critic.md). Include the resulting critic claim in the settlement batch. Set its `stageId` from the prepared critic stage and its `reviewedTip` to the commit the reviewer examined.
 
-Read the rules in `settlementContract.invariantPolicy`. A mandatory audit needs a local operator judgment at the reviewed tip. Use `critic.invariantAudit.results` with the rule ID, `satisfied`, `violated`, or `insufficient`, and an exact cited line from the rule's diff. Ask the operator to review the rubric, the cited line and the judgment. Copy the approval digest from the settlement diagnostic to `critic.invariantAudit.approvalDigest` after the operator approves it. Use a new batch ID for the correction.
+Read the rules in `settlementContract.invariantPolicy`. A mandatory audit needs a local operator judgment at the reviewed tip unless the approved policy delegates every submitted rule and every verdict is satisfied. Use `critic.invariantAudit.results` with the rule ID, `satisfied`, `violated`, or `insufficient`, and an exact cited line from the rule's diff. Ask the operator to review the rubric, the cited line and the judgment. Copy the approval digest from the settlement diagnostic to `critic.invariantAudit.approvalDigest` after the operator approves it. For `AUDIT_EVIDENCE_REQUIRED`, correct the ID and exact diff line, including the leading space, plus or minus. For `AUDIT_APPROVAL_REQUIRED`, review the returned results and digest. Both stop before checks. Resubmit all claims with the same batch ID. Once settlement records an outcome, use a new batch ID for any correction.
+
+For shared services, set `verification.setupScope` to `integration` with an explicit `verification.setup` before preparing. Setup runs once in the integration checkout and shares exported variables with task checks. Keep the default `worktree` scope for installs that write local files. An optional `verification.teardown` command unwinds started checkouts after an integration refusal. Make cleanup safe after partial setup.
+
+To retrieve an earlier signed receipt, run `remit receipt -f <feature> --batch-id <batch> --file <path>`.
 
 
 ---

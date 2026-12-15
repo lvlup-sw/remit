@@ -45,6 +45,11 @@ describe('receipt outcome', () => {
       expect(receipt.body.notice).toContain('Remit does not redact it');
       expect(receipt.chain.at(-1)?.sequence).toBe(receipt.body.head.sequence);
 
+      const missing = await runCli(ws, ['receipt', '-f', 'outcome-receipt', '--batch-id', 'unknown', '--json']);
+      expect(missing.json).toMatchObject({ success: false, error: { code: 'NOT_SETTLED' } });
+      const selected = await runCli(ws, ['receipt', '-f', 'outcome-receipt', '--batch-id', 'batch-1', '--file', receiptPath, '--json']);
+      expect(selected.status, selected.stderr).toBe(0);
+      expect(JSON.parse(fs.readFileSync(receiptPath, 'utf8')).body.batchId).toBe('batch-1');
       rmrf(ws.stateDir);
       const verified = await runCli(ws, ['verify-receipt', receiptPath, '--json']);
       expect(verified.status, `${verified.stdout}\n${verified.stderr}`).toBe(0);

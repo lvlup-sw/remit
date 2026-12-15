@@ -273,15 +273,69 @@ describe('the two-call feature workflow', () => {
     expect(await g.suiteTips()).toEqual([]);
   }, 120000);
 
-  it('shows the audit approval digest even while the suite fails', async () => {
+  it('runs shared setup once in integration and skips task setup', async () => {
+    const config = JSON.parse(CONFIG);
+    Object.assign(config.verification, { setup: 'node setup.cjs', setupScope: 'integration' });
+    const f = await fixture(['alpha'], { config: JSON.stringify(config), files: {
+      'setup.cjs': "require('node:fs').appendFileSync(process.env.FIXTURE_SUITE_LOG,process.cwd()+'\\n');",
+    } });
+    const tip = await f.land('alpha');
+    const result = await f.settle(['alpha'], 'shared', f.critic(tip));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
+    expect((await f.suiteTips()).filter(line => !/^[a-f0-9]{40,64}$/.test(line))).toEqual([f.scope.checkout]);
+  }, 120000);
+
+  it('repairs an approved shared setup path without changing a task head', async () => {
+    const config = JSON.parse(CONFIG);
+    Object.assign(config.verification, { setup: 'node setup.cjs', setupScope: 'integration' });
+    const f = await fixture(['alpha'], { config: JSON.stringify(config), taskFiles: ['setup.cjs'],
+      files: { 'setup.cjs': 'process.exitCode=4;' } });
+    const tip = await f.land('alpha');
+    const failed = await f.settle(['alpha'], 'repair', f.critic(tip));
+    expect(failed.error?.message).toContain('exit 4');
+    const repaired = await f.commitOnIntegration('setup.cjs', 'process.exitCode=0;');
+    const result = await f.settle(['alpha'], 'repair', f.critic(repaired));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
+    expect(await git(f.scope.checkout, 'rev-parse', 'task/alpha')).toBe(tip);
+  }, 120000);
+
+  it('reports redacted setup diagnostics and unwinds a later worktree failure', async () => {
+    const config = JSON.parse(CONFIG);
+    Object.assign(config.verification, { setup: 'node setup.cjs', teardown: 'node setup.cjs cleanup' });
+    const script = "const fs=require('node:fs'),log=process.env.FIXTURE_SUITE_LOG;"
+      + "if(process.argv[2])fs.appendFileSync(log,'cleanup '+process.cwd()+'\\n');"
+      + "else if(fs.existsSync(log)){console.log('service failed');console.error('TOKEN=hidden');process.exitCode=7;}"
+      + "else fs.writeFileSync(log,'started\\n');";
+    const f = await fixture(['alpha'], { config: JSON.stringify(config), files: { 'setup.cjs': script } });
+    const tip = await f.land('alpha');
+    const result = await f.settle(['alpha'], 'setup-fail', f.critic(tip));
+    expect(result.error?.code, JSON.stringify(result)).toBe('INTEGRATION_REFUSED');
+    expect(result.error?.message).toMatch(/exit 7 after \d+ms.*service failed.*redacted.*Observation: [a-f0-9]{64}/s);
+    expect(result.error?.message).not.toContain('hidden');
+    expect(await f.suiteTips()).toEqual(['started', expect.stringContaining('cleanup '), 'cleanup ' + f.scope.checkout]);
+  }, 120000);
+
+  it('previews the audit before running a failing suite', async () => {
     const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-AUDIT', 'audit') },
       config: catalogConfig(), taskFiles: ['FAIL'] });
     await f.land('alpha');
     const tip = await f.commitOnIntegration('FAIL');
     const results = [{ id: 'TEAM-AUDIT', verdict: 'satisfied', quote: '+module.exports = 1;' }];
+    const malformed = await f.settle(['alpha'], 'audit-red', f.critic(tip, { invariantAudit: { results: [
+      { id: 'TEAM-AUDIT', verdict: 'satisfied', quote: 'module.exports = 1;' },
+    ] } }));
+    expect(malformed.error).toMatchObject({ code: 'AUDIT_EVIDENCE_REQUIRED', expectedShape: {
+      citations: [{ id: 'TEAM-AUDIT', locations: [{ file: 'src/alpha.cjs', line: 1, prefix: '+', text: 'module.exports = 1;' }] }],
+    } });
     const result = await f.settle(['alpha'], 'audit-red', f.critic(tip, { invariantAudit: { results } }));
-    expect(JSON.stringify(result.data)).toContain('approval digest');
-    expect(JSON.stringify(result.data)).toContain('critic-integration-failed');
+    const approvalDigest = contentDigest({ policyDigest: f.capsule.settlementContract.invariantPolicyApproval, tip, results });
+    expect(result.error).toMatchObject({ code: 'AUDIT_APPROVAL_REQUIRED', expectedShape: { tip, results, approvalDigest } });
+    expect(await f.suiteTips()).toEqual([]);
+    const retry = await f.settle(['alpha'], 'audit-red', f.critic(tip, { invariantAudit: { results, approvalDigest } }));
+    expect(JSON.stringify(retry.data)).toContain('critic-integration-failed');
+    expect(retry.data).toMatchObject({ integrationRun: { tip, status: 'failed', verifiedTasks: ['alpha'],
+      evidenceDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+      invocations: [{ reason: 'initial', result: '1' }, { reason: 'retry', result: '1' }] } });
   }, 120000);
   it('reports inherited failures with base evidence and blocks different names', async () => {
     const command = "const fs=require('node:fs');if(process.argv[2]==='integration'){"
@@ -613,18 +667,12 @@ describe('the two-call feature workflow', () => {
     const tip = await f.land('alpha');
 
     const incomplete = await f.settle(['alpha'], 'incomplete-review', f.critic(tip, {}, 'TEAM-AUDIT'));
-    expect(incomplete.data).toMatchObject({
-      outcome: 'corrective-capsule',
-      critic: { verdict: 'NEEDS_FIXES' },
-      findings: expect.arrayContaining([expect.objectContaining({
-        message: expect.stringContaining('TEAM-AUDIT'),
-      })]),
-    });
-    expect(await f.phase()).toBe('review');
+    expect(incomplete.error).toMatchObject({ code: 'AUDIT_EVIDENCE_REQUIRED', message: expect.stringContaining('TEAM-AUDIT') });
+    expect(await f.suiteTips()).toEqual([]);
 
     const results = [{ id: 'TEAM-AUDIT', verdict: 'satisfied', quote: '+module.exports = 1;' }];
     const approvalDigest = contentDigest({ policyDigest: f.capsule.settlementContract.invariantPolicyApproval, tip, results });
-    const complete = await f.settle([], 'complete-review', { ...f.critic(tip), invariantAudit: { approvalDigest, results } });
+    const complete = await f.settle(['alpha'], 'incomplete-review', { ...f.critic(tip), invariantAudit: { approvalDigest, results } });
     expect(complete.data).toMatchObject({ outcome: 'settled', critic: { verdict: 'APPROVED' }, boundary: { tip } });
     expect(await f.phase()).toBe('completed');
   }, 180000);

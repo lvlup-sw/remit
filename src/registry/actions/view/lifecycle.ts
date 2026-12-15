@@ -200,6 +200,7 @@ const LIFECYCLE_VIEW_DECLARATIONS: readonly BuiltinActionDraft[] = [
       'The file holds authored design text, so keep it private unless you reviewed it.',
     schema: z.object({
       featureId: featureIdSchema,
+      batchId: z.string().min(1).describe('Select a settled batch. Defaults to the latest settlement.').optional(),
       /** The destination file path. */
       file: z.string().min(1).describe('The receipt file to write. The default is ./<featureId>-receipt.json.').optional(),
     }),

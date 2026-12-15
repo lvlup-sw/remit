@@ -192,6 +192,11 @@ export const SettlementReceiptData = z
     requestDigest: z.string().min(1),
     tailSequence: z.number().int().nonnegative(),
     verification: z.array(ReceiptVerificationSchema).optional(),
+    integrationRun: z.object({
+      tip: z.string(), evidenceDigest: z.string(), status: z.enum(['passed', 'failed', 'timed-out']),
+      replayed: z.boolean(), diagnostic: z.string().optional(), verifiedTasks: z.array(z.string()),
+      invocations: z.array(z.object({ command: z.string(), reason: z.enum(['initial', 'retry']), result: z.string() })),
+    }).optional(),
     invariantResults: z.array(z.object({ id: z.string().min(1), outcome: InvariantOutcomeSchema })).max(64).optional(),
     bundleRefs: z.array(ReceiptBundleRefSchema).min(1).optional(),
     round: z.number().int().nonnegative().optional(),

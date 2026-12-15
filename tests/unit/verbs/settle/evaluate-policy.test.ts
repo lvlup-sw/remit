@@ -263,3 +263,11 @@ it('checks every quote before issuing a digest and delegates only satisfied verd
   expect((await review('+added', true)).failure).toBeUndefined();
   expect((await review('+added', true, 'violated')).failure).toContain('approval digest');
 });
+
+it('locates duplicate diff lines on the correct side of each hunk', async () => {
+  const { auditLocations } = await import('../../../../src/verbs/settle/diagnostics.js');
+  const inputs = [{ ids: ['A'], diff: '--- a/file\n+++ b/file\n@@ -5,2 +5,3 @@\n unchanged\n-  old\n+  new\n+  new\n' }];
+  expect(auditLocations(inputs, 'A', '-  old')).toMatchObject([{ file: 'file', line: 6, text: '  old', prefix: '-' }]);
+  expect(auditLocations(inputs, 'A', '+  new').map(match => match.line)).toEqual([6, 7]);
+  expect(auditLocations(inputs, 'B', '+  new')).toEqual([]);
+});

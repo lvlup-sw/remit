@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { installHostPlugins } from '../../../src/install/host-plugins.js';
 
@@ -94,4 +97,24 @@ describe('remit plugin install', () => {
     expect(await installHostPlugins(['install', '--targets', 'auto'], absent)).toBe(0);
     expect(await installHostPlugins(['install', '--targets', 'claude-desktop'], absent)).toBe(1);
   });
+});
+
+it.skipIf(process.platform === 'win32')('bounds silent host operations and names the blocked step on stderr', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'remit-host-'));
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    writeFileSync(join(directory, 'codex'), '#!/bin/sh\nexec /bin/sleep 90\n', { mode: 0o755 });
+    vi.stubEnv('PATH', directory);
+    const pending = installHostPlugins(['install', '--targets', 'codex']);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('Running codex plugin marketplace list'));
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(await pending).toBe(1);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('timed out after 45s'));
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    stderr.mockRestore();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

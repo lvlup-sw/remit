@@ -7,6 +7,7 @@
  * Schema introspection and the request transport load on demand.
  * They pull several MB of modules, and the cold start of a CLI command such as `wf status` does not need them.
  */
+import { channel } from 'node:diagnostics_channel';
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError } from 'commander';
 import { getFullRegistry } from '../../registry.js';
@@ -133,14 +134,21 @@ const HEARTBEAT_INTERVAL_MS = 2000;
  */
 function startHeartbeat(actionName: string): () => void {
   const startedAt = Date.now();
+  const progress = channel('remit.check.progress');
+  let detail = '';
+  const update = (value: unknown) => { if (typeof value === 'string') detail = value; };
+  progress.subscribe(update);
   const timer = setInterval(() => {
     const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
     process.stderr.write(
-      `[heartbeat] ${actionName} still running... ${elapsedSec}s elapsed\n`,
+      `[heartbeat] ${actionName} still running... ${elapsedSec}s elapsed${detail ? ` · ${detail}` : ''}\n`,
     );
   }, HEARTBEAT_INTERVAL_MS);
   timer.unref?.();
-  return () => clearInterval(timer);
+  return () => {
+    progress.unsubscribe(update);
+    clearInterval(timer);
+  };
 }
 
 export { resolvePackageVersion } from './version.js';

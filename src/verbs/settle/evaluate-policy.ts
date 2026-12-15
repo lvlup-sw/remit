@@ -13,7 +13,7 @@ import type { CapsuleScope, RemitCapsuleV1 } from '../../contract/capsule/remit-
 import { createGitObserver } from '../../utils/git-observer.js';
 import type { CriticClaim } from './critic.js';
 
-type Evaluation = { failure?: string; evidence?: InvariantEvidence };
+type Evaluation = { approvalDigest?: string; failure?: string; evidence?: InvariantEvidence };
 type RuleResult = InvariantEvidence['results'][number];
 
 /** One policy diff stays at or under this size. A larger diff is split by path. */
@@ -239,6 +239,7 @@ export async function evaluatePinnedPolicy(input: {
       }
       evidence.results.push(result);
     }
+    let approvalDigest: string | undefined;
     if (audit !== undefined && pending.length > 0) {
       const ids = new Set(audit.results.map(answer => answer.id));
       const valid = !invalidAudit && ids.size === audit.results.length && ids.size === applicable.size
@@ -249,6 +250,7 @@ export async function evaluatePinnedPolicy(input: {
       for (const result of pending) {
         if (!delegated && (!input.localOperator || digest === undefined || digest !== audit.approvalDigest)) {
           result.outcome = 'unresolved';
+          approvalDigest = digest;
           result.detail = digest === undefined ? 'Correct all audit quotes and ids before approval.'
             : `Review the rubric and exact cited line. Local operator approval digest: ${digest}.`;
         } else if (audit.results.some(answer => answer.id === result.id && answer.verdict === 'violated')) {
@@ -267,7 +269,8 @@ export async function evaluatePinnedPolicy(input: {
         blocking.push(`${rule.id} ${result.outcome}${result.detail === undefined ? '' : `: ${result.detail}`}`);
       }
     }
-    return blocking.length > 0 ? { failure: blocking.join(' | ').slice(0, 8192), evidence } : { evidence };
+    return { evidence, ...(approvalDigest ? { approvalDigest } : {}),
+      ...(blocking.length ? { failure: blocking.join(' | ').slice(0, 8192) } : {}) };
   } catch (error) {
     return failBeforeChecks(error instanceof Error ? error.message : String(error));
   }

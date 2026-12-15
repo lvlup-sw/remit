@@ -13,6 +13,8 @@
  */
 
 import { z } from 'zod';
+import type { SettlementReceipt } from './types.js';
+import { diagnosticTail } from './diagnostics.js';
 
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import type { CapsuleScope } from '../../contract/capsule/remit-capsule.js';
@@ -247,7 +249,8 @@ export interface IntegrationAttemptBinding {
  * The executor confines the run to that checkout on the integration ref at the tip, with no connector and no operator identity.
  * The verdict comes from the stored run, read with the rules of the per-task gate.
  */
-export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Promise<{ readonly outcome: IntegrationAttemptOutcome; readonly binding?: IntegrationAttemptBinding }> {
+export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Promise<{ readonly outcome: IntegrationAttemptOutcome; readonly binding?: IntegrationAttemptBinding;
+  readonly run?: Omit<NonNullable<SettlementReceipt['integrationRun']>, 'verifiedTasks'> }> {
   const attemptId = integrationAttemptId(terms);
   let request: IntegrationAttemptRequestV1;
   try { request = await bindAttempt(terms, attemptId); }
@@ -258,9 +261,12 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   const binding = { attemptId, request: canonicalJson(request) };
   const integration = terms.profile.integration;
   const executor = terms.executor ?? runApprovedCheck;
-  const setup = (terms.profile.setup ?? []).flatMap(term => term.state === 'resolved' ? [term.argv] : []);
+  const setup = (terms.profile.setupScope === 'integration' ? [] : terms.profile.setup ?? []).flatMap(term => term.state === 'resolved' ? [term.argv] : []);
   const compare = terms.baseCommit !== undefined && terms.capsuleVersion !== undefined;
   let ran: ApprovedCheckOutcome<AttemptVerdicts>;
+  const passes: { command: string; reason: 'initial' | 'retry'; result: string }[] = [];
+  const attempted = new Set<number>();
+  let diagnostic = '';
   try {
     ran = await executor({
       eventStore: terms.eventStore, operation: 'integration-suite', streamId: terms.streamId, plan: settleIntegrationPlan(terms.profile),
@@ -271,7 +277,19 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
       integration: { ref: terms.ref, tip: terms.tip, attempt: attemptId },
     }, async (session): Promise<AttemptVerdicts> => {
       const indices = (integration.legs ?? [undefined]).map((_, index) => index);
-      const suite = await runSuiteLegs(session, terms.scope.checkout, integration, indices, (leg) => ({ leg }), compare);
+      const observed: CheckSession = { ...session, async run(request) {
+        const result = await session.run(request);
+        const name = integration.legs?.[request.leg]?.project ?? 'suite';
+        passes.push({ command: `${name} (${result.argv[0]})`, reason: attempted.has(request.leg) ? 'retry' : 'initial',
+          result: String(result.exitCode ?? result.end) });
+        attempted.add(request.leg);
+        if (result.exitCode !== 0 && !diagnostic) {
+          const lines = (result.stderr + '\n' + result.stdout).split(/\r?\n/);
+          diagnostic = diagnosticTail(lines.find(line => /error|fail/i.test(line)) ?? (result.stderr || result.stdout));
+        }
+        return result;
+      } };
+      const suite = await runSuiteLegs(observed, terms.scope.checkout, integration, indices, (leg) => ({ leg }), compare);
       if (!suite.passed || suite.verdict !== 'pass') return { suite };
       return { suite, ...await runPrValidation(terms, session) };
     });
@@ -287,6 +305,10 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
       ...(verdict.discriminant === 'inherited' && verdict.reason ? { inherited: verdict.reason } : {}),
       ...(verdict.discriminant === 'flaky' && verdict.reason ? { flaky: verdict.reason } : {}) }
     : { kind: verdict.noVerdictCause === 'timeout' || ran.value.prValidation?.noVerdictCause === 'timeout' ? 'timed-out' : 'failed',
-      attemptBinding: attemptId, evidenceDigest: ran.observation, message };
-  return { outcome, binding };
+      attemptBinding: attemptId, evidenceDigest: ran.observation,
+      message };
+  return { outcome, binding, run: {
+    tip: terms.tip, evidenceDigest: ran.observation, status: outcome.kind, replayed: ran.replayed,
+    invocations: passes, ...(diagnostic ? { diagnostic } : {}),
+  } };
 }

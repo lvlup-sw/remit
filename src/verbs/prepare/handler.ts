@@ -1446,15 +1446,23 @@ async function prepareFromSnapshot(
     if (verificationProfileApproval !== resolvedProfileDigest
         || (reviewPolicy && approvedIntent.approval.invariantPolicyDigest !== invariantPolicyApproval)
         || getDispatchContext()?.authorization?.identity.kind !== 'local-operator') {
-      return refused({
+      return { success: false, error: {
         code: 'VERIFICATION_APPROVAL_REQUIRED',
+        expectedShape: { checkout, baseCommit, designDigest: snapshot.digest, verificationProfileDigest: resolvedProfileDigest,
+          changed: [
+            ...(verificationProfileApproval === resolvedProfileDigest ? [] : ['verificationProfileDigest']),
+            ...(reviewPolicy && approvedIntent.approval.invariantPolicyDigest !== invariantPolicyApproval ? ['invariantPolicyDigest'] : []),
+          ],
+          manualAudits: invariantPolicy?.rules.filter(rule => rule.enforcement.mode === 'audit' && !rule.enforcement.delegable)
+            .map(rule => rule.id),
+          invariantPolicyDigest: invariantPolicyApproval, verificationProfile, invariantPolicy },
         message: 'Approve the resolved verification profile as a local operator before preparing. ' +
           `Pass its digest as intent.approval.verificationProfileDigest: ${resolvedProfileDigest}. ` +
           `Resolved profile: ${JSON.stringify(verificationProfile)}. ` +
           (invariantPolicyApproval === undefined ? '' :
             `Review the effective policy and supply intent.approval.invariantPolicyDigest: ${invariantPolicyApproval}. ` +
             `Resolved policy: ${JSON.stringify(invariantPolicy)}`),
-      });
+      } };
     }
     if (authority !== undefined) {
       try {
