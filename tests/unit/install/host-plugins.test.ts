@@ -1,5 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
+import { makeTempDir, rmrf } from '../../../tools/test-helpers/temp-dir.js';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { installHostPlugins } from '../../../src/install/host-plugins.js';
@@ -100,7 +100,7 @@ describe('remit plugin install', () => {
 });
 
 it.skipIf(process.platform === 'win32')('bounds silent host operations and names the blocked step on stderr', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'remit-host-'));
+  const directory = makeTempDir('remit-host-');
   const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
@@ -115,6 +115,6 @@ it.skipIf(process.platform === 'win32')('bounds silent host operations and names
     vi.useRealTimers();
     vi.unstubAllEnvs();
     stderr.mockRestore();
-    rmSync(directory, { recursive: true, force: true });
+    rmrf(directory);
   }
 });

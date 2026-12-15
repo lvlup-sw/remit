@@ -22,7 +22,7 @@ Read the rules in `settlementContract.invariantPolicy`. A mandatory audit needs 
 
 For shared services, set `verification.setupScope` to `integration` with an explicit `verification.setup` before preparing. Setup runs once in the integration checkout and shares exported variables with task checks. Keep the default `worktree` scope for installs that write local files. An optional `verification.teardown` command unwinds started checkouts after an integration refusal. Make cleanup safe after partial setup.
 
-To retrieve an earlier signed receipt, run `remit receipt -f <feature> --batch-id <batch> --file <path>`.
+The receipt command accepts `--batch-id` to select an earlier settlement.
 
 
 ---
@@ -97,7 +97,7 @@ The receipt names one outcome:
 | `accepted-with-rationale` | Each required task is complete, and a claim records a delegated choice | None |
 | `corrective-capsule` | The tasks that passed are complete, and at least one task is unresolved | Settle a new batchId on the same capsule with only the `unresolved` tasks |
 | `rejected` | Nothing | Settle the correction under a new batchId |
-| `deviation-pending` | Nothing | Settle the same batchId with `decisions` only |
+| `deviation-pending` | Nothing | Settle the same batchId with `decisions` only. Acceptance records the deviation and leaves file lists unchanged. For new paths, revise the design and run prepare to review the scope digest |
 | `recompile-required` | Nothing | Prepare, then settle under the new capsule |
 
 `settle` compiles no capsule under any outcome. Only `prepare` compiles.
