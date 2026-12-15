@@ -37,7 +37,7 @@ For refactor, supply `"workflowType": "refactor"`. The workflow block of the pla
 
 **Bootstrap retry:** save the original request file. To recover its receipt, or to repair the stream index after `STATE_SYNC_FAILED`, resend the identical saved bootstrap request, with its original approval and depth. The reply is the original receipt, even if the checkout has advanced since.
 
-**Compile continuation:** use `"mode": "compile"` for a later design revision or a newly approved edit on an existing stream. Keep the approved depth and reference. After an edit, apply the configured approval mode to the revised file and use their digest as `approvedCurrentFileSha256`. A stream that has a typed plan takes a typed intent on every later prepare:
+**Compile continuation:** use `"mode": "compile"` for a later design revision or a newly approved edit on an existing stream. Keep the approved depth and reference. After an edit, approve the new file bytes on the user’s behalf in agent mode. In human mode, obtain approval for the new file bytes from the user. Use the digest of the revised file as `approvedCurrentFileSha256`. A stream that has a typed plan takes a typed intent on every later prepare:
 
 ```json
 {

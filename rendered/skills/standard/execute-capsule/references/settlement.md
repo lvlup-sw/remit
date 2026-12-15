@@ -155,7 +155,7 @@ Then settle the corrected request under a **new** `batchId` on the same capsule.
 
 Decide every pending deviation in that one call. Settlement refuses a decision that omits one (`DECISION_INCOMPLETE`). After an `accepted` decision, settlement verifies the held work, and the outcome is `settled`, `accepted-with-rationale` or `corrective-capsule`. After a `rejected` decision, the outcome is `rejected` with a `deviation-rejected` finding.
 
-**`designRevision` on the receipt.** The round accepted a deviation of a material kind and recorded one design revision (`design.revised`). Revise the plan, apply the configured approval mode, and prepare a compile continuation (Step 1). Then settle under the new capsule.
+**`designRevision` on the receipt.** The round accepted a deviation of a material kind and recorded one design revision (`design.revised`). Revise the plan, get approval for the new bytes from the coordinator in agent mode or the person in human mode, and prepare a compile continuation (Step 1). Then settle under the new capsule.
 
 **Mid-build contrastive escalation (`propose-decision`) and Merkle slice overlays:** when an implementation-time unknown-unknown affects one task slice without invalidating sibling tasks, record a structured escalation with `remit propose-decision -f <featureId> -t <taskId> --question <q> --contrast <json> --json`. After the coordinator or human resolves the contrast under the configured mode, pass `overlayOf` (`remit prepare --overlay-of <json> ...`) to compile an append-only Merkle slice overlay linking back to `baseRootDigest`. Sibling tasks whose `taskSliceDigests` and `authorityDigest` did not change preserve their accepted standing across versions.
 
