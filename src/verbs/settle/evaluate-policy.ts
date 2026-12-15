@@ -220,7 +220,7 @@ export async function evaluatePinnedPolicy(input: {
                 || !/^[+ -]\s*\S/u.test(answer.quote) || /^(?:\+\+\+|---) /.test(answer.quote)
                 || !cited) {
               invalidAudit = true;
-              throw new Error('This rubric needs a local operator judgment with an exact line from the reviewed diff, including its prefix.');
+              throw new Error('This rubric needs a judgment with an exact line from the reviewed diff, including its prefix.');
             }
             pending.push(result);
           } else {
@@ -245,16 +245,21 @@ export async function evaluatePinnedPolicy(input: {
       const valid = !invalidAudit && ids.size === audit.results.length && ids.size === applicable.size
         && audit.results.every(answer => applicable.has(answer.id)) && pending.length === ids.size;
       const digest = valid ? contentDigest({ policyDigest, tip, results: audit.results }) : undefined;
-      const delegated = valid && audit.results.every(answer => answer.verdict === 'satisfied'
-        && policy.rules.some(rule => rule.id === answer.id && rule.enforcement.mode === 'audit' && rule.enforcement.delegable));
+      const delegated = valid && policy.approvalMode !== 'human'
+        && audit.results.every(answer => (answer.verdict === 'satisfied' || policy.approvalMode === 'agent')
+          && policy.rules.some(rule => rule.id === answer.id && rule.enforcement.mode === 'audit' && rule.enforcement.delegable));
       for (const result of pending) {
-        if (!delegated && (!input.localOperator || digest === undefined || digest !== audit.approvalDigest)) {
+        if (delegated && policy.approvalMode === 'agent' && audit.approvalDigest !== undefined && digest !== audit.approvalDigest) {
+          result.outcome = 'unresolved';
+          result.detail = 'The supplied approval digest is stale. Review the current diff and resubmit the agent judgment without that digest.';
+        } else if (!delegated && (!input.localOperator || digest === undefined || digest !== audit.approvalDigest)) {
           result.outcome = 'unresolved';
           approvalDigest = digest;
           result.detail = digest === undefined ? 'Correct all audit quotes and ids before approval.'
             : `Review the rubric and exact cited line. Local operator approval digest: ${digest}.`;
-        } else if (audit.results.some(answer => answer.id === result.id && answer.verdict === 'violated')) {
-          result.outcome = 'failed';
+        } else {
+          if (policy.approvalMode) result.detail = `Audit judgment by ${delegated ? 'delegated agent' : 'local operator'} at ${tip}.`;
+          if (audit.results.some(answer => answer.id === result.id && answer.verdict === 'violated')) result.outcome = 'failed';
         }
       }
     }

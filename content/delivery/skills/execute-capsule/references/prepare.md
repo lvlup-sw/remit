@@ -2,14 +2,16 @@
 
 Inspect `remit describe prepare --json` for the installed contract. Use the absolute integration checkout as `repoRoot` and the checkout-relative typed record as `intent.designRef`. For a new workflow, use `mode: bootstrap`, the workflow type, and the integration branch as `baseRef`. Use `mode: compile` for an approved revision of an existing workflow.
 
-Set `approval.designDigest` to the lowercase SHA-256 of the exact approved file bytes and `approval.decision` to `approved`. If the bytes change, get approval for the revised file. If `prepare` returns a verification profile or applicable invariant policy for approval, review its effective terms with the operator before passing its digest. Use the workflow's applicable depth for checks. Each depth uses the same typed format.
+Set `approval.designDigest` to the lowercase SHA-256 of the exact approved file bytes and `approval.decision` to `approved`. If the bytes change, review the revision against the user's request. In the default `agent` mode, approve or revise the plan on the user's behalf. For a scope-only revision, check the listed paths and submit the returned `scopeDigest` with the prior `designDigest`. Never expand the user's goal. Use the workflow's applicable depth for checks. Each depth uses the same typed format.
 
 
 ### Compile the capsule
 
 For the first preparation of a new workflow, use the approved handoff from `@skills/decompose/SKILL.md`. The coordinator supplies `approvedFileSha256`, the bare lowercase SHA-256 hex of the entire approved file as raw bytes. Use the checkout-relative `designRef` and the selected depth. Write the request to a file, and pass the file with `--input`:
 
-Review the exact check commands and options with the operator. If you have no approval for this profile, omit `verificationProfileDigest` on the first request. `VERIFICATION_APPROVAL_REQUIRED` returns the resolved profile and its digest without recording a capsule. Submit that digest only after the operator approves the profile. Use the same approval for later requests while the profile is unchanged. If repository or task rules apply, review the effective policy with the operator. Include the approved digest as `intent.approval.invariantPolicyDigest`.
+By default, omit the two optional verification digests. The local CLI pins the resolved profile and policy and records the approval mode and digests in `workflow.prepared`. If a supplied digest differs, review the changed terms before retrying.
+
+To require operator review, set `verification.approvalMode: human` in `.remit.yml` before preparing. Get human approval for the exact design and revisions. Omit the verification digests for a preview. On `VERIFICATION_APPROVAL_REQUIRED`, show the user the resolved commands and policy. After approval, pass `intent.approval.verificationProfileDigest` and the applicable `intent.approval.invariantPolicyDigest`. The CLI relies on local operator attestation. It does not authenticate a person's identity.
 
 ```json
 {
@@ -18,7 +20,7 @@ Review the exact check commands and options with the operator. If you have no ap
   "intent": {
     "mode": "bootstrap", "workflowType": "feature", "baseRef": "feat/add-email-validation",
     "designDepth": "standard", "designRef": "docs/specs/2026-02-28-add-email-validation.md",
-    "approval": { "decision": "approved", "designDigest": "<approvedFileSha256>", "verificationProfileDigest": "<approvedVerificationProfileSha256>" }
+    "approval": { "decision": "approved", "designDigest": "<approvedFileSha256>" }
   }
 }
 ```
@@ -35,7 +37,7 @@ For refactor, supply `"workflowType": "refactor"`. The workflow block of the pla
 
 **Bootstrap retry:** save the original request file. To recover its receipt, or to repair the stream index after `STATE_SYNC_FAILED`, resend the identical saved bootstrap request, with its original approval and depth. The reply is the original receipt, even if the checkout has advanced since.
 
-**Compile continuation:** use `"mode": "compile"` for a later design revision or a newly approved edit on an existing stream. Keep the approved depth and reference. After an edit, get approval for the new bytes of the whole file and use their digest as `approvedCurrentFileSha256`. A stream that has a typed plan takes a typed intent on every later prepare:
+**Compile continuation:** use `"mode": "compile"` for a later design revision or a newly approved edit on an existing stream. Keep the approved depth and reference. After an edit, apply the configured approval mode to the revised file and use their digest as `approvedCurrentFileSha256`. A stream that has a typed plan takes a typed intent on every later prepare:
 
 ```json
 {
@@ -43,7 +45,7 @@ For refactor, supply `"workflowType": "refactor"`. The workflow block of the pla
   "repoRoot": "/project",
   "intent": {
     "mode": "compile", "designDepth": "standard", "designRef": "docs/specs/2026-02-28-add-email-validation.md",
-    "approval": { "decision": "approved", "designDigest": "<approvedCurrentFileSha256>", "verificationProfileDigest": "<approvedVerificationProfileSha256>" }
+    "approval": { "decision": "approved", "designDigest": "<approvedCurrentFileSha256>" }
   }
 }
 ```

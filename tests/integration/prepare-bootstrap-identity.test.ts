@@ -47,8 +47,35 @@ describe('bootstrap receipt identity', () => {
     }))).toEqual(first);
   });
 
+  it('pins delegated terms once and replays the original approval after configuration changes', async () => {
+    const s = await bootstrapFixture(cleanup);
+    const input = s.intent();
+    const { verificationProfileDigest, ...approval } = input.approval;
+    const request = { ...input, approval };
+    const first = receipt(await s.call(request));
+    const terms = first.capsule.settlementContract;
+    expect(terms.verificationProfileApproval).toBe(verificationProfileDigest);
+    expect(terms.invariantPolicy?.approvalMode).toBe('agent');
+    expect((await s.events.query(STREAM)).at(-1)?.data?.approval).toMatchObject({
+      mode: 'agent', verificationProfileDigest, invariantPolicyDigest: terms.invariantPolicyApproval,
+    });
+    await s.write('verification:\n  approvalMode: human\n', '.remit.yml');
+    expect(receipt(await s.call(request))).toEqual(first);
+  });
+
+  it('rejects stale explicit terms even in agent mode', async () => {
+    const s = await bootstrapFixture(cleanup);
+    const input = s.intent();
+    for (const key of ['verificationProfileDigest', 'invariantPolicyDigest']) {
+      const result = await s.call({ ...input, approval: { ...input.approval, [key]: '0'.repeat(64) } });
+      expect(result.error?.code).toBe('VERIFICATION_APPROVAL_REQUIRED');
+    }
+    expect(await s.events.query(STREAM)).toEqual([]);
+  });
+
   it('Bootstrap_ProfileApprovalRequiredAndBoundToExactTerms', async () => {
     const s = await bootstrapFixture(cleanup);
+    await s.write('verification:\n  approvalMode: human\n', '.remit.yml');
     const approved = s.intent();
     const { verificationProfileDigest: originalDigest, ...designOnly } = approved.approval;
     const refused = await s.call({ ...approved, approval: designOnly });
@@ -58,7 +85,7 @@ describe('bootstrap receipt identity', () => {
     });
     expect(await s.events.query(STREAM)).toEqual([]);
 
-    await s.write(JSON.stringify({ verification: { staticAnalysis: { lint: 'npm run new-check' } } }), '.remit.yml');
+    await s.write(JSON.stringify({ verification: { approvalMode: 'human', staticAnalysis: { lint: 'npm run new-check' } } }), '.remit.yml');
     const stale = await s.call(approved);
     expect(stale.error).toMatchObject({
       code: 'VERIFICATION_APPROVAL_REQUIRED',

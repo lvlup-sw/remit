@@ -94,8 +94,7 @@ describe('workflow calls through the installed CLI', () => {
         const prepared = await call('prepare', {
           repoRoot: checkout,
           intent: { mode: 'bootstrap', workflowType: 'feature', baseRef: INTEGRATION_REF, designRef: PLAN_FILE,
-            approval: { decision: 'approved', designDigest: createHash('sha256').update(PLAN).digest('hex'),
-              verificationProfileDigest: approvedProfileDigest(checkout) } },
+            approval: { decision: 'approved', designDigest: createHash('sha256').update(PLAN).digest('hex') } },
         });
         expect(prepared.exitCode).toBe(0);
         const { capsule: rawCapsule, capsuleVersion } = PreparedCapsuleReceiptData.parse(prepared.envelope.data);
@@ -151,7 +150,7 @@ describe('workflow calls through the installed CLI', () => {
           [PLAN_FILE]: plan,
           [CATALOG_FILE]: catalog('FORBIDDEN'),
           'checks.cjs': CHECKS,
-          '.remit.yml': JSON.stringify({ verification: VERIFICATION,
+          '.remit.yml': JSON.stringify({ verification: { ...VERIFICATION, approvalMode: 'human' },
             invariants: { catalogs: [{ path: CATALOG_FILE, tier: 'user' }] } }),
         },
       });

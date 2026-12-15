@@ -2779,6 +2779,11 @@ export async function handleSettle(
   }
 
   const { invariantPolicy, invariantPolicyApproval } = capsule.settlementContract;
+  if (deciding && invariantPolicy?.approvalMode === 'human' &&
+      (getDispatchContext()?.authorization?.identity.kind !== 'local-operator' ||
+        decisions.some(decision => !/^human:\S/.test(decision.actor)))) {
+    return refused('HUMAN_DECISION_REQUIRED', 'Human approval mode requires a local operator and a human:<name> actor for each decision.');
+  }
   const expectsPolicy = capsule.graph.stages?.some(stage => stage.kind === 'critic' && stage.reviewContext.invariantIds.length > 0);
   if ((expectsPolicy && invariantPolicy === undefined)
       || (invariantPolicy !== undefined && invariantPolicy.rules.length > 0 && invariantPolicyApproval === undefined)) {

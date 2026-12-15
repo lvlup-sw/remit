@@ -18,7 +18,9 @@ Settlement checks that every accepted head is an ancestor of the integration tip
 
 If the capsule includes a critic stage, give an independent reviewer the landed integration tip and the [critic instructions](critic.md). Include the resulting critic claim in the settlement batch. Set its `stageId` from the prepared critic stage and its `reviewedTip` to the commit the reviewer examined.
 
-Read the rules in `settlementContract.invariantPolicy`. A mandatory audit needs a local operator judgment at the reviewed tip unless the approved policy delegates every submitted rule and every verdict is satisfied. Use `critic.invariantAudit.results` with the rule ID, `satisfied`, `violated`, or `insufficient`, and an exact cited line from the rule's diff. Ask the operator to review the rubric, the cited line and the judgment. Copy the approval digest from the settlement diagnostic to `critic.invariantAudit.approvalDigest` after the operator approves it. For `AUDIT_EVIDENCE_REQUIRED`, correct the ID and exact diff line, including the leading space, plus or minus. For `AUDIT_APPROVAL_REQUIRED`, review the returned results and digest. Both stop before checks. Resubmit all claims with the same batch ID. Once settlement records an outcome, use a new batch ID for any correction.
+Read the rules in `settlementContract.invariantPolicy`. The independent critic judges each applicable audit at the reviewed tip. Submit `critic.invariantAudit.results` with the rule ID, `satisfied`, `violated` or `insufficient`, and an exact diff line with its prefix. In `agent` mode, submit the critic's judgments directly. A violation still fails the rule. Missing evidence still blocks settlement.
+
+An explicit `verification.delegableAudits` list limits delegation to those IDs. Human mode requires operator review for every audit. Older capsules keep their pinned delegation rules. For a required operator decision, show the rubric, cited line and judgment. After approval, copy the returned digest to `critic.invariantAudit.approvalDigest`. For `AUDIT_EVIDENCE_REQUIRED`, correct the ID and exact diff line, including the leading space, plus or minus. For `AUDIT_APPROVAL_REQUIRED`, review the returned results and digest. Both stop before checks. Resubmit all claims with the same batch ID. Once settlement records an outcome, use a new batch ID for any correction.
 
 For shared services, set `verification.setupScope` to `integration` with an explicit `verification.setup` before preparing. Setup runs once in the integration checkout and shares exported variables with task checks. Keep the default `worktree` scope for installs that write local files. An optional `verification.teardown` command unwinds started checkouts after an integration refusal. Make cleanup safe after partial setup.
 
@@ -140,22 +142,22 @@ A capped receipt keeps the round, each pending deviation, each decision, the cou
 
 Then settle the corrected request under a **new** `batchId` on the same capsule.
 
-**`deviation-pending`.** A deviation waits for its decision, and settlement verified nothing. `pendingDeviations` names each deviation by its `deviationId`. **Human checkpoint:** show each deviation with the change that it proposes, and ask a person to decide. Then settle the **same** `batchId` with `decisions` only, and no claims:
+**`deviation-pending`.** A deviation waits for its decision, and settlement verified nothing. `pendingDeviations` names each deviation by its `deviationId`. In agent mode, review each proposal on the user's behalf. Accept or reject each one and record the agent name and rationale. In human mode, ask the person to decide and use `human:<name>` for their decision. Never attribute an agent decision to a person. Then settle the **same** `batchId` with `decisions` only, and no claims:
 
 ```json
 {
   "featureId": "add-email-validation",
   "capsuleVersion": 1,
   "batchId": "add-email-validation:wave-1",
-  "decisions": [ { "deviationId": "<id>", "decision": "accepted", "actor": "human:<who decided>", "rationale": "<why>" } ]
+  "decisions": [ { "deviationId": "<id>", "decision": "accepted", "actor": "agent:<coordinator>", "rationale": "<why>" } ]
 }
 ```
 
 Decide every pending deviation in that one call. Settlement refuses a decision that omits one (`DECISION_INCOMPLETE`). After an `accepted` decision, settlement verifies the held work, and the outcome is `settled`, `accepted-with-rationale` or `corrective-capsule`. After a `rejected` decision, the outcome is `rejected` with a `deviation-rejected` finding.
 
-**`designRevision` on the receipt.** The round accepted a deviation of a material kind and recorded one design revision (`design.revised`). Revise the plan, get approval for the new bytes, and prepare a compile continuation (Step 1). Then settle under the new capsule.
+**`designRevision` on the receipt.** The round accepted a deviation of a material kind and recorded one design revision (`design.revised`). Revise the plan, apply the configured approval mode, and prepare a compile continuation (Step 1). Then settle under the new capsule.
 
-**Mid-build contrastive escalation (`propose-decision`) and Merkle slice overlays:** when an implementation-time unknown-unknown affects one task slice without invalidating sibling tasks, record a structured escalation with `remit propose-decision -f <featureId> -t <taskId> --question <q> --contrast <json> --json`. After the human resolves the contrast, pass `overlayOf` (`remit prepare --overlay-of <json> ...`) to compile an append-only Merkle slice overlay linking back to `baseRootDigest`. Sibling tasks whose `taskSliceDigests` and `authorityDigest` did not change preserve their accepted standing across versions.
+**Mid-build contrastive escalation (`propose-decision`) and Merkle slice overlays:** when an implementation-time unknown-unknown affects one task slice without invalidating sibling tasks, record a structured escalation with `remit propose-decision -f <featureId> -t <taskId> --question <q> --contrast <json> --json`. After the coordinator or human resolves the contrast under the configured mode, pass `overlayOf` (`remit prepare --overlay-of <json> ...`) to compile an append-only Merkle slice overlay linking back to `baseRootDigest`. Sibling tasks whose `taskSliceDigests` and `authorityDigest` did not change preserve their accepted standing across versions.
 
 **`recompile-required`.** The capsule was stale when the batch arrived: a design revision after the capsule names a task that the batch claims, or a required task that is not complete (`claim-superseded-by-revision`). Prepare a compile continuation, then settle under the new capsule.
 

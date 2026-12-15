@@ -34,6 +34,8 @@ export const CapsuleInvariantRuleSchema = z.object({
 
 export const CapsuleInvariantPolicySchema = z.object({
   evaluator: z.literal('invariant-diff-v1'),
+  /** Absence identifies a historical capsule. Replay keeps its original grants. */
+  approvalMode: z.enum(['agent', 'human']).optional(),
   scoped: z.boolean(),
   rules: z.array(CapsuleInvariantRuleSchema).max(64),
 }).strict();

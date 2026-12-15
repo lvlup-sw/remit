@@ -1064,6 +1064,12 @@ export const WorkflowPreparedData = z
           'submitted capsule that does not match it',
       ),
     bootstrapRequestDigest: z.string().min(1).optional(),
+    approval: z.object({
+      mode: z.enum(['agent', 'human']),
+      verificationProfileDigest: z.string().regex(/^[a-f0-9]{64}$/),
+      invariantPolicyDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      scopeDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    }).strict().optional(),
     planRecordDigest: z.string().min(1).optional(),
     track: z.string().min(1).nullable().optional().describe('The track of the pinned stage path, or null for a path with no track'),
     detectedHarness: HarnessIdSchema.optional().describe('The harness that ran prepare, from its environment'),

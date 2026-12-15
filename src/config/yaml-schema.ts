@@ -244,6 +244,7 @@ const VerificationConfig = z
     policy: VerificationPolicyConfig.optional(),
     tests: VerificationTestsConfig.optional(),
     staticAnalysis: VerificationStaticAnalysisConfig.optional(),
+    approvalMode: z.enum(['agent', 'human']).optional(),
     delegableAudits: z.array(z.string().min(1).max(128)).max(64).optional(),
     teardown: safeCommand.optional(),
     setupScope: z.enum(['worktree', 'integration']).optional(),
