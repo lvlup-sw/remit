@@ -260,6 +260,7 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   }
   const binding = { attemptId, request: canonicalJson(request) };
   const integration = terms.profile.integration;
+  const plan = settleIntegrationPlan(terms.profile);
   const executor = terms.executor ?? runApprovedCheck;
   const setup = (terms.profile.setupScope === 'integration' ? [] : terms.profile.setup ?? []).flatMap(term => term.state === 'resolved' ? [term.argv] : []);
   const compare = terms.baseCommit !== undefined && terms.capsuleVersion !== undefined;
@@ -269,7 +270,7 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
   let diagnostic = '';
   try {
     ran = await executor({
-      eventStore: terms.eventStore, operation: 'integration-suite', streamId: terms.streamId, plan: settleIntegrationPlan(terms.profile),
+      eventStore: terms.eventStore, operation: 'integration-suite', streamId: terms.streamId, plan,
       profileDigest: contentDigest(terms.profile), checkout: terms.scope.checkout, workspace: 'checkout',
       ...(compare ? {
         baseline: { base: terms.baseCommit, capsule: String(terms.capsuleVersion), ...(setup.length > 0 ? { setup } : {}) },
@@ -279,19 +280,18 @@ export async function runIntegrationAttempt(terms: IntegrationAttemptTerms): Pro
       const indices = (integration.legs ?? [undefined]).map((_, index) => index);
       const observed: CheckSession = { ...session, async run(request) {
         const result = await session.run(request);
-        const name = integration.legs?.[request.leg]?.project ?? 'suite';
+        const name = plan.legs[request.leg]?.name === 'pr-validation' ? 'pr-validation' : integration.legs?.[request.leg]?.project ?? 'suite';
         passes.push({ command: `${name} (${result.argv[0]})`, reason: attempted.has(request.leg) ? 'retry' : 'initial',
           result: String(result.exitCode ?? result.end) });
         attempted.add(request.leg);
         if (result.exitCode !== 0 && !diagnostic) {
-          const lines = (result.stderr + '\n' + result.stdout).split(/\r?\n/);
-          diagnostic = diagnosticTail(lines.find(line => /error|fail/i.test(line)) ?? (result.stderr || result.stdout));
+          diagnostic = diagnosticTail(result.stderr + '\n' + result.stdout, true);
         }
         return result;
       } };
       const suite = await runSuiteLegs(observed, terms.scope.checkout, integration, indices, (leg) => ({ leg }), compare);
       if (!suite.passed || suite.verdict !== 'pass') return { suite };
-      return { suite, ...await runPrValidation(terms, session) };
+      return { suite, ...await runPrValidation(terms, observed) };
     });
   } catch (error) {
     if (error instanceof HostedAdequacyPending) return { outcome: { kind: 'pending', result: hostedPendingResult(error) }, binding };

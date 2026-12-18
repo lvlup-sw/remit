@@ -1266,8 +1266,9 @@ async function prepareChecks(call: SettlementCall, checkout: string, head: strin
       let exported: Record<string, string> = {};
       for (const [leg, term] of legs.entries()) {
         const start = performance.now();
-        const ran = await session.run({ leg, exportEnv: true });
+        const ran = await session.run({ leg, exportEnv: true, env: exported });
         if (ran.exitCode !== 0) {
+          await recordSetupEnv(checkout, exported);
           const status = ran.exitCode === null ? ran.signal ?? ran.end : `exit ${ran.exitCode}`;
           return { failed: `leg ${leg + 1} (${term.argv[0]}), ${status} after ${Math.round(performance.now() - start)}ms. ` +
             `${diagnosticTail(ran.detail ?? '')} stdout: ${diagnosticTail(ran.stdout)} stderr: ${diagnosticTail(ran.stderr)}` };
@@ -1695,17 +1696,21 @@ async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
   const first = await readAndJudge(call);
   if (first.judgement.revising.length > 0) checkRevisionRowsFold(first.rows);
   let judgement = first.judgement;
-  if (judgement.verifies && (judgement.needsSegment.length || call.inputs.critic)) {
-    const context = await segmentContextOf(call, judgement.needsSegment);
-    if (!context.ok) return context.refusal;
+  const willVerify = judgement.verifies && (judgement.needsSegment.length > 0 || call.inputs.critic !== undefined);
+  const willHoldCritic = judgement.verdict.outcome === 'deviation-pending' && call.inputs.critic !== undefined;
+  if (willVerify || willHoldCritic) {
+    if (willVerify) {
+      const context = await segmentContextOf(call, judgement.needsSegment);
+      if (!context.ok) return context.refusal;
+    }
     const { scope, integration } = call.inputs.capsule.settlementContract;
     const git = processObservationalGitPath();
     if (scope && integration && git) {
       const tip = await observeIntegration(git, scope, integration.ref, []);
       if (tip.kind === 'refused') return integrationRefusal(tip.reason);
-      const problem = await checkScope(call, git, tip.tip)
+      const problem = (willVerify ? await checkScope(call, git, tip.tip) : undefined)
         ?? await auditPreflight(call, git, tip.tip)
-        ?? await prepareChecks(call, scope.checkout, tip.tip, false);
+        ?? (willVerify ? await prepareChecks(call, scope.checkout, tip.tip, false) : undefined);
       if (problem) return problem;
     }
   }

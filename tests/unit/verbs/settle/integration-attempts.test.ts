@@ -145,9 +145,16 @@ describe('pull-request validation leg', () => {
 
   /** A red leg fails the attempt, and the message names the pull-request validation, the tip and the verdict. */
   it('PrValidation_ARedLeg_FailsWithTheTipAndTheVerdict', async () => {
-    const store = await attemptStore(prExits(1));
-
-    const { outcome } = await runIntegrationAttempt(withPrValidation(store.terms, ['pr']));
+    const store = await attemptStore(0);
+    const fake = fakeExecutor(program => program === 'pr'
+      ? { exitCode: 1, stdout: '', stderr: '-----BEGIN RSA PRIVATE KEY-----\nFailPrivateMaterial\n-----END RSA PRIVATE KEY-----\nerror in validation' }
+      : { exitCode: 0, stdout: '', stderr: '' });
+    const { outcome, run } = await runIntegrationAttempt(withPrValidation({ ...store.terms, executor: fake.executor }, ['pr']));
+    expect(run?.invocations).toEqual([
+      { command: 'suite (node)', reason: 'initial', result: '0' },
+      { command: 'pr-validation (pr)', reason: 'initial', result: '1' },
+    ]);
+    expect(run?.diagnostic).toBe('error in validation');
 
     expect(outcome.kind === 'failed' ? outcome.message : '').toMatch(new RegExp(`^the pull-request validation at ${TIP} gave the verdict fail: `));
   });

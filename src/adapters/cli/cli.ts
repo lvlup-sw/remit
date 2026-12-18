@@ -416,6 +416,13 @@ function registerActionCommand(
 
       const controller = new AbortController();
       const onSigint = (): void => controller.abort();
+      let pipeClosed = false;
+      const onOutputError = (error: NodeJS.ErrnoException): void => {
+        if (error.code !== 'EPIPE') return;
+        pipeClosed = true;
+        controller.abort();
+      };
+      process.stdout.on('error', onOutputError);
       process.once('SIGINT', onSigint);
       try {
         const { runInspectFollow, defaultFollowClock } = await import(
@@ -428,7 +435,7 @@ function registerActionCommand(
             ctx.eventStore.subscribe(filter, onEvent, options),
           featureId,
           fromSequence: 0,
-          onFrame: (frame) => encoder.write(frame),
+          onFrame: (frame) => { if (!pipeClosed) encoder.write(frame); },
           signal: controller.signal,
           clock: defaultFollowClock(),
         });
@@ -443,6 +450,7 @@ function registerActionCommand(
         );
         process.exitCode = CLI_EXIT_CODES.UNCAUGHT_EXCEPTION;
       } finally {
+        process.stdout.off('error', onOutputError);
         process.off('SIGINT', onSigint);
       }
       return;

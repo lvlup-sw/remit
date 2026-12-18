@@ -215,6 +215,26 @@ describe('buildCli', () => {
     expect(optionFlags.some((f) => f.includes('--follow'))).toBe(true);
   });
 
+  it('BuildCli_InspectFollow_DisposesTheSubscriptionOnBrokenPipe', async () => {
+    const dispose = vi.fn();
+    const listeners = process.stdout.listenerCount('error');
+    const subscribe = () => {
+      if (process.stdout.listenerCount('error') === listeners) throw new Error('Missing output error listener');
+      queueMicrotask(() => process.stdout.emit('error', Object.assign(new Error('broken pipe'), { code: 'EPIPE' })));
+      return { dispose };
+    };
+    const program = buildCli({ ...ctx, eventStore: { subscribe } as unknown as DispatchContext['eventStore'] });
+    const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    try {
+      await program.parseAsync(['node', 'remit', 'inspect', '-f', 'fixture', '--follow']);
+      expect(dispose).toHaveBeenCalledOnce();
+      expect(output).not.toHaveBeenCalled();
+      expect(process.stdout.listenerCount('error')).toBe(listeners);
+    } finally {
+      output.mockRestore();
+    }
+  });
+
   it('BuildCli_InspectFollow_RejectsAHistoricalQueryBeforeSubscribing', async () => {
     const subscribe = vi.fn();
     const program = buildCli({

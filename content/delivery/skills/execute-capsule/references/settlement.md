@@ -24,7 +24,7 @@ An explicit `verification.delegableAudits` list limits delegation to those IDs. 
 
 For shared services, set `verification.setupScope` to `integration` with an explicit `verification.setup` before preparing. Setup runs once in the integration checkout and shares exported variables with task checks. Keep the default `worktree` scope for installs that write local files. An optional `verification.teardown` command unwinds started checkouts after an integration refusal. Make cleanup safe after partial setup.
 
-The receipt command accepts `--batch-id` to select an earlier settlement.
+The receipt command accepts `--batch-id` to select an earlier settlement. If several capsules use the same batch ID, add `--capsule-version`.
 
 
 ---

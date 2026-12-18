@@ -21,6 +21,7 @@ import { ACTION_HANDLERS } from '../../src/verbs/composite.js';
 import { productionExecuteDeps } from '../../src/verbs/execute/executor.js';
 import { handlePrepare } from '../../src/verbs/prepare/handler.js';
 import { PreparedCapsuleReceiptData } from '../../src/verbs/prepare/schemas.js';
+import { buildReceipt } from '../../src/verbs/receipt/handler.js';
 import { handleSettle } from '../../src/verbs/settle/handler.js';
 import { decodeSettlementBundle } from '../../src/verbs/settle/settlement-bundle.js';
 import { makeTempDir, rmrfAsync } from '../../tools/test-helpers/temp-dir.js';
@@ -343,19 +344,57 @@ describe('the two-call feature workflow', () => {
     expect(await git(f.scope.checkout, 'rev-parse', 'task/alpha')).toBe(tip);
   }, 120000);
 
+  it('passes earlier setup exports to teardown after a later leg fails', async () => {
+    const config = JSON.parse(CONFIG);
+    Object.assign(config.verification, { setup: ['node setup.cjs start', 'node setup.cjs fail'], teardown: 'node setup.cjs cleanup' });
+    const script = "const fs=require('node:fs');const action=process.argv[2];"
+      + "if(action==='start')fs.writeFileSync(process.env.REMIT_ENV,'SERVICE_ID=fixture');"
+      + "if(action==='fail')process.exitCode=7;"
+      + "if(action==='cleanup')fs.writeFileSync(process.env.FIXTURE_SUITE_LOG,String(process.env.SERVICE_ID));";
+    const f = await fixture(['alpha'], { config: JSON.stringify(config), files: { 'setup.cjs': script } });
+    const tip = await f.land('alpha');
+    const result = await f.settle(['alpha'], 'setup-exports', f.critic(tip));
+    expect(result.error?.message).toContain('exit 7');
+    expect(await f.suiteTips()).toEqual(['fixture']);
+  }, 120000);
+
+  it('requires human audit approval before storing a deviation for a decision-only retry', async () => {
+    const config = JSON.parse(catalogConfig());
+    config.verification.approvalMode = 'human';
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-AUDIT', 'audit') },
+      config: JSON.stringify(config) });
+    const tip = await f.land('alpha');
+    const results = [{ id: 'TEAM-AUDIT', verdict: 'satisfied', quote: '+module.exports = 1;' }];
+    const submit = (approvalDigest?: string) => f.deviationRound({
+      critic: f.critic(tip, { invariantAudit: { results, approvalDigest } }),
+      deviations: [{ deviationKind: 'missing-context', statement: 'A missing fixture needs review.' }],
+    });
+    const approvalDigest = contentDigest({ policyDigest: f.capsule.settlementContract.invariantPolicyApproval, tip, results });
+    expect((await submit()).error).toMatchObject({ code: 'AUDIT_APPROVAL_REQUIRED', expectedShape: { approvalDigest } });
+    expect((await f.rows()).some(row => row.type === 'execution.settled')).toBe(false);
+    const held = await submit(approvalDigest);
+    expect(held.data, JSON.stringify(held)).toMatchObject({ outcome: 'deviation-pending' });
+    expect(await f.suiteTips()).toEqual([]);
+    const { pendingDeviations } = held.data as { pendingDeviations: { deviationId: string }[] };
+    const decided = await f.deviationRound({ decisions: [{ deviationId: pendingDeviations[0]?.deviationId,
+      decision: 'accepted', actor: 'human:reviewer', rationale: 'Use the existing fixture.' }] });
+    expect(decided.success, JSON.stringify(decided)).toBe(true);
+  }, 120000);
+
   it('reports redacted setup diagnostics and unwinds a later worktree failure', async () => {
     const config = JSON.parse(CONFIG);
     Object.assign(config.verification, { setup: 'node setup.cjs', teardown: 'node setup.cjs cleanup' });
     const script = "const fs=require('node:fs'),log=process.env.FIXTURE_SUITE_LOG;"
       + "if(process.argv[2])fs.appendFileSync(log,'cleanup '+process.cwd()+'\\n');"
-      + "else if(fs.existsSync(log)){console.log('service failed');console.error('TOKEN=hidden');process.exitCode=7;}"
+      + "else if(fs.existsSync(log)){console.log('service failed');console.error('TOKEN=hidden');"
+      + "console.error('-----BEGIN OPENSSH PRIVATE KEY-----\\nHiddenBody\\n-----END OPENSSH PRIVATE KEY-----');process.exitCode=7;}"
       + "else fs.writeFileSync(log,'started\\n');";
     const f = await fixture(['alpha'], { config: JSON.stringify(config), files: { 'setup.cjs': script } });
     const tip = await f.land('alpha');
     const result = await f.settle(['alpha'], 'setup-fail', f.critic(tip));
     expect(result.error?.code, JSON.stringify(result)).toBe('INTEGRATION_REFUSED');
     expect(result.error?.message).toMatch(/exit 7 after \d+ms.*service failed.*redacted.*Observation: [a-f0-9]{64}/s);
-    expect(result.error?.message).not.toContain('hidden');
+    expect(result.error?.message).not.toMatch(/hidden/i);
     expect(await f.suiteTips()).toEqual(['started', expect.stringContaining('cleanup '), 'cleanup ' + f.scope.checkout]);
   }, 120000);
 
@@ -425,11 +464,17 @@ describe('the two-call feature workflow', () => {
       requiredResults: ['beta'], taskVerification: { alpha: { baseCommit: root }, beta: { baseCommit: root } },
     } });
     const final = await f.land('beta');
-    const settled = await f.settle(['beta'], 'last', f.critic(final), prepared.capsuleVersion);
+    const settled = await f.settle(['beta'], 'first', f.critic(final), prepared.capsuleVersion);
     expect(settled.success, JSON.stringify(settled)).toBe(true);
     expect(settled.data).toMatchObject({ outcome: 'settled', acceptedTasks: ['beta'], boundary: { tip: final } });
     expect(await f.phase()).toBe('completed');
     expect((await f.rows()).filter(row => row.type === 'task.completed' && row.data?.taskId === 'alpha')).toHaveLength(1);
+    const ctx = fixtureWiring(f.events.dir, f.events);
+    const selection = { requireSettlement: true, batchId: 'first' };
+    expect(await buildReceipt(ctx, f.stream, selection)).toMatchObject({ kind: 'refused', code: 'AMBIGUOUS_BATCH' });
+    expect(await buildReceipt(ctx, f.stream, { ...selection, capsuleVersion: 1 })).toMatchObject({
+      kind: 'receipt', receipt: { body: { capsuleVersion: 1, batchId: 'first', gitRevision: advanced } },
+    });
   });
 
   it('Prepare_IntegrationRewrittenAwayFromTheApprovedRoot_Refuses', async () => {

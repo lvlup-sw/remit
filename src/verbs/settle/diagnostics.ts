@@ -1,9 +1,12 @@
 /** Mask credential-bearing lines before truncation, including terminal control sequences. */
-export function diagnosticTail(output: string): string {
-  return output.replace(/\x1b\[[0-9;]*[a-z]/gi, '').split(/\r?\n/)
+export function diagnosticTail(output: string, preferFailure = false): string {
+  const lines = output.replace(/\x1b\[[0-9;]*[a-z]/gi, '')
+    .replace(/-----BEGIN [A-Z0-9 -]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 -]*PRIVATE KEY-----|$)/gi, '[redacted]')
+    .split(/\r?\n/)
     .map(line => /password|passwd|secret|token|auth|cookie|bearer|api[_-]?key|private.key|connection.string|:\/\/|\b\w+\s*=/i.test(line)
-      ? '[redacted]' : line.replace(/[\x00-\x1f\x7f]/g, ' '))
-    .join('\n').trim().slice(-512);
+      ? '[redacted]' : line.replace(/[\x00-\x1f\x7f]/g, ' '));
+  const failure = preferFailure ? lines.find(line => /error|fail/i.test(line)) : undefined;
+  return (failure ?? lines.join('\n')).trim().slice(-512);
 }
 
 /** Include all matching hunk locations up to the preview bound. Preserve indentation and the diff prefix. */

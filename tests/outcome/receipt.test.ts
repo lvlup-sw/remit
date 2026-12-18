@@ -47,7 +47,7 @@ describe('receipt outcome', () => {
 
       const missing = await runCli(ws, ['receipt', '-f', 'outcome-receipt', '--batch-id', 'unknown', '--json']);
       expect(missing.json).toMatchObject({ success: false, error: { code: 'NOT_SETTLED' } });
-      const selected = await runCli(ws, ['receipt', '-f', 'outcome-receipt', '--batch-id', 'batch-1', '--file', receiptPath, '--json']);
+      const selected = await runCli(ws, ['receipt', '-f', 'outcome-receipt', '--batch-id', 'batch-1', '--capsule-version', '1', '--file', receiptPath, '--json']);
       expect(selected.status, selected.stderr).toBe(0);
       expect(JSON.parse(fs.readFileSync(receiptPath, 'utf8')).body.batchId).toBe('batch-1');
       rmrf(ws.stateDir);
