@@ -32,4 +32,4 @@ Settlement runs the static analysis of each task, the integration suite and the 
 
 These answers go in the `dimensionResults` of the `critic` claim that you give to `settle`. Settlement gives `NEEDS_FIXES` for a claim that marks a dimension as failed, whatever its counts.
 
-Settlement gives `NEEDS_FIXES` if the claim omits a pinned audit invariant result.
+Supply both dimension results and the exact evidence for each applicable blocking audit. Missing audit evidence stops settlement before verification.

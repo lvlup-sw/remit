@@ -272,7 +272,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
         'the plan standing of a task a deviation names, each design revision recorded after the capsule, ' +
         'and the completion row of a required task the batch does not claim.',
     ),
-    ensures: none('An idempotent replay returns the stored receipt without appending.'),
+    ensures: none('Replay returns the stored receipt.'),
     /**
      * `fs:write` is the custody write under the state directory, before the record commits.
      * `remit` and `shell:exec` belong to the composed segment, which runs the ladder gates
@@ -305,7 +305,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
         owner: 'orchestrate',
         role: 'primary',
         description:
-          'one per adjudicated outcome, including rejection',
+          'each verdict, including rejection',
       },
       {
         event: 'deviation.proposed',
@@ -313,7 +313,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
         owner: 'orchestrate',
         role: 'primary',
         description:
-          'one per pending deviation in the commit that holds the batch',
+          'each held deviation',
       },
       {
         event: 'deviation.decided',
@@ -321,7 +321,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
         owner: 'orchestrate',
         role: 'primary',
         description:
-          'one per decision in the commit that closes its held batch',
+          'each decision on a held batch',
       },
       {
         event: 'design.revised',
@@ -329,42 +329,42 @@ export const settleActions: readonly BuiltinToolAction[] = [
         owner: 'orchestrate',
         role: 'primary',
         description:
-          'one when accepting a material deviation',
+          'accepted material deviation',
       },
       {
         event: 'task.failed',
         condition: 'conditional',
         owner: 'orchestrate',
         role: 'primary',
-        description: 'one per task failing a verification gate',
+        description: 'each failed task gate',
       },
       {
         event: 'workflow.fix-cycle',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one per rework cycle used',
+        description: 'each rework cycle',
       },
       {
         event: 'workflow.transition',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one per stage move before receipt',
+        description: 'each stage move',
       },
       {
         event: 'phase.exited',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one per phase move exit',
+        description: 'each phase exit',
       },
       {
         event: 'phase.entered',
         condition: 'conditional',
         owner: 'workflow',
         role: 'primary',
-        description: 'one per phase move entry; freezes target gates',
+        description: 'each phase entry freezes gates',
       },
     ),
   }),

@@ -239,7 +239,7 @@ export function writeInputJson(ws: OutcomeWorkspace, name: string, payload: unkn
 }
 
 /**
- * Runs the two-step operator approval handshake and prepares a feature capsule via `remit prepare`.
+ * Prepares a feature with the default agent approval mode via `remit prepare`.
  * Returns both the approved request file path and the CLI result.
  */
 export async function prepareApprovedFeature(
@@ -253,26 +253,6 @@ export async function prepareApprovedFeature(
     baseRef: 'integration',
     designRef: 'design.md',
   };
-  const previewPath = writeInputJson(ws, `${featureId}-prepare-preview.json`, {
-    featureId,
-    repoRoot: ws.repo,
-    intent: {
-      ...baseIntent,
-      approval: {
-        decision: 'approved',
-        designDigest: ws.planDigest,
-      },
-    },
-  });
-  const preview = await runCli(ws, ['prepare', '--input', previewPath, '--json'], extraEnv);
-  const errorObj = preview.json?.error as { message?: string } | undefined;
-  const message = errorObj?.message ?? `${preview.stdout}\n${preview.stderr}`;
-  const profileDigest = /verificationProfileDigest:\s*([a-f0-9]{64})/.exec(message)?.[1];
-  if (profileDigest === undefined) {
-    throw new Error(`Preview prepare did not report verificationProfileDigest: ${message}`);
-  }
-  const policyDigest = /invariantPolicyDigest:\s*([a-f0-9]{64})/.exec(message)?.[1];
-
   const requestPath = writeInputJson(ws, `${featureId}-prepare.json`, {
     featureId,
     repoRoot: ws.repo,
@@ -281,8 +261,6 @@ export async function prepareApprovedFeature(
       approval: {
         decision: 'approved',
         designDigest: ws.planDigest,
-        verificationProfileDigest: profileDigest,
-        ...(policyDigest === undefined ? {} : { invariantPolicyDigest: policyDigest }),
       },
     },
   });

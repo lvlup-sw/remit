@@ -355,7 +355,7 @@ export async function runLocalSuite(
     if (changed !== undefined) indices = affectedLegs(split, integration.projects ?? [], changed).map(leg => split.indexOf(leg));
   }
   if (indices.length === 0) return { success: true, data: suiteCarrier(args, repoRoot, noLegSelected(repoRoot, integration)) };
-  const setup = (profile.setup ?? []).flatMap(term => term.state === 'resolved' ? [term.argv] : []);
+  const setup = (profile.setupScope === 'integration' ? [] : profile.setup ?? []).flatMap(term => term.state === 'resolved' ? [term.argv] : []);
   const ran = await executor({
     eventStore, operation: 'integration-suite', streamId: args.featureId, ...(args.taskId === undefined ? {} : { taskId: args.taskId }),
     ...(coordinate && !affected && !selected ? { baseline: { base: coordinate.rootBaseCommit, capsule: String(coordinate.capsule.capsuleVersion),

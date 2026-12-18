@@ -29,12 +29,30 @@ const runHost: RunHost = async (host, args) => {
   const resolved = resolveSpawnPlan({ command: host, args, cwd: process.cwd() });
   if (!resolved.ok) throw resolved.error;
   const { file, args: argv, options } = resolved.plan;
-  const { stdout } = await execute(file, argv, {
+  const operation = [host, ...args].join(' ');
+  const timeoutMs = 45_000;
+  process.stderr.write(`Running ${operation} (timeout ${timeoutMs / 1000}s)\n`);
+  const pending = execute(file, argv, {
     windowsVerbatimArguments: options.windowsVerbatimArguments ?? false,
-    timeout: 180_000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    windowsHide: true,
     maxBuffer: 8 * 1024 * 1024,
   });
-  return stdout;
+  pending.child.stdin?.end();
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      pending.child.kill('SIGKILL');
+      pending.child.stdout?.destroy();
+      pending.child.stderr?.destroy();
+      reject(new Error(`${operation} timed out after ${timeoutMs / 1000}s. Check host authentication and network access, then retry.`));
+    }, timeoutMs);
+  });
+  try {
+    return (await Promise.race([pending, deadline])).stdout;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 async function ensureCatalog(host: Host, run: RunHost): Promise<void> {

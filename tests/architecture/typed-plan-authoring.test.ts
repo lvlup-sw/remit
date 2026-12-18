@@ -313,10 +313,16 @@ it('Plan_ReadsTheCurrentUnitsOnceBeforeItAsks', () => {
   const plan = read(path.join(CONTENT, 'design/skills/decompose/SKILL.md'));
   const readAt = plan.indexOf('remit design --files <file>,<file> --json');
   const settled = plan.indexOf('A live decision is settled');
+  const agent = plan.indexOf('**Agent mode (default).**');
+  const human = plan.indexOf('**Human mode.**');
   const questions = plan.indexOf('Ask about at most 12');
   expect(readAt).toBeGreaterThan(-1);
   expect(readAt).toBeLessThan(settled);
-  expect(settled).toBeLessThan(questions);
+  expect(settled).toBeLessThan(agent);
+  expect(agent).toBeLessThan(human);
+  expect(plan.slice(agent, human)).toContain('without waiting for a user reply');
+  expect(human).toBeLessThan(questions);
+  expect(plan).toContain('Never mark a fork `approved`');
   expect(plan).toContain('do not ask about its point again');
   expect(plan).toContain('in the new decision’s `supersedes` list');
   expect(designFlagsOf(plan)).toEqual(['files']);

@@ -235,6 +235,9 @@ export function isDirectExecution(metaUrl: string, argv1: string | undefined): b
 }
 
 if (isDirectExecution(import.meta.url, process.argv[1])) {
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
   main().catch((err) => {
     logger.fatal({ err }, 'Remit CLI failed');
     process.exit(1);

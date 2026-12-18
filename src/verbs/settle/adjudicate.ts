@@ -270,7 +270,7 @@ export const SETTLEMENT_OUTCOME_RULES: Readonly<Record<SettlementOutcome, Settle
   'deviation-pending': {
     verifies: SETTLEMENT_OUTCOME_VERIFIES['deviation-pending'],
     holds: true,
-    next: 'settle the same batchId with `decisions` only',
+    next: 'settle the same batchId with `decisions` only. Acceptance records the deviation and leaves file lists unchanged. For new paths, revise the design and run prepare to review the scope digest',
     movesPhase: false,
   },
   'recompile-required': {

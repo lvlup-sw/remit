@@ -217,6 +217,16 @@ export interface SettlementReceipt {
    * empty. It is optional for the same reason as `bundleRefs`.
    */
   readonly verification?: readonly SettlementVerificationTrace[];
+  /** One suite observation for the tip. Tasks that passed their own checks can still await acceptance. */
+  readonly integrationRun?: {
+    readonly tip: string;
+    readonly evidenceDigest: string;
+    readonly status: 'passed' | 'failed' | 'timed-out';
+    readonly replayed: boolean;
+    readonly invocations: readonly { readonly command: string; readonly reason: 'initial' | 'retry'; readonly result: string }[];
+    readonly diagnostic?: string;
+    readonly verifiedTasks: readonly string[];
+  };
   /** Every pinned rule's outcome. Full policy inputs and details are in the settlement bundle. */
   readonly invariantResults?: readonly Pick<InvariantEvidence['results'][number], 'id' | 'outcome'>[];
   /**

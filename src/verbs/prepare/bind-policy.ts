@@ -116,9 +116,13 @@ export function bindInvariantPolicy(input: {
         paths: [...task.files, ...task.testFiles], taskId: task.id, effect: 'blocking', enforcement: namedEnforcement(EnforcementSchema.parse(rule.enforcement)) });
     }
   }
-  const delegated = new Set(config.catalogConfig?.verification?.delegableAudits);
+  const verification = config.catalogConfig?.verification;
+  const approvalMode = verification?.approvalMode ?? 'agent';
+  const allowed = verification?.delegableAudits;
   for (const rule of rules) {
-    if (rule.enforcement.mode === 'audit' && delegated.has(rule.id)) rule.enforcement.delegable = true;
+    if (rule.enforcement.mode === 'audit' && approvalMode === 'agent' && (!allowed || allowed.includes(rule.id))) {
+      rule.enforcement.delegable = true;
+    }
   }
   rules.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -134,6 +138,6 @@ export function bindInvariantPolicy(input: {
     predicates.set(canonicalJson([target, tree]), rule.id);
   }
   if (Buffer.byteLength(canonicalJson(rules), 'utf8') > 64 * 1024) throw new Error('The invariant policy exceeds 64 KiB.');
-  return CapsuleInvariantPolicySchema.parse({ evaluator: 'invariant-diff-v1',
+  return CapsuleInvariantPolicySchema.parse({ evaluator: 'invariant-diff-v1', approvalMode,
     scoped: captured.entries.size !== 0 || rules.some(rule => rule.source.kind === 'design'), rules });
 }
