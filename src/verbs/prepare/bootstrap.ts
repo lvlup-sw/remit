@@ -245,7 +245,8 @@ function readAcceptedBootstrap(
       || ref?.artifactId !== preparedBundleArtifactId(streamId, record.capsuleVersion)) {
     integrity('The stored bootstrap receipt does not match its prepared row and approved source.');
   }
-  const profileApproval = intent.approval.verificationProfileDigest;
+  const profileApproval = intent.approval.verificationProfileDigest
+    ?? (settlementContract.invariantPolicy?.approvalMode === 'agent' ? record.approval?.verificationProfileDigest : undefined);
   if (settlementContract.verificationProfileApproval !== profileApproval
       || (profileApproval !== undefined && (settlementContract.verificationProfile === undefined
         || profileApproval !== contentDigest(settlementContract.verificationProfile)))) {

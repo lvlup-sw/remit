@@ -7,6 +7,7 @@
  * Each check binds its request and claims an attempt before a process starts. A stored terminal observation replays with no process.
  * A retry of an attempt with no terminal observation records that attempt as incomplete, then starts the next attempt.
  */
+import { channel } from 'node:diagnostics_channel';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants as fsConstants, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, type RmOptions } from 'node:fs';
 import { realpath } from 'node:fs/promises';
@@ -646,7 +647,7 @@ function replaySession(plan: CheckPlan, stored: CheckObservation): CheckSession 
 
 /** A session that runs each leg live and records it. Each program resolves once. */
 function liveSession(plan: CheckPlan, root: string, checkout: string, timeoutMs: number, env: NodeJS.ProcessEnv,
-  legs: LegObservation[]): CheckSession {
+  legs: LegObservation[], taskId?: string): CheckSession {
   const programs = new Map<string, Promise<ProgramResolution>>();
   return {
     root,
@@ -672,8 +673,14 @@ function liveSession(plan: CheckPlan, root: string, checkout: string, timeoutMs:
       let observation: LegObservation;
       if (resolved.kind === 'resolved') {
         const legEnv = request.env === undefined ? env : { ...env, ...request.env };
-        observation = await spawnLeg(resolved.path, argv, root, legTimeout(plan.legs[request.leg]?.timeout ?? timeoutMs), legEnv,
-          request.exportEnv === true ? { exportEnv: true } : {});
+        const progress = channel('remit.check.progress');
+        progress.publish(`${plan.operation} ${taskId ?? ''} ${plan.legs[request.leg]?.name ?? ''} (${basename(program)})`);
+        try {
+          observation = await spawnLeg(resolved.path, argv, root, legTimeout(plan.legs[request.leg]?.timeout ?? timeoutMs), legEnv,
+            request.exportEnv === true ? { exportEnv: true } : {});
+        } finally {
+          progress.publish('');
+        }
       } else {
         observation = { argv: [...argv], end: resolved.kind, exitCode: null, stdout: '', stderr: '', detail: resolved.detail };
       }
@@ -684,7 +691,7 @@ function liveSession(plan: CheckPlan, root: string, checkout: string, timeoutMs:
 }
 
 /** The terms of the workspace of one attempt. */
-type AttemptTerms = Pick<ApprovedCheckRequest, 'plan' | 'workspace' | 'coordinate' | 'legTimeoutMs'>;
+type AttemptTerms = Pick<ApprovedCheckRequest, 'plan' | 'workspace' | 'coordinate' | 'legTimeoutMs' | 'taskId'>;
 
 /**
  * The live run of one claimed attempt. It builds the workspace, runs the body and checks the live checkout after the run.
@@ -701,10 +708,10 @@ async function runAttempt<T>(
     const source = { checkout: read.checkout, gitDir: read.gitDir, repository: read.repository, head: read.head, reads: read.reads.observer.reads };
     value = await withDisposableCopy(source, (copy) => {
       root = copy;
-      return body(liveSession(request.plan, copy, read.checkout, timeoutMs, { ...setupEnvOf(read.checkout), GIT_CEILING_DIRECTORIES: dirname(copy) }, legs), legs);
+      return body(liveSession(request.plan, copy, read.checkout, timeoutMs, { ...setupEnvOf(read.checkout), GIT_CEILING_DIRECTORIES: dirname(copy) }, legs, request.taskId ?? request.coordinate?.taskId), legs);
     });
   } else {
-    value = await body(liveSession(request.plan, read.checkout, read.checkout, timeoutMs, { ...setupEnvOf(read.checkout) }, legs), legs);
+    value = await body(liveSession(request.plan, read.checkout, read.checkout, timeoutMs, { ...setupEnvOf(read.checkout) }, legs, request.taskId ?? request.coordinate?.taskId), legs);
   }
   const unchanged = await cleanAt(read);
   return { value, observation: { version: 1, root, legs, tree: unchanged ? 'unchanged' : 'changed' } };

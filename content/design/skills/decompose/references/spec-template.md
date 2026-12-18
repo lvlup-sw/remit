@@ -81,14 +81,14 @@ The `decisions` list of the plan block holds the answers to the open points of t
 | Key | Value |
 | --- | --- |
 | `id` | `D-1`, `D-2` and so on, in the order of the questions. It differs from each requirement and task id. |
-| `question` | The question as the user saw it. It names the part of the product and states the options. |
-| `default` | The decision that the implementer builds when the user gives no answer. |
-| `status` | `approved` (the default is the decision), `answered` (the user wrote another decision) or `delegated` (the implementer decides and states the choice at settle). Decisions with `tier: "fork"` cannot use `approved`. |
-| `answer` | The decision of the user. Write it only when the status is `answered`. |
+| `question` | The question the coordinator, user or implementer must resolve. It names the part of the product and states the options. |
+| `default` | The proposed choice. Silence does not approve it. |
+| `status` | `approved` (the default is the decision), `answered` (the coordinator or user made an explicit choice) or `delegated` (the implementer decides and states the choice at settle). Decisions with `tier: "fork"` cannot use `approved`. |
+| `answer` | The explicit choice. Identify coordinator choices and give the reason. Write it only when the status is `answered`. |
 | `tier` | Optional. Epistemic symmetry tier: `"recommended"`, `"fork"` (symmetric choice requiring `answered` or `delegated`), or `"delegated"`. |
 | `contrast` | Optional. Concrete divergence frame `{ "input": <json>, "optionA": "...", "optionB": "...", "frame"?: "..." }`. |
 | `appliesTo` | The `DR-N` requirements or the task ids that the point changes. |
-| `round` | `1` for a point that the user answers before the build. `2` is for a point that comes after the build. |
+| `round` | `1` for a point resolved before the build. `2` is for a point that comes after the build. |
 | `supersedes` | Optional. Each decision of an earlier workflow that this decision replaces, as `<feature>#<id>` or `<feature>#<id>@<version>`. |
 | `check` | Optional. A check of a decision that states a rule over inputs. See [the check of a decision](#the-check-of-a-decision). |
 
@@ -96,7 +96,7 @@ Each text holds at most 4,096 UTF-8 bytes. Prepare refuses with `PLAN_UNSOUND` a
 
 Prepare binds the decisions into the capsule. Each `approved` and `answered` decision is a bound decision of each task that it reaches: the tasks that it names, and the tasks that implement the requirements that it names. Each `delegated` point is a delegated choice of those tasks. A task holds at most 16 bound decisions, and the receipt of prepare names each decision that did not fit.
 
-A design with no open point has an empty list, `"decisions": []`. A plan with no `decisions` key is a plan from before the ask, and it prepares as before.
+Keep delegated choices even when no questions remain. Use `"decisions": []` when there are no decisions. Older plans without this key still prepare.
 
 ## The check of a decision
 

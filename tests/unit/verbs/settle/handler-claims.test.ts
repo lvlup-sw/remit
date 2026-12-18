@@ -1022,6 +1022,7 @@ describe('settle — a claim that records a delegated choice', () => {
         'bundleRefs',
         'capsule',
         'findings',
+        'integrationRun',
         'operationId',
         'outcome',
         'phaseMove',

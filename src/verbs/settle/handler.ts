@@ -150,6 +150,7 @@ import {
 } from './types.js';
 import { HostedAdequacyPending, hostedPendingResult } from '../gates/gate-runner.js';
 import { decisionFileFailure } from './decision-file-checks.js';
+import { auditLocations, diagnosticTail } from './diagnostics.js';
 import { integrationAttemptIntact, integrationRefusal, runIntegrationAttempt, unresolvedIntegrationMessage } from './integration-attempts.js';
 import { observeDocumentTrees, observeIntegration, observeIntegrationDiff } from './integration-observation.js';
 import { runCriticSegment } from './critic-segment.js';
@@ -1120,6 +1121,8 @@ type CheckoutReading =
  * `checkout` holds the reading of the pinned checkout once the call made it, so the call computes the config digest once.
  */
 interface SettlementCall {
+  sharedSetup?: { head: string; exported: Record<string, string> };
+  readonly started: Map<string, string>;
   readonly ctx: DispatchContext;
   readonly stateDir: string;
   readonly deps: SettleDeps;
@@ -1148,6 +1151,7 @@ interface SettlementCall {
   checkout?: CheckoutReading;
   /** The integration record of the attempt that the commit writes into the bundle. The integration gate sets it. */
   integration?: IntegrationRecord | undefined;
+  integrationRun?: SettlementReceipt['integrationRun'];
   /** True after the integration ref moved once in this call. A second move refuses, so the call never loops without bound. */
   integrationMoved?: boolean;
   checkedDecisions?: SettlementBundleV1['checkedDecisions'];
@@ -1233,11 +1237,6 @@ async function coordinateFor(call: SettlementCall, task: CompiledVerification, p
     rootBaseCommit: terms.baseCommit, diffBaseCommit: fork, observedHeadCommit: tree.head, blockers: references };
 }
 
-/**
- * The identity of the setup runs of this process. Setup starts services, so a new process runs it again and never replays a stored run.
- */
-const SETUP_RUN = randomUUID();
-
 /** The kind of each setup leg. */
 const SETUP_LEG_KIND: CheckPlan['legs'][number]['kind'] = 'command';
 
@@ -1248,23 +1247,39 @@ async function prepareChecks(call: SettlementCall, checkout: string, head: strin
   const setup = profile.setup ?? [];
   const unresolved = setup.find(term => term.state === 'unresolved');
   if (unresolved?.state === 'unresolved') return integrationRefusal(unresolved.reason);
-  if (setup.length > 0) {
+  const shared = profile.setupScope === 'integration';
+  if (shared && task && !call.sharedSetup) return integrationRefusal('Shared setup requires a registered integration checkout.');
+  if (shared && call.sharedSetup && !task && call.sharedSetup.head !== head) {
+    return integrationRefusal('Integration tip moved after shared setup. Review the new tip and retry.');
+  }
+  if (shared && task) await recordSetupEnv(checkout, call.sharedSetup?.exported ?? {});
+  if (setup.length > 0 && !(shared && call.sharedSetup) && call.started.get(checkout) !== head) {
+    if (profile.teardown?.state === 'unresolved') return integrationRefusal(profile.teardown.reason);
+    await recordSetupEnv(checkout, {});
     const legs = setup.flatMap(term => term.state === 'resolved' ? [{ name: 'setup', kind: SETUP_LEG_KIND, argv: term.argv }] : []);
     const result = await runApprovedCheck({
       eventStore: call.ctx.eventStore, streamId: call.streamId, operation: 'lifecycle', head, checkout,
-      workspace: 'checkout', profileDigest: contentDigest(profile), selection: [SETUP_RUN],
+      workspace: 'checkout', profileDigest: contentDigest(profile), selection: [randomUUID()],
       plan: { operation: 'lifecycle', legs },
     }, async session => {
+      call.started.set(checkout, head);
       let exported: Record<string, string> = {};
       for (const [leg, term] of legs.entries()) {
-        const ran = await session.run({ leg, exportEnv: true });
-        if (ran.exitCode !== 0) return { failed: `${term.argv.join(' ')}: ${ran.end} ${ran.detail ?? ''} ${ran.stderr.slice(-512)}`.trim() };
+        const start = performance.now();
+        const ran = await session.run({ leg, exportEnv: true, env: exported });
+        if (ran.exitCode !== 0) {
+          await recordSetupEnv(checkout, exported);
+          const status = ran.exitCode === null ? ran.signal ?? ran.end : `exit ${ran.exitCode}`;
+          return { failed: `leg ${leg + 1} (${term.argv[0]}), ${status} after ${Math.round(performance.now() - start)}ms. ` +
+            `${diagnosticTail(ran.detail ?? '')} stdout: ${diagnosticTail(ran.stdout)} stderr: ${diagnosticTail(ran.stderr)}` };
+        }
         exported = { ...exported, ...ran.exported };
       }
       return { exported };
     });
     if (result.kind === 'refused') return integrationRefusal(result.reason);
-    if ('failed' in result.value) return integrationRefusal(`Setup failed in ${checkout}: ${result.value.failed}`);
+    if ('failed' in result.value) return integrationRefusal(`Setup failed in ${checkout}: ${result.value.failed}. Observation: ${result.observation}`);
+    if (shared) call.sharedSetup = { head, exported: result.value.exported };
     await recordSetupEnv(checkout, result.value.exported);
   }
   const command = task ? profile.integration.affected ?? profile.integration.command : profile.integration.command;
@@ -1273,6 +1288,27 @@ async function prepareChecks(call: SettlementCall, checkout: string, head: strin
     if (program.kind !== 'resolved') return integrationRefusal(`Integration preflight in ${checkout}: ${program.detail}`);
   }
   return undefined;
+}
+
+/** Unwind in reverse order when setup or runner preflight refuses before settlement. */
+async function unwindSetup(call: SettlementCall, problem: ToolResult): Promise<ToolResult> {
+  const profile = call.inputs.capsule.settlementContract.verificationProfile;
+  const command = profile?.teardown;
+  if (!profile || command?.state !== 'resolved' || !problem.error) return problem;
+  const failures: string[] = [];
+  for (const [checkout, head] of [...call.started].reverse()) {
+    try {
+      const result = await runApprovedCheck({
+        eventStore: call.ctx.eventStore, streamId: call.streamId, operation: 'lifecycle', head, checkout,
+        workspace: 'checkout', profileDigest: contentDigest(profile), selection: [randomUUID()],
+        plan: { operation: 'lifecycle', legs: [{ name: 'teardown', kind: SETUP_LEG_KIND, argv: command.argv }] },
+      }, session => session.run({ leg: 0 }));
+      if (result.kind === 'refused' || result.value.exitCode !== 0) failures.push(checkout);
+    } catch {
+      failures.push(checkout);
+    }
+  }
+  return failures.length ? integrationRefusal(`${problem.error.message}. Teardown failed in ${failures.join(', ')}`) : problem;
 }
 
 /** Run gate bodies without publishing gate rows, blocker proofs or task completion. */
@@ -1655,20 +1691,26 @@ function trailerCheckOf(call: SettlementCall): { readonly block: boolean; readon
 async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
   call.inputs = withoutIntegrationFailure(call.inputs);
   call.integration = undefined;
+  call.integrationRun = undefined;
   call.checkedDecisions = undefined;
   const first = await readAndJudge(call);
   if (first.judgement.revising.length > 0) checkRevisionRowsFold(first.rows);
   let judgement = first.judgement;
-  if (judgement.verifies && (judgement.needsSegment.length || call.inputs.critic)) {
-    const context = await segmentContextOf(call, judgement.needsSegment);
-    if (!context.ok) return context.refusal;
+  const willVerify = judgement.verifies && (judgement.needsSegment.length > 0 || call.inputs.critic !== undefined);
+  const willHoldCritic = judgement.verdict.outcome === 'deviation-pending' && call.inputs.critic !== undefined;
+  if (willVerify || willHoldCritic) {
+    if (willVerify) {
+      const context = await segmentContextOf(call, judgement.needsSegment);
+      if (!context.ok) return context.refusal;
+    }
     const { scope, integration } = call.inputs.capsule.settlementContract;
     const git = processObservationalGitPath();
     if (scope && integration && git) {
       const tip = await observeIntegration(git, scope, integration.ref, []);
       if (tip.kind === 'refused') return integrationRefusal(tip.reason);
-      const problem = await checkScope(call, git, tip.tip)
-        ?? await prepareChecks(call, scope.checkout, tip.tip, false);
+      const problem = (willVerify ? await checkScope(call, git, tip.tip) : undefined)
+        ?? await auditPreflight(call, git, tip.tip)
+        ?? (willVerify ? await prepareChecks(call, scope.checkout, tip.tip, false) : undefined);
       if (problem) return problem;
     }
   }
@@ -1733,6 +1775,37 @@ async function integrationPrecheck(capsule: RemitCapsuleV1): Promise<ToolResult 
   return undefined;
 }
 
+/** Resolve blocking audit judgments before starting setup or changing task standing. */
+async function auditPreflight(call: SettlementCall, gitPath: string, tip: string): Promise<ToolResult | undefined> {
+  const { capsule, critic } = call.inputs;
+  const { scope, integration, invariantPolicy, invariantPolicyApproval } = capsule.settlementContract;
+  if (!critic || critic.blockedReason !== undefined || !scope || !integration || !invariantPolicy) return;
+  const blocking = invariantPolicy.rules.filter(rule => rule.effect === 'blocking' && rule.enforcement.mode === 'audit');
+  const stage = criticStageOf(capsule, critic.stageId);
+  const { baseCommit } = singleBaseCommit(capsule);
+  if (!blocking.length || !stage || !baseCommit) return;
+  if (critic.reviewedTip !== tip) return integrationRefusal(`Review the current integration tip ${tip} before submitting audit evidence.`);
+  const { evidence, approvalDigest } = await evaluatePinnedPolicy({
+    capsule, claim: critic, localOperator: getDispatchContext()?.authorization?.identity.kind === 'local-operator',
+    gitPath, scope, ref: integration.ref, base: baseCommit, tip, phase: stage.stepId,
+  });
+  const unresolved = evidence?.results.filter(result => result.outcome === 'unresolved' &&
+    blocking.some(rule => rule.id === result.id));
+  if (!unresolved?.length) return;
+  const pending = approvalDigest !== undefined;
+  const citations = unresolved.map(({ id }) => {
+    const quote = critic.invariantAudit?.results.find(answer => answer.id === id)?.quote;
+    return { id, locations: quote ? auditLocations(evidence?.inputs ?? [], id, quote) : [] };
+  });
+  return { success: false, error: {
+    code: pending ? 'AUDIT_APPROVAL_REQUIRED' : 'AUDIT_EVIDENCE_REQUIRED',
+    message: unresolved.map(result => `${result.id}: ${result.detail}`).join(' | ').slice(0, 8192)
+      + ' No checks started. Retry the same batch with corrected critic.invariantAudit.',
+    expectedShape: { policyDigest: invariantPolicyApproval, tip, citations, ruleIds: unresolved.map(result => result.id),
+      ...(pending ? { results: critic.invariantAudit?.results, approvalDigest } : {}) },
+  } };
+}
+
 async function checkScope(call: SettlementCall, gitPath: string, tip: string): Promise<ToolResult | undefined> {
   const capsule = call.inputs.capsule;
   const { integration, scope } = capsule.settlementContract;
@@ -1743,15 +1816,18 @@ async function checkScope(call: SettlementCall, gitPath: string, tip: string): P
     const names = await observer.nameStatus({ ...scope, branch: integration.ref }, baseCommit, tip);
     if (names.kind !== 'observed') return integrationRefusal(names.reason);
     const outside = new Set(outsideScope(capsule, names.value));
-    for (const claim of call.inputs.observations?.values() ?? []) {
+    const tasks: Record<string, string[]> = Object.create(null);
+    for (const [taskId, claim] of call.inputs.observations ?? []) {
       const tree = claim.observed;
       if (tree.kind !== 'tree' || !tree.head || !tree.branch || !tree.holdsBase || tree.repository !== scope.repository) continue;
       const task = await observer.nameStatus({ checkout: tree.toplevel, repository: scope.repository, branch: 'refs/heads/' + tree.branch },
         baseCommit, tree.head);
       if (task.kind !== 'observed') return integrationRefusal(task.reason);
-      for (const file of outsideScope(capsule, task.value)) outside.add(file);
+      const paths = outsideScope(capsule, task.value);
+      if (paths.length) tasks[taskId] = paths;
+      for (const file of paths) outside.add(file);
     }
-    if (outside.size) return integrationRefusal(`Changed paths exceed the approved policy scope: ${JSON.stringify([...outside].sort())}. Reconcile scope and prepare again.`);
+    if (outside.size) return integrationRefusal(`Changed paths exceed the approved policy scope: ${JSON.stringify([...outside].sort())}. Affected worktrees: ${JSON.stringify(tasks)}. Deviation approval leaves file lists unchanged. Add only the required paths to the design and run remit prepare to review the scopeDigest.`);
   }
   return undefined;
 }
@@ -1833,6 +1909,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
     const problem = await checkScope(call, gitPath, first.tip)
       ?? await prepareChecks(call, scope.checkout, first.tip, false);
     if (problem) return { kind: 'refused', result: problem };
+    call.integrationRun = undefined;
     call.inherited = undefined;
     call.flaky = undefined;
     let failure: IntegrationFailure | undefined;
@@ -1845,7 +1922,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       } else if (verificationProfile.integration.command.state !== 'resolved') {
         failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile) };
       } else {
-        const { outcome, binding } = await runIntegrationAttempt({ eventStore: call.ctx.eventStore, bundles, streamId: call.streamId,
+        const { outcome, binding, run } = await runIntegrationAttempt({ eventStore: call.ctx.eventStore, bundles, streamId: call.streamId,
           outerOperationId: call.operationId, ref, tip: first.tip, heads, preparedDigest: capsuleDigest(capsule), capsuleVersion: capsule.identity.capsuleVersion, scope, profile: verificationProfile,
           ...singleBaseCommit(capsule) });
         if (outcome.kind === 'refused' || outcome.kind === 'pending') {
@@ -1853,6 +1930,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
         } else if (binding === undefined) {
           stopped = integrationRefusal('The integration attempt has no binding. Nothing was recorded.');
         } else {
+          if (run) call.integrationRun = { ...run, verifiedTasks: [...judgement.verdict.acceptedTasks] };
           bound = { attemptId: binding.attemptId, request: binding.request, evidenceDigest: outcome.evidenceDigest };
           if (outcome.kind !== 'passed') failure = { ref, message: outcome.message };
           else {
@@ -2404,6 +2482,7 @@ async function commitJudgement(
                 requestDigest,
                 tailSequence: snapshot.version + events.length,
                 verification: traces,
+                ...(call.integrationRun ? { integrationRun: call.integrationRun } : {}),
                 ...(invariantResults === undefined ? {} : { invariantResults }),
                 bundleRefs: [ref],
                 ...(pending.length > 0 ? { pendingDeviations: pending } : {}),
@@ -2705,6 +2784,11 @@ export async function handleSettle(
   }
 
   const { invariantPolicy, invariantPolicyApproval } = capsule.settlementContract;
+  if (deciding && invariantPolicy?.approvalMode === 'human' &&
+      (getDispatchContext()?.authorization?.identity.kind !== 'local-operator' ||
+        decisions.some(decision => !/^human:\S/.test(decision.actor)))) {
+    return refused('HUMAN_DECISION_REQUIRED', 'Human approval mode requires a local operator and a human:<name> actor for each decision.');
+  }
   const expectsPolicy = capsule.graph.stages?.some(stage => stage.kind === 'critic' && stage.reviewContext.invariantIds.length > 0);
   if ((expectsPolicy && invariantPolicy === undefined)
       || (invariantPolicy !== undefined && invariantPolicy.rules.length > 0 && invariantPolicyApproval === undefined)) {
@@ -2825,6 +2909,7 @@ export async function handleSettle(
       ...(taskSlice === undefined ? {} : { taskSlice }) };
 
     const call: SettlementCall = {
+      started: new Map(),
       ctx,
       stateDir,
       deps,
@@ -2888,7 +2973,7 @@ export async function handleSettle(
       try {
         const result = await settleAttempt(call);
         if (!result.success) {
-          return (await replay()) ?? result;
+          return (await replay()) ?? (result.error?.code === 'INTEGRATION_REFUSED' ? await unwindSetup(call, result) : result);
         }
         return result;
       } catch (error) {

@@ -269,6 +269,8 @@ export const VerificationProfileSchema = z
         probe: ProbeTermSchema,
       })
       .strict(),
+    teardown: CommandTermSchema.optional(),
+    setupScope: z.enum(['worktree', 'integration']).optional(),
     setup: z.array(CommandTermSchema).min(1).max(8).optional(),
     staticAnalysis: StaticAnalysisTermSchema,
     integration: IntegrationTermSchema,

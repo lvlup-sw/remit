@@ -1182,8 +1182,12 @@ async function prepareFromSnapshot(
   if (!loaded.ok) return refused(loaded.refusal);
   const { projectConfig, outcome } = loaded.config;
   const verificationProfile = bootstrapProfile ?? resolveVerificationProfile(checkout, { loadConfig: () => outcome });
-  const verificationProfileApproval = approvedIntent?.approval.verificationProfileDigest;
   const resolvedProfileDigest = contentDigest(verificationProfile);
+  const approvalMode = loaded.config.catalogConfig?.verification?.approvalMode ?? 'agent';
+  const localOperator = getDispatchContext()?.authorization?.identity.kind === 'local-operator';
+  const delegated = approvalMode === 'agent' && localOperator && approvedIntent !== undefined;
+  const verificationProfileApproval = approvedIntent?.approval.verificationProfileDigest
+    ?? (delegated ? resolvedProfileDigest : undefined);
 
   const criticStep = stages.find((stage) => stage.kind === 'critic')?.stepId;
   let invariantPolicy: ReturnType<typeof bindInvariantPolicy> | undefined;
@@ -1311,7 +1315,9 @@ async function prepareFromSnapshot(
   const invariantPolicyApproval = invariantPolicy === undefined ? undefined : policyApproval(invariantPolicy);
   const policyTerms = invariantPolicy === undefined || invariantPolicyApproval === undefined ? {}
     : { invariantPolicy, invariantPolicyApproval };
-  const reviewPolicy = invariantPolicy?.rules.some(rule => rule.source.kind !== 'shipped') ?? false;
+  const suppliedPolicy = approvedIntent?.approval.invariantPolicyDigest;
+  const policyMismatch = suppliedPolicy !== undefined ? suppliedPolicy !== invariantPolicyApproval
+    : !delegated && invariantPolicy?.rules.some(rule => rule.source.kind !== 'shipped');
   let recompile = recompileOf(events, plan);
   const skipPhases = projectConfig.workflow.skipPhases;
   if (skipPhases?.some((skip) => selectedPath.stages.some((stage) => stage.stepId === skip))) {
@@ -1416,7 +1422,7 @@ async function prepareFromSnapshot(
       .getAppender()
       .ensureSqliteBackendSync()
       .lookupOperationClaim<PreparedCapsuleReceipt>(operationId);
-    if (claim !== undefined) {
+    if (claim !== undefined && !policyMismatch) {
       if (emptyStandingReplay) {
         const matching = events.filter(row => row.type === 'workflow.prepared' && row.data?.operationId === operationId);
         if (matching.length === 0) {
@@ -1443,18 +1449,24 @@ async function prepareFromSnapshot(
         message: 'New preparation needs an approved typed plan and a compile intent. Start a new typed workflow if this stream cannot be compiled.',
       });
     }
-    if (verificationProfileApproval !== resolvedProfileDigest
-        || (reviewPolicy && approvedIntent.approval.invariantPolicyDigest !== invariantPolicyApproval)
-        || getDispatchContext()?.authorization?.identity.kind !== 'local-operator') {
-      return refused({
+    if (verificationProfileApproval !== resolvedProfileDigest || policyMismatch || !localOperator) {
+      return { success: false, error: {
         code: 'VERIFICATION_APPROVAL_REQUIRED',
+        expectedShape: { approvalMode, checkout, baseCommit, designDigest: snapshot.digest, verificationProfileDigest: resolvedProfileDigest,
+          changed: [
+            ...(verificationProfileApproval === resolvedProfileDigest ? [] : ['verificationProfileDigest']),
+            ...(policyMismatch ? ['invariantPolicyDigest'] : []),
+          ],
+          manualAudits: invariantPolicy?.rules.filter(rule => rule.enforcement.mode === 'audit' && !rule.enforcement.delegable)
+            .map(rule => rule.id),
+          invariantPolicyDigest: invariantPolicyApproval, verificationProfile, invariantPolicy },
         message: 'Approve the resolved verification profile as a local operator before preparing. ' +
           `Pass its digest as intent.approval.verificationProfileDigest: ${resolvedProfileDigest}. ` +
           `Resolved profile: ${JSON.stringify(verificationProfile)}. ` +
           (invariantPolicyApproval === undefined ? '' :
             `Review the effective policy and supply intent.approval.invariantPolicyDigest: ${invariantPolicyApproval}. ` +
             `Resolved policy: ${JSON.stringify(invariantPolicy)}`),
-      });
+      } };
     }
     if (authority !== undefined) {
       try {
@@ -1565,6 +1577,9 @@ async function prepareFromSnapshot(
           ledger: events,
           announce,
           track: selectedPath.key.track,
+          approval: { mode: approvalMode, verificationProfileDigest: resolvedProfileDigest,
+            ...(invariantPolicyApproval ? { invariantPolicyDigest: invariantPolicyApproval } : {}),
+            ...(snapshot.digest !== approvedIntent.approval.designDigest && approvedIntent.approval.scopeDigest ? { scopeDigest: approvedIntent.approval.scopeDigest } : {}) },
           ...(capsuleDiff === undefined ? {} : { capsuleDiff }),
           ...(harness === undefined ? {} : { detectedHarness: harness }),
           ...(planned === undefined ? {} : { bootstrap: planned }),

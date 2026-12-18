@@ -108,6 +108,7 @@ export interface PreparedCommit {
   readonly track?: string | null;
   /** The harness that ran this prepare, from its environment. */
   readonly detectedHarness?: HarnessId;
+  readonly approval?: WorkflowPrepared['approval'];
   /** On a continuation: the delta from the prior capsule. The receipt carries it. */
   readonly capsuleDiff?: CapsuleDiffReport;
   /**
@@ -191,6 +192,7 @@ export async function commitPreparedCapsule(
       ...(commit.plan !== undefined ? { planRecordDigest: commit.plan.digest } : {}),
       ...(commit.bootstrap !== undefined ? { bootstrapRequestDigest: commit.bootstrap.requestDigest } : {}),
       ...(commit.track === undefined ? {} : { track: commit.track }),
+      ...(commit.approval === undefined ? {} : { approval: commit.approval }),
       ...(commit.detectedHarness === undefined ? {} : { detectedHarness: commit.detectedHarness }),
     });
 

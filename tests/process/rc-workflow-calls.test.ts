@@ -94,8 +94,7 @@ describe('workflow calls through the installed CLI', () => {
         const prepared = await call('prepare', {
           repoRoot: checkout,
           intent: { mode: 'bootstrap', workflowType: 'feature', baseRef: INTEGRATION_REF, designRef: PLAN_FILE,
-            approval: { decision: 'approved', designDigest: createHash('sha256').update(PLAN).digest('hex'),
-              verificationProfileDigest: approvedProfileDigest(checkout) } },
+            approval: { decision: 'approved', designDigest: createHash('sha256').update(PLAN).digest('hex') } },
         });
         expect(prepared.exitCode).toBe(0);
         const { capsule: rawCapsule, capsuleVersion } = PreparedCapsuleReceiptData.parse(prepared.envelope.data);
@@ -151,7 +150,7 @@ describe('workflow calls through the installed CLI', () => {
           [PLAN_FILE]: plan,
           [CATALOG_FILE]: catalog('FORBIDDEN'),
           'checks.cjs': CHECKS,
-          '.remit.yml': JSON.stringify({ verification: VERIFICATION,
+          '.remit.yml': JSON.stringify({ verification: { ...VERIFICATION, approvalMode: 'human' },
             invariants: { catalogs: [{ path: CATALOG_FILE, tier: 'user' }] } }),
         },
       });
@@ -191,11 +190,20 @@ describe('workflow calls through the installed CLI', () => {
         const claims = [{ taskId: TASK_ID, fields: { worktreePath, branch: `task/${TASK_ID}` }, evidence: [] }];
         const first = await invoke('settle', featureId, { capsuleVersion, batchId: 'first', claims,
           critic: violatesRule ? { ...critic, invariantAudit } : critic });
-        expect(first.exitCode, JSON.stringify(first.envelope)).toBe(CONTRACT_EXIT_CODES.SETTLEMENT_CORRECTIVE);
-        expect(first.envelope.data).toMatchObject({ outcome: 'corrective-capsule', findings: expect.arrayContaining([
-          expect.objectContaining({ message: expect.stringContaining(violatesRule ? 'TEAM-CHECK failed' : 'TEAM-AUDIT') }),
-        ]) });
-        const ref = SettlementReceiptData.parse(first.envelope.data).bundleRefs?.[0];
+        if (!violatesRule) {
+          expect(first.envelope).toMatchObject({ success: false, error: { code: 'AUDIT_EVIDENCE_REQUIRED' } });
+          expect(storedRows(stateDir, featureId, 'execution.settled')).toHaveLength(0);
+        } else {
+          expect(first.exitCode, JSON.stringify(first.envelope)).toBe(CONTRACT_EXIT_CODES.SETTLEMENT_CORRECTIVE);
+        }
+        const request = { capsuleVersion, batchId: 'first', claims, critic: { ...critic, invariantAudit } };
+        const settled = violatesRule ? first : await invoke('settle', featureId, request);
+        if (violatesRule) {
+          expect(first.envelope.data).toMatchObject({ outcome: 'corrective-capsule', findings: expect.arrayContaining([
+            expect.objectContaining({ message: expect.stringContaining('TEAM-CHECK failed') }),
+          ]) });
+        }
+        const ref = SettlementReceiptData.parse(settled.envelope.data).bundleRefs?.[0];
         if (ref?.digest.algorithm !== 'sha256') throw new Error('Settlement left no bundle reference');
         const bundle = decodeSettlementBundle(await RunBundleStore.forStateDir(stateDir).resolve({
           algorithm: 'sha256', value: ref.digest.value,
@@ -210,13 +218,11 @@ describe('workflow calls through the installed CLI', () => {
         expect(evidence?.results).toContainEqual(expect.objectContaining({ id: 'TEAM-CHECK', outcome: violatesRule ? 'failed' : 'passed' }));
         if (violatesRule) return;
 
-        const request = { capsuleVersion, batchId: 'with-audit', critic: { ...critic, invariantAudit } };
-        const settled = await invoke('settle', featureId, request);
         expect(settled.exitCode, JSON.stringify(settled.envelope)).toBe(0);
         expect(settled.envelope.data).toMatchObject({ outcome: 'settled', critic: { verdict: 'APPROVED', tip } });
         const replayed = await invoke('settle', featureId, request);
         expect(replayed.envelope.data).toEqual(settled.envelope.data);
-        expect(storedRows(stateDir, featureId, 'execution.settled')).toHaveLength(2);
+        expect(storedRows(stateDir, featureId, 'execution.settled')).toHaveLength(1);
       } finally {
         await rmrfAsync(repository.root);
       }

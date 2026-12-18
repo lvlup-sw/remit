@@ -411,7 +411,7 @@ describe('complete approved graph compilation', () => {
   });
 
   /**
-   * Only the policy approval changes for a plan without decisions. Reconstruct the earlier
+   * New policies pin the approval mode. Reconstruct the earlier
    * envelope-bound approval to check every other field against the original golden digest.
    */
   it('NoDecisionsList_PreparesToTheSameCapsuleDigestAsBefore', async () => {
@@ -421,10 +421,12 @@ describe('complete approved graph compilation', () => {
     const policy = terms.invariantPolicy;
     if (!policy) throw new Error('Expected a pinned policy');
     expect(terms.invariantPolicyApproval).toBe(policyApproval(policy));
-    const previous = contentDigest({ policy, profile: terms.verificationProfileApproval,
+    const { approvalMode, ...legacyPolicy } = policy;
+    expect(approvalMode).toBe('agent');
+    const previous = contentDigest({ policy: legacyPolicy, profile: terms.verificationProfileApproval,
       definition: capsule.identity.definitionVersion, config: terms.scope?.configDigest,
       design: capsule.provenance.sources.find(source => source.sourceId === 'design-record')?.digest });
-    expect(fixedPathDigest({ ...capsule, settlementContract: { ...terms, invariantPolicyApproval: previous } })).toBe('4aa35c93a5e96309b452716125affdfc55f7451b53eb2858b169f6e435814785');
+    expect(fixedPathDigest({ ...capsule, settlementContract: { ...terms, invariantPolicy: legacyPolicy, invariantPolicyApproval: previous } })).toBe('4aa35c93a5e96309b452716125affdfc55f7451b53eb2858b169f6e435814785');
     expect(receipt).not.toHaveProperty('decisions');
     expect(summarizePreparedCapsuleReceipt(receipt)).not.toHaveProperty('decisions');
   });
