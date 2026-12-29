@@ -118,12 +118,16 @@ function numberOf(data: Readonly<Record<string, unknown>> | undefined, key: stri
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-/** The task ids of the `unresolvedTasks` list of a settled row. Each entry is an object with `taskId` and `cause`. */
-function unresolvedTaskIdsOf(data: Readonly<Record<string, unknown>> | undefined): string[] {
+/**
+ * The ids of the `unresolvedTasks` list of a settled row. Each entry is an object with `taskId` and `cause`.
+ * With a cause, only the entries of that cause count.
+ */
+function unresolvedTaskIdsOf(data: Readonly<Record<string, unknown>> | undefined, cause?: string): string[] {
   const value = data?.['unresolvedTasks'];
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry: unknown) => {
     const taskId: unknown = typeof entry === 'object' && entry !== null ? Reflect.get(entry, 'taskId') : undefined;
+    if (cause !== undefined && Reflect.get(Object(entry), 'cause') !== cause) return [];
     return typeof taskId === 'string' ? [taskId] : [];
   });
 }
@@ -162,6 +166,7 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
   let lastOutcome: string | null = null;
   let lastActivity: string | null = null;
   const unresolved = new Set<string>();
+  const failedTip = new Set<string>();
   const accepted = new Set<string>();
   let completed = false;
   let capsuleOutcome: string | null = null;
@@ -192,9 +197,12 @@ function foldFleet(featureId: string, source: FleetRow['source'], rows: readonly
           accepted.add(task);
           unresolved.delete(task);
         }
+        if (lastOutcome !== 'corrective-capsule') for (const stage of failedTip) unresolved.delete(stage);
       }
+      for (const stage of unresolvedTaskIdsOf(row.data, 'integration-failed')) failedTip.add(stage);
     } else if (row.type === 'workflow.transition') {
       completed = textOf(row.data, 'to') === 'completed';
+      if (completed) unresolved.clear();
     } else if (row.type === 'deviation.proposed') {
       const deviationId = textOf(row.data, 'deviationId');
       if (deviationId !== undefined) {

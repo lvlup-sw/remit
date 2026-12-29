@@ -41,6 +41,7 @@ export const SETTLEMENT_FINDING_KINDS = [
   'deviation-names-finished-task',
   'deviation-names-claimed-task',
   'verification-failed',
+  'integration-failed',
   'task-failed',
   'task-blocked',
   'task-skipped',
@@ -69,16 +70,12 @@ export type SettlementFindingClass = 'stale' | 'refuse' | 'hold' | 'unresolved';
 
 /**
  * The class of each finding kind. The record is exhaustive, and it keeps each class as a literal type.
- * A deviation inside the envelope is a valid answer to a wrong capsule assumption, so its finding holds the batch.
- * A rationale that names a decision that the capsule does not delegate is a request error, so it refuses the batch.
- * So is a rationale that names a plan decision that the plan does not hold.
+ * A deviation inside the envelope holds the batch. A rationale for a choice that the capsule does not delegate refuses the batch.
  *
- * A failed verification leaves its task unresolved, and it does not refuse the tasks that passed.
- * A claim that reports its task as not completed also leaves the task unresolved.
- * So does a claimed worktree outside the scope that the capsule pins, or an emitted decision check that differs from the approved table.
- * A critic claim for a stage that the capsule does not name refuses the batch, and a blocked critic holds it.
- * A stale critic tip, a NEEDS_FIXES verdict and a failed integration tip leave the critic stage unresolved, with the stage id as the subject.
- * A document claim whose head tree lacks a claimed path leaves the document stage unresolved in the same way.
+ * A failed check, scope rule or decision table leaves only its task unresolved, and so does a claim that reports its task as not completed.
+ * A failed integration tip leaves the boundary stage unresolved, and the tasks that passed stay accepted.
+ * A critic claim for an unknown stage refuses the batch, and a blocked critic holds it.
+ * Each other critic or document finding leaves its stage unresolved, with the stage id as the subject.
  */
 export const SETTLEMENT_FINDING_CLASSES = Object.freeze({
   'unknown-task': 'refuse',
@@ -98,6 +95,7 @@ export const SETTLEMENT_FINDING_CLASSES = Object.freeze({
   'deviation-names-finished-task': 'refuse',
   'deviation-names-claimed-task': 'refuse',
   'verification-failed': 'unresolved',
+  'integration-failed': 'unresolved',
   'task-failed': 'unresolved',
   'task-blocked': 'unresolved',
   'task-skipped': 'unresolved',
@@ -467,10 +465,35 @@ export type ClaimScope =
   | { readonly kind: 'in-scope' }
   | { readonly kind: 'out-of-scope'; readonly cause: string; readonly message: string };
 
-/** The failure of the integration tip of a settlement. `ref` is the full integration ref, and `message` gives the cause. */
+/**
+ * The failure of the integration tip of a settlement. `ref` is the full integration ref, and `message` gives the cause.
+ * `heldTasks` are the claimed tasks that the failure leaves unresolved.
+ * A task is held when the tip does not contain its head, or when its approved decision checks did not pass at the tip.
+ */
 export interface IntegrationFailure {
   readonly ref: string;
   readonly message: string;
+  readonly heldTasks?: readonly string[];
+}
+
+/** The capsule path of the integration ref. Each finding of a failed integration tip has this location. */
+export const INTEGRATION_REF_PATH = 'settlementContract.integration.ref';
+
+/**
+ * The one finding of a failed integration tip that holds no task. Its subject is the boundary stage of the capsule.
+ * A capsule with no boundary stage gives its last stage, or the word `integration` when it has no stage.
+ */
+function integrationFailed(capsule: RemitCapsuleV1, failure: IntegrationFailure): SettlementFinding {
+  const stages = capsule.graph.stages ?? [];
+  const stage = stages.find(candidate => candidate.kind === 'boundary') ?? stages.at(-1);
+  return {
+    kind: 'integration-failed',
+    subject: stage?.stageId ?? 'integration',
+    at: INTEGRATION_REF_PATH,
+    message: `the integration ref ${failure.ref} failed: ${failure.message}. The verified tasks stay accepted. `
+      + 'Land the fix on the integration ref, then settle a new batch. Claim the critic at the new tip when the capsule has a critic stage, '
+      + 'or claim an accepted task again',
+  };
 }
 
 /**
@@ -538,9 +561,9 @@ export interface AdjudicationContext {
   readonly verification?: ReadonlyMap<string, TaskVerificationOutcome>;
   /**
    * The failure of the integration tip. Only the final pass reads it, with `verification`.
-   * Each claim that passes its other checks then gets a `verification-failed` finding, so the batch accepts no task.
-   * The subject of the finding stays the task id, and the message names the integration ref.
-   * A critic claim then gets a `critic-integration-failed` finding and no judgement.
+   * Each held task gets a `verification-failed` finding, and each other verified task stays accepted.
+   * When no task is held, one `integration-failed` finding names the boundary stage, so the workflow cannot complete.
+   * A critic claim gets a `critic-integration-failed` finding and no judgement. It replaces the finding of the boundary stage.
    */
   readonly integrationFailure?: IntegrationFailure;
   /** The critic claim of the batch. Each pass judges its shape, and the final pass judges its verdict at `criticTip`. */
@@ -968,11 +991,11 @@ export function adjudicateSettlement(
       return;
     }
     const integration = context.integrationFailure;
-    if (integration !== undefined) {
+    if (integration?.heldTasks?.includes(claim.taskId) === true) {
       findings.push({
         kind: 'verification-failed',
         subject: claim.taskId,
-        at: 'settlementContract.integration.ref',
+        at: INTEGRATION_REF_PATH,
         message: `the integration ref ${integration.ref} does not accept task ${JSON.stringify(claim.taskId)}: ${integration.message}`,
       });
       return;
@@ -1077,6 +1100,12 @@ export function adjudicateSettlement(
       findings.push(...judged.findings);
       documents = judged.accepted;
     }
+  }
+
+  const integration = context.integrationFailure;
+  if (integration !== undefined && accepted.size > 0
+    && !findings.some(finding => finding.at === INTEGRATION_REF_PATH)) {
+    findings.push(integrationFailed(capsule, integration));
   }
 
   const outcome = outcomeOf(findings, recorded.length > 0);

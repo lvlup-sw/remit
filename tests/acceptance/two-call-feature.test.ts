@@ -653,13 +653,17 @@ describe('the two-call feature workflow', () => {
     expect(await f.phase()).toBe('completed');
   }, 180000);
 
-  /** A task head that the tip does not contain, and a red suite, each leave the boundary unreached and the tasks unaccepted. */
+  /**
+   * A task head that the tip does not contain keeps that task unresolved, and its merged sibling stays accepted.
+   * A red suite holds no task. Each case leaves the boundary unreached and keeps the phase.
+   */
   it('TwoCallFeature_MissingHeadOrRedSuite_ReachesNoBoundary', async () => {
     const f = await fixture(['alpha', 'beta']);
     const tip = await f.land('alpha');
     const missing = await f.settle(['alpha', 'beta'], 'missing', f.critic(tip));
     expect(missing.success, JSON.stringify(missing)).toBe(true);
-    expect(missing.data).toMatchObject({ outcome: 'corrective-capsule' });
+    expect(missing.data).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha'],
+      unresolved: [{ taskId: 'beta', cause: 'verification-failed' }, { taskId: 'review' }] });
     expect(missing.data).not.toHaveProperty('boundary');
     expect(await f.phase()).toBe('delegate');
 
@@ -668,12 +672,56 @@ describe('the two-call feature workflow', () => {
     const red = await g.commitOnIntegration('FAIL');
     const failed = await g.settle(['alpha'], 'red', g.critic(red));
     expect(failed.success, JSON.stringify(failed)).toBe(true);
-    expect(failed.data).toMatchObject({ acceptedTasks: [], findings: [{ kind: 'verification-failed', subject: 'alpha' },
-      { kind: 'critic-integration-failed', subject: 'review' }] });
+    expect(failed.data).toMatchObject({ acceptedTasks: ['alpha'],
+      findings: [{ kind: 'critic-integration-failed', subject: 'review' }] });
     expect(failed.data).not.toHaveProperty('boundary');
     expect(failed.data).not.toHaveProperty('critic');
     expect(await g.phase()).toBe('delegate');
     expect(foldWorkflowState(await g.rows()).reviews).not.toHaveProperty('review');
+  }, 240000);
+
+  /**
+   * A red suite gives one finding for the batch, against the boundary stage, and no task fails.
+   * After the fix lands, a critic-only batch completes the workflow with no new claim and no new task segment.
+   */
+  it('TwoCallFeature_RedSuiteThenFix_KeepsTheAcceptedTasks', async () => {
+    const f = await fixture(['alpha', 'beta']);
+    await f.land('alpha');
+    await f.land('beta');
+    await f.commitOnIntegration('FAIL');
+    const red = await f.settle(['alpha', 'beta'], 'red');
+    expect(red.success, JSON.stringify(red)).toBe(true);
+    expect(red.data).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha', 'beta'],
+      unresolved: [{ taskId: 'synthesize', cause: 'integration-failed' }],
+      findings: [{ kind: 'integration-failed', subject: 'synthesize' }], phaseMove: { kind: 'not-decided' } });
+    expect(red.data).not.toHaveProperty('boundary');
+    expect(await f.phase()).toBe('delegate');
+    const rows = await f.rows();
+    expect(rows.filter(row => row.type === 'task.failed')).toEqual([]);
+
+    await git(f.scope.checkout, 'rm', '-q', 'FAIL');
+    await git(f.scope.checkout, 'commit', '-qm', 'fix the suite');
+    const tip = (await git(f.scope.checkout, 'rev-parse', 'HEAD')).trim();
+    const fixed = await f.settle([], 'fixed', f.critic(tip));
+    expect(fixed.success, JSON.stringify(fixed)).toBe(true);
+    expect(fixed.data).toMatchObject({ outcome: 'settled', critic: { verdict: 'APPROVED', tip }, boundary: { tip },
+      phaseMove: { kind: 'moved', from: 'delegate', to: 'completed' } });
+    expect(await f.phase()).toBe('completed');
+  }, 240000);
+
+  /** An accepted task with a red suite completes the workflow after the fix when a new batch claims that task again. */
+  it('TwoCallFeature_RedSuiteThenFix_AcceptsTheSameClaimAsComplete', async () => {
+    const f = await fixture(['alpha']);
+    await f.land('alpha');
+    await f.commitOnIntegration('FAIL');
+    const red = await f.settle(['alpha'], 'red');
+    expect(red.data).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha'] });
+    await git(f.scope.checkout, 'rm', '-q', 'FAIL');
+    await git(f.scope.checkout, 'commit', '-qm', 'fix the suite');
+    const again = await f.settle(['alpha'], 'again');
+    expect(again.success, JSON.stringify(again)).toBe(true);
+    expect(again.data).toMatchObject({ outcome: 'settled', acceptedTasks: ['alpha'], phaseMove: { kind: 'moved', from: 'delegate', to: 'review' },
+      verification: [{ taskId: 'alpha', outcome: 'already-complete' }] });
   }, 240000);
 
   /**

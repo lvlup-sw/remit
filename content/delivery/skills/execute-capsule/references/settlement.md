@@ -125,7 +125,8 @@ Settle records the phase move in the same commit as the receipt. Read `phaseMove
 
 | `cause` | What it says | Before the correction |
 |---------|--------------|-----------------------|
-| `verification-failed` | A gate of the task halted. The entry also has the `failedLeaf` | Dispatch a fixer to the worktree of the task (Corrections, below) |
+| `verification-failed` | A gate of the task halted, and the entry has the `failedLeaf`. Or the integration tip lacks the head of the task, or its approved decision checks did not pass at the tip | Dispatch a fixer to the worktree of the task (Corrections, below). For a missing head, land it, then claim the task again |
+| `integration-failed` | The integration suite failed at the tip. The entry names the boundary stage, and the verified tasks stay accepted | Land the fix on the integration ref. Then settle a critic-only batch at the new tip. When the capsule has no critic stage, claim one accepted task again |
 | `worktree-out-of-scope` | The claimed worktree fails a scope rule of the capsule, so no gate ran. The finding message names the rule and the recovery | Do what the message says: fork a worktree of its own from `baseRef` at `baseCommit`, or commit the listed files of the task and remove each file that a test run left |
 | `task-failed` | The claim reported the task as `failed` | Dispatch a fixer, or dispatch the task again |
 | `task-blocked` | The claim reported the task as `blocked` | Remove the block. If a deviation named the task, the receipt can carry `designRevision` (below) |

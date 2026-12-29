@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemitCapsuleV1 } from '../../src/contract/capsule/remit-capsule.js';
 import * as checkTables from '../../src/verbs/settle/check-tables.js';
+import * as integrationAttempts from '../../src/verbs/settle/integration-attempts.js';
 import * as integrationChecks from '../../src/verbs/settle/decision-file-checks.js';
 import { compareCheckTables } from '../../src/verbs/settle/check-tables.js';
 import { dispatch as testgen } from '../../src/testgen/contract/operations.js';
@@ -16,6 +17,7 @@ import type { DesignDecision } from '../../src/workflow/design-record/schema.js'
 import {
   STREAM,
   baseValidCapsule,
+  bundleOf,
   closeStore,
   openSeededStore,
   passingClaim,
@@ -141,6 +143,27 @@ describe('a decision check at settle', () => {
     await commitEmitted(emittedTest(), 100);
     const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-red', claims: [passingClaim()] }));
     expect(receipt.findings).toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('Decision D-badge failed') })]));
+    expect(receipt.acceptedTasks).toEqual([]);
+    expect(receipt.unresolved).toEqual([expect.objectContaining({ taskId: 'task-verify', cause: 'verification-failed' })]);
+  });
+
+  /** A red suite keeps the task accepted, and the settlement records its passing decision check for later workflows. */
+  it('Settle_RedSuiteWithAPassingDecisionCheck_KeepsTheTaskAndItsCheck', async () => {
+    await commitEmitted(emittedTest());
+    const attempt = integrationAttempts.runIntegrationAttempt;
+    const red = vi.spyOn(integrationAttempts, 'runIntegrationAttempt').mockImplementationOnce(async request => {
+      const result = await attempt(request);
+      if (result.outcome.kind !== 'passed') throw new Error('the fixture suite must pass');
+      return { ...result, outcome: { kind: 'failed', evidenceDigest: result.outcome.evidenceDigest, message: 'one unrelated test failed' } };
+    });
+    try {
+      const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: VERSION, batchId: 'batch-red-suite', claims: [passingClaim()] }));
+      expect(receipt).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['task-verify'],
+        findings: [{ kind: 'integration-failed', message: expect.stringContaining('one unrelated test failed') }] });
+      expect((await bundleOf(receipt)).checkedDecisions).toEqual([expect.objectContaining({ taskId: 'task-verify', decisionId: 'D-badge' })]);
+    } finally {
+      red.mockRestore();
+    }
   });
 
   it('compares the tables of two checks in the same file independently', () => {
