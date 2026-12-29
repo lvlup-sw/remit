@@ -22,6 +22,8 @@ export const OnboardOutputSchema = z.object({
   greenfield: z.boolean(),
   /** True for a dry run: a plan only, with no writes and no events. */
   dryRun: z.boolean(),
+  /** Set only on a dry run. It tells the dispatcher that the run owes no event. */
+  idempotent: z.literal(true).optional(),
   /** The reconcile plan, which is the structured doctor diff. */
   plan: ReconcilePlanSchema,
   /** The apply result. It is absent on a dry run. */

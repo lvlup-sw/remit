@@ -91,4 +91,25 @@ describe('remit onboard --runtime claude (process-fidelity smoke)', () => {
     },
     ONBOARD_TIMEOUT_MS * 2 + 10_000,
   );
+
+  /** A preview exits 0 with the plan on stdout, and it changes no file of the repository. */
+  it(
+    'onboard_dryRun_returnsThePlanAndChangesNoFile',
+    async () => {
+      await withHermeticEnv(async (env) => {
+        const before = await fs.readdir(env.gitDir);
+        const result = await runCli({
+          args: ['onboard', '--runtime', 'codex', '--dry-run', '--json'],
+          env: { HOME: env.homeDir, NON_INTERACTIVE: '1', CI: 'true' },
+          cwd: env.gitDir,
+          timeout: ONBOARD_TIMEOUT_MS,
+        });
+
+        expect(result.exitCode, `dry run exit ${result.exitCode}; stderr=${result.stderr.slice(0, 800)}`).toBe(0);
+        expect(JSON.parse(result.stdout)).toMatchObject({ success: true, data: { dryRun: true, plan: {} } });
+        expect(await fs.readdir(env.gitDir)).toEqual(before);
+      });
+    },
+    ONBOARD_TIMEOUT_MS + 10_000,
+  );
 });

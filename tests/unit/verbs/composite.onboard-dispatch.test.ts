@@ -8,13 +8,16 @@
  * hide a missing branch. It uses an isolated on-disk EventStore and `dryRun: true`.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 import { EventStore } from '../../../src/events/store.js';
-import type { DispatchContext } from '../../../src/dispatch/core/dispatch.js';
+import { dispatch, type DispatchContext } from '../../../src/dispatch/core/dispatch.js';
+import { deriveLocalOperatorIdentity } from '../../../src/dispatch/caller-identity.js';
+import { ONBOARD_STREAM_ID } from '../../../src/dispatch/core/infra-streams.js';
+import type { WorkflowEvent } from '../../../src/events/schemas.js';
 import { handleOrchestrate } from '../../../src/verbs/composite.js';
 import { rmrfAsync } from '../../../tools/test-helpers/temp-dir.js';
 
@@ -95,5 +98,52 @@ describe('handleOrchestrate — onboard dispatch (RF-1 #1510)', () => {
       (e) => e.type === 'onboard.requested' || e.type === 'onboard.executed',
     );
     expect(onboardEvents).toHaveLength(0);
+  });
+});
+
+describe('dispatch — onboard emission contract', () => {
+  let fx: Fixture;
+  let trusted: DispatchContext;
+
+  beforeEach(async () => {
+    fx = await createFixture();
+    vi.stubEnv('HOME', fx.base);
+    trusted = { ...fx.ctx, callerIdentity: deriveLocalOperatorIdentity(fx.ctx.stateDir) };
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    await rmrfAsync(fx.base).catch(() => {});
+  });
+
+  it('returns the preview of a dry run under block enforcement and writes nothing', async () => {
+    const before = await readdir(fx.repoRoot);
+    const result = await dispatch('onboard', { action: 'onboard', runtime: ['codex'], dryRun: true }, trusted);
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(result.data).toMatchObject({ dryRun: true, plan: { steps: expect.any(Array) } });
+    expect(await readdir(fx.repoRoot)).toEqual(before);
+    expect(await fx.ctx.eventStore.query(ONBOARD_STREAM_ID)).toEqual([]);
+  });
+
+  it('records the requested and executed events of a real run in order', async () => {
+    const result = await dispatch('onboard', { action: 'onboard', runtime: ['codex'] }, trusted);
+
+    expect(['EMISSION_CONTRACT_VIOLATED', 'ENSURE_CONTRACT_VIOLATED']).not.toContain(result.error?.code);
+    expect((await fx.ctx.eventStore.query(ONBOARD_STREAM_ID)).map((event) => event.type))
+      .toEqual(['onboard.requested', 'onboard.executed']);
+    expect(await readdir(fx.repoRoot)).toContain('AGENTS.md');
+  });
+
+  it('refuses a real run whose requested event did not land', async () => {
+    vi.spyOn(fx.ctx.eventStore, 'append').mockResolvedValue({
+      streamId: ONBOARD_STREAM_ID, sequence: 1, type: 'onboard.requested', timestamp: '2026-01-01T00:00:00.000Z',
+    } as WorkflowEvent);
+    const result = await dispatch('onboard', { action: 'onboard', runtime: ['codex'] }, trusted);
+
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe('EMISSION_CONTRACT_VIOLATED');
   });
 });
