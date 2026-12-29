@@ -1,3 +1,6 @@
+/**
+ * @oracle-sources: ../../../src/install/install-identity.ts, the fixed release identity below with independently calculated SHA-256 digests
+ */
 import { describe, it, expect } from 'vitest';
 import {
   buildInstallIdentity,
@@ -71,10 +74,18 @@ const BASE_RAW: RawInstallInputs = {
   cacheEntries: [{ path: 'index.json', content: '{}' }],
 };
 
+/** Each digest covers the UTF-8 bytes of one path and its contents, each followed by a NUL byte. */
+const EXPECTED_IDENTITY = {
+  binary: { version: '2.12.0', digest: 'sha256:873b879d716fd05adc2ed4720e10620a12df9881b2c343f4d64bc1c1afda1678' },
+  skill: { digest: 'sha256:8e3402d6a6b7b96b98fa72fa1a5fac5dcbd3bf3decc9325c10113131d266854f' },
+  schema: { version: 6 },
+  cache: { location: '/home/u/.remit/cache', digest: 'sha256:34c7e0225216a57abf9e696f1def6c662b653cace9145ac3c3ca49cfdf02ca20' },
+};
+
 describe('buildInstallIdentity', () => {
   it('keeps older signed fields intact without adding them to new releases', () => {
     const current = buildInstallIdentity(BASE_RAW);
-    expect(Object.keys(current).sort()).toEqual(['binary', 'cache', 'schema', 'skill']);
+    expect(current).toStrictEqual(EXPECTED_IDENTITY);
     const prior = { ...current, legacy: { manifestDigest: digestText('prior release') } };
     expect(InstallIdentitySchema.parse(prior)).toEqual(prior);
   });

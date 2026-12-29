@@ -356,8 +356,8 @@ export const LAYER_ALLOWED_IMPORTS: readonly LayerAllowance[] = Object.freeze([
   ),
   allowance(
     'lifecycle',
-    ['config', 'runtime', 'utils'],
-    'Runtime version, verification command and receipt verifier entry points. The verifier uses the canonical JSON and row hash leaves.',
+    ['config', 'utils'],
+    'Verification command and receipt verifier entry points. The verifier uses the canonical JSON and row hash leaves.',
   ),
   allowance(
     ROOT_LAYER,
@@ -423,17 +423,10 @@ export const LAYER_ALLOWED_IMPORTS: readonly LayerAllowance[] = Object.freeze([
     'dispatch',
     [
       ROOT_LAYER, 'adapters', 'adapters/cli', 'config', 'contract', 'events',
-      'install', 'projections', 'registry', 'runtime', 'storage',
+      'projections', 'registry', 'runtime', 'storage',
       'utils', 'verbs', 'workflow',
     ],
-    'The dispatch core — 15 targets after the nested CLI adapter split out of the parent facade and the ' +
-      'action contract took up residence under `registry/`, which dispatch reads to decide admission. ' +
-      'It is the hub, so breadth is expected; the row exists so the breadth stops growing silently. ' +
-      'The `utils` edge is the store-path resolver: the chokepoint refuses a mutation whose resolved ' +
-      'event store diverges from the other surface\'s, and the resolution cascade it consults is a ' +
-      'foundation leaf that imports no first-party directory. Every other core layer already reaches ' +
-      'it; dispatch was the last one that did not, and this row records the edge rather than hiding ' +
-      'it by rehoming path resolution somewhere it does not belong.',
+    'Dispatch reads the registry for admission and checks the resolved store path before it permits a mutation.',
   ),
   allowance(
     'verbs',
