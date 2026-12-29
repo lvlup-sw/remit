@@ -4,18 +4,17 @@
 
 import type { CheckResult } from '../schema.js';
 import type { DoctorProbes } from '../probes.js';
-import { PLUGIN_MODE_ENV_KEYS, STORE_LOCATION_ENV_KEYS } from '../../../utils/paths.js';
+import { STORE_LOCATION_ENV_KEYS } from '../../../utils/paths.js';
 
 /**
  * The `REMIT_*` names that the source reads from the environment.
  * A missing name makes `doctor` tell the operator to remove a supported variable.
- * The store keys and the plugin-mode keys come from the lists of the path resolvers, so the two cannot drift.
+ * The store keys come from the lists of the path resolvers, so the two cannot drift.
  * Keep the literal names sorted, so that a duplicate is easy to see.
  */
 const KNOWN: ReadonlySet<string> = new Set([
-  ...[...Object.values(STORE_LOCATION_ENV_KEYS), ...PLUGIN_MODE_ENV_KEYS].filter((key) => key.startsWith('REMIT_')),
+  ...Object.values(STORE_LOCATION_ENV_KEYS).filter((key) => key.startsWith('REMIT_')),
   'REMIT_ALLOW_STORE_DIVERGENCE',
-  'REMIT_BUILD_RELEASE_TAG',
   'REMIT_BUILD_VERSION',
   'REMIT_CLI',
   'REMIT_CLI_ENVELOPE',
@@ -30,7 +29,6 @@ const KNOWN: ReadonlySet<string> = new Set([
   'REMIT_OVERRIDE_EXPECTED_JSON',
   'REMIT_PERTURB_CASE_INDEX',
   'REMIT_PERTURB_PROPERTY_REF',
-  'REMIT_PLUGIN_TARGETS',
   'REMIT_PROJECT_ROOT',
   'REMIT_RUNTIMES_FROM_DISK',
   'REMIT_SNAPSHOT_INTERVAL',

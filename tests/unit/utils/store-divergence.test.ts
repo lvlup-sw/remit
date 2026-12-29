@@ -1,6 +1,6 @@
 /**
  * A store divergence must not be silent on the write path.
- * With no pinned store, the CLI resolves `~/.remit/state` and the plugin resolves
+ * With no pinned store, the CLI resolves `~/.remit/state` and the previous resolves
  * `~/.claude/workflow-state`. So each standalone CLI call diverges, and divergence alone
  * cannot trigger a refusal. The split is active only when the other store exists.
  */
@@ -21,7 +21,7 @@ import {
 
 const HOME = '/home/u';
 const CLI_STORE = '/home/u/.remit/state/remit.db';
-const PLUGIN_STORE = '/home/u/.claude/workflow-state/remit.db';
+const PREVIOUS_STORE = '/home/u/.claude/workflow-state/remit.db';
 
 /** Existence oracle over an explicit set of paths, with no filesystem access. */
 function existing(...paths: readonly string[]): (p: string) => boolean {
@@ -67,19 +67,18 @@ describe('The ambient-cascade comparison holds on the real dispatch path', () =>
 
 describe('Active store divergence (#1839)', () => {
   /** A CLI call with an empty env diverges. While that holds, divergence alone cannot trigger the refusal. */
-  it('Divergence_IsTrueByDefault_ForAnyNonPluginCli', () => {
+  it('Divergence_IsTrueByDefault_ForAnyCli', () => {
     const bare = computeStorePathDivergence({ env: {}, homedir: HOME });
     expect(bare.diverges).toBe(true);
     expect(bare.cliPath).toBe(CLI_STORE);
-    expect(bare.pluginPath).toBe(PLUGIN_STORE);
+    expect(bare.previousPath).toBe(PREVIOUS_STORE);
   });
 
-  /** A standalone CLI user with no plugin store diverges, but no state splits. */
+  /** A standalone CLI user with no previous store diverges, but no state splits. */
   it('Divergence_OtherStoreAbsent_IsNotActive', () => {
     const d = detectActiveStoreDivergence({
       env: {},
       homedir: HOME,
-      pluginMode: false,
       storeExists: existing(CLI_STORE),
     });
     expect(d.diverges).toBe(true);
@@ -88,19 +87,18 @@ describe('Active store divergence (#1839)', () => {
   });
 
   /**
-   * The case: an agent runs the CLI from a Claude Code session with no plugin env,
-   * while the plugin store holds the workflow.
+   * The case: an agent runs the CLI from a Claude Code session without an override,
+   * while the previous store holds the workflow.
    */
   it('Divergence_OtherStoreExists_IsActive', () => {
     const d = detectActiveStoreDivergence({
       env: {},
       homedir: HOME,
-      pluginMode: false,
-      storeExists: existing(CLI_STORE, PLUGIN_STORE),
+      storeExists: existing(CLI_STORE, PREVIOUS_STORE),
     });
     expect(d.active).toBe(true);
     expect(d.activePath).toBe(CLI_STORE);
-    expect(d.otherPath).toBe(PLUGIN_STORE);
+    expect(d.otherPath).toBe(PREVIOUS_STORE);
   });
 
   /** `WORKFLOW_STATE_DIR` wins in both modes, so the two surfaces resolve one store. */
@@ -109,8 +107,7 @@ describe('Active store divergence (#1839)', () => {
     const d = detectActiveStoreDivergence({
       env: pinned,
       homedir: HOME,
-      pluginMode: false,
-      storeExists: existing(CLI_STORE, PLUGIN_STORE),
+      storeExists: existing(CLI_STORE, PREVIOUS_STORE),
     });
     expect(d.diverges).toBe(false);
     expect(d.active).toBe(false);
@@ -125,8 +122,7 @@ describe('Active store divergence (#1839)', () => {
     const d = detectActiveStoreDivergence({
       env: { [ALLOW_STORE_DIVERGENCE_ENV]: '1' },
       homedir: HOME,
-      pluginMode: false,
-      storeExists: existing(CLI_STORE, PLUGIN_STORE),
+      storeExists: existing(CLI_STORE, PREVIOUS_STORE),
     });
     expect(d.acknowledged).toBe(true);
     expect(d.active, 'an explicit opt-in must not be refused').toBe(false);
@@ -143,23 +139,11 @@ describe('Active store divergence (#1839)', () => {
       const d = detectActiveStoreDivergence({
         env: { [ALLOW_STORE_DIVERGENCE_ENV]: value },
         homedir: HOME,
-        pluginMode: false,
-        storeExists: existing(CLI_STORE, PLUGIN_STORE),
+        storeExists: existing(CLI_STORE, PREVIOUS_STORE),
       });
       expect(d.acknowledged, `"${value}" must not read as an opt-in`).toBe(false);
       expect(d.active, `"${value}" must leave the refusal armed`).toBe(true);
     }
-  });
-
-  it('Divergence_PluginEnvironmentKeepsTheCanonicalStore', () => {
-    const d = detectActiveStoreDivergence({
-      env: { CLAUDE_PLUGIN_ROOT: '/opt/plugin' },
-      homedir: HOME,
-      storeExists: existing(CLI_STORE, PLUGIN_STORE),
-    });
-    expect(d.activePath).toBe(CLI_STORE);
-    expect(d.otherPath).toBe(PLUGIN_STORE);
-    expect(d.active).toBe(true);
   });
 
   /** An operator needs both paths and both env vars to act on the message. */
@@ -167,8 +151,7 @@ describe('Active store divergence (#1839)', () => {
     const d = detectActiveStoreDivergence({
       env: {},
       homedir: HOME,
-      pluginMode: false,
-      storeExists: existing(CLI_STORE, PLUGIN_STORE),
+      storeExists: existing(CLI_STORE, PREVIOUS_STORE),
     });
     const message = describeStoreDivergence(d);
     expect(message).toBe('This state directory is from an older Remit. Remove it and start again.');

@@ -49,7 +49,7 @@ function generateStep(key = 'agent-mcp-registered'): PlanStep {
   };
 }
 
-function installStep(key = 'plugin-skill-hash-sync'): PlanStep {
+function installStep(key = 'skill-hash-sync'): PlanStep {
   return {
     kind: 'install',
     surface: 'cli-only',
@@ -236,7 +236,7 @@ describe('apply', () => {
       const result = await apply(plan, ctx);
 
       expect(installSpy).toHaveBeenCalledTimes(1);
-      expect(result.applied.map((s) => s.key)).toContain('plugin-skill-hash-sync');
+      expect(result.applied.map((s) => s.key)).toContain('skill-hash-sync');
       expect(result.advisories).toHaveLength(0);
     } finally {
       await cleanup(fx);

@@ -3,7 +3,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileAsync, isolatedSync } from '../../../tools/test-helpers/spawn.js';
-import { expandTilde, isClaudeCodePlugin, resolveStateDir, resolveTeamsDir, resolveTasksDir, resolveCacheDir, deriveRepoKey, resetRepoKeyMemo, resolveStorePath, computeStorePathDivergence, STORE_DB_FILENAME, lexicalRepoPath, normalizeRepoPath, PosixPathSchema } from '../../../src/utils/paths.js';
+import { expandTilde, resolveStateDir, resolveTeamsDir, resolveTasksDir, resolveCacheDir, deriveRepoKey, resetRepoKeyMemo, resolveStorePath, computeStorePathDivergence, STORE_DB_FILENAME, lexicalRepoPath, normalizeRepoPath, PosixPathSchema } from '../../../src/utils/paths.js';
 import { rmrf } from '../../../tools/test-helpers/temp-dir.js';
 
 describe('expandTilde', () => {
@@ -38,41 +38,10 @@ describe('expandTilde', () => {
   });
 });
 
-describe('isClaudeCodePlugin', () => {
-  beforeEach(() => {
-    vi.spyOn(os, 'homedir').mockReturnValue('/home/testuser');
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
-  });
-
-  it('returns true when CLAUDE_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '/some/path');
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '');
-    expect(isClaudeCodePlugin()).toBe(true);
-  });
-
-  it('returns true when REMIT_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '');
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '/some/path');
-    expect(isClaudeCodePlugin()).toBe(true);
-  });
-
-  it('returns false when no plugin root is set', () => {
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '');
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '');
-    expect(isClaudeCodePlugin()).toBe(false);
-  });
-});
-
 describe('resolveStateDir', () => {
   beforeEach(() => {
     vi.spyOn(os, 'homedir').mockReturnValue('/home/testuser');
     vi.stubEnv('WORKFLOW_STATE_DIR', '');
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '');
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '');
     vi.stubEnv('XDG_STATE_HOME', '');
   });
 
@@ -91,11 +60,6 @@ describe('resolveStateDir', () => {
     expect(resolveStateDir()).toBe('/home/testuser/my-state');
   });
 
-  it('keeps the canonical path when CLAUDE_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '/some/path');
-    expect(resolveStateDir()).toBe('/home/testuser/.remit/state');
-  });
-
   it('returns XDG path when XDG_STATE_HOME is set', () => {
     vi.stubEnv('XDG_STATE_HOME', '/home/testuser/.local/state');
     expect(resolveStateDir()).toBe('/home/testuser/.local/state/remit/state');
@@ -111,19 +75,12 @@ describe('resolveStateDir', () => {
     expect(resolveStateDir()).toBe('/home/testuser/.remit/state');
   });
 
-  it('prefers env var over plugin root', () => {
-    vi.stubEnv('WORKFLOW_STATE_DIR', '/custom/state');
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '/some/path');
-    expect(resolveStateDir()).toBe('/custom/state');
-  });
 });
 
 describe('resolveTeamsDir', () => {
   beforeEach(() => {
     vi.spyOn(os, 'homedir').mockReturnValue('/home/testuser');
     vi.stubEnv('REMIT_TEAMS_DIR', '');
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '');
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '');
     vi.stubEnv('XDG_STATE_HOME', '');
   });
 
@@ -135,16 +92,6 @@ describe('resolveTeamsDir', () => {
   it('returns env value when REMIT_TEAMS_DIR is set', () => {
     vi.stubEnv('REMIT_TEAMS_DIR', '/custom/teams');
     expect(resolveTeamsDir()).toBe('/custom/teams');
-  });
-
-  it('returns Claude path when CLAUDE_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '/some/path');
-    expect(resolveTeamsDir()).toBe('/home/testuser/.claude/teams');
-  });
-
-  it('returns Claude path when REMIT_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '/some/path');
-    expect(resolveTeamsDir()).toBe('/home/testuser/.claude/teams');
   });
 
   it('returns XDG path when XDG_STATE_HOME is set', () => {
@@ -161,8 +108,6 @@ describe('resolveTasksDir', () => {
   beforeEach(() => {
     vi.spyOn(os, 'homedir').mockReturnValue('/home/testuser');
     vi.stubEnv('REMIT_TASKS_DIR', '');
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '');
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '');
     vi.stubEnv('XDG_STATE_HOME', '');
   });
 
@@ -174,16 +119,6 @@ describe('resolveTasksDir', () => {
   it('returns env value when REMIT_TASKS_DIR is set', () => {
     vi.stubEnv('REMIT_TASKS_DIR', '/custom/tasks');
     expect(resolveTasksDir()).toBe('/custom/tasks');
-  });
-
-  it('returns Claude path when CLAUDE_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '/some/path');
-    expect(resolveTasksDir()).toBe('/home/testuser/.claude/tasks');
-  });
-
-  it('returns Claude path when REMIT_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '/some/path');
-    expect(resolveTasksDir()).toBe('/home/testuser/.claude/tasks');
   });
 
   it('returns XDG path when XDG_STATE_HOME is set', () => {
@@ -200,8 +135,6 @@ describe('resolveCacheDir', () => {
   beforeEach(() => {
     vi.spyOn(os, 'homedir').mockReturnValue('/home/testuser');
     vi.stubEnv('REMIT_CACHE_DIR', '');
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '');
-    vi.stubEnv('REMIT_PLUGIN_ROOT', '');
     vi.stubEnv('XDG_STATE_HOME', '');
   });
 
@@ -215,18 +148,13 @@ describe('resolveCacheDir', () => {
     expect(resolveCacheDir()).toBe('/custom/cache');
   });
 
-  it('returns Claude path when CLAUDE_PLUGIN_ROOT is set', () => {
-    vi.stubEnv('CLAUDE_PLUGIN_ROOT', '/some/path');
-    expect(resolveCacheDir()).toBe('/home/testuser/.claude/cache');
-  });
-
   it('returns default fallback when no env vars set', () => {
     expect(resolveCacheDir()).toBe('/home/testuser/.remit/cache');
   });
 
   it('honors injected env/homedir seams (DR-11)', () => {
     expect(
-      resolveCacheDir({ env: {}, homedir: '/injected/home', pluginMode: false }),
+      resolveCacheDir({ env: {}, homedir: '/injected/home' }),
     ).toBe('/injected/home/.remit/cache');
   });
 });
@@ -368,37 +296,26 @@ describe('deriveRepoKey', () => {
   });
 });
 
-/**
- * The CLI entry and the plugin MCP server must resolve the event store through one resolver.
- * The tests inject `env`, `homedir` and `pluginMode`, so they read neither `process.env`
- * nor the real home.
- */
-describe('resolveStorePath (shared CLI/plugin resolver)', () => {
+describe('resolveStorePath', () => {
   const HOME = '/home/testuser';
 
   it('composes the state-dir cascade with the single-source-of-truth filename', () => {
     expect(STORE_DB_FILENAME).toBe('remit.db');
-    const p = resolveStorePath({ env: {}, homedir: HOME, pluginMode: false });
+    const p = resolveStorePath({ env: {}, homedir: HOME });
     expect(p).toBe(`${HOME}/.remit/state/${STORE_DB_FILENAME}`);
     expect(p).toBe(
-      `${resolveStateDir({ env: {}, homedir: HOME, pluginMode: false })}/${STORE_DB_FILENAME}`,
+      `${resolveStateDir({ env: {}, homedir: HOME })}/${STORE_DB_FILENAME}`,
     );
   });
 
-  /**
-   * `WORKFLOW_STATE_DIR` wins in both modes, so it pins the CLI and the plugin to one store.
-   * The last assertion compares the two modes for a pinned directory with a leading `~`.
-   */
-  it('storePathResolution_CliAndPlugin_ResolveSameDefault', () => {
+  it('respects absolute and home-relative state overrides', () => {
     const env = { WORKFLOW_STATE_DIR: '/srv/shared-state' };
-    const cli = resolveStorePath({ env, homedir: HOME, pluginMode: false });
-    const plugin = resolveStorePath({ env, homedir: HOME, pluginMode: true });
-    expect(cli).toBe(plugin);
+    const cli = resolveStorePath({ env, homedir: HOME });
     expect(cli).toBe(`/srv/shared-state/${STORE_DB_FILENAME}`);
 
     const tildeEnv = { WORKFLOW_STATE_DIR: '~/shared-state' };
-    expect(resolveStorePath({ env: tildeEnv, homedir: HOME, pluginMode: false })).toBe(
-      resolveStorePath({ env: tildeEnv, homedir: HOME, pluginMode: true }),
+    expect(resolveStorePath({ env: tildeEnv, homedir: HOME })).toBe(
+      `${HOME}/shared-state/${STORE_DB_FILENAME}`,
     );
   });
 });
@@ -410,7 +327,7 @@ describe('computeStorePathDivergence (DR-11 B-5 detection core)', () => {
     const d = computeStorePathDivergence({ env: {}, homedir: HOME });
     expect(d.diverges).toBe(true);
     expect(d.cliPath).toBe(`${HOME}/.remit/state/${STORE_DB_FILENAME}`);
-    expect(d.pluginPath).toBe(`${HOME}/.claude/workflow-state/${STORE_DB_FILENAME}`);
+    expect(d.previousPath).toBe(`${HOME}/.claude/workflow-state/${STORE_DB_FILENAME}`);
   });
 
   it('reports NO divergence when WORKFLOW_STATE_DIR unifies both surfaces', () => {
@@ -419,7 +336,7 @@ describe('computeStorePathDivergence (DR-11 B-5 detection core)', () => {
       homedir: HOME,
     });
     expect(d.diverges).toBe(false);
-    expect(d.cliPath).toBe(d.pluginPath);
+    expect(d.cliPath).toBe(d.previousPath);
   });
 });
 

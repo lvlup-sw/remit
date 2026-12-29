@@ -77,7 +77,7 @@ const DOCTOR_CHECKS: ReadonlyArray<() => Promise<CheckResult>> = [
     durationMs: 0,
   }),
   async () => ({
-    category: 'plugin',
+    category: 'skills',
     name: 'parity-fail',
     status: 'Fail',
     message: 'deterministic fail',

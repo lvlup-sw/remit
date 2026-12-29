@@ -87,8 +87,8 @@ const CONFIG_FAIL: CheckResult = {
 
 /** A remediable cli-only install check → one `install` PlanStep. */
 const INSTALL_FAIL: CheckResult = {
-  category: 'plugin',
-  name: 'plugin-skill-hash-sync',
+  category: 'skills',
+  name: 'skill-hash-sync',
   status: 'Fail',
   message: 'skills bundle out of sync',
   fix: 'reinstall the skills bundle',

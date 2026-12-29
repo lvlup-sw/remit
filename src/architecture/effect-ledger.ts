@@ -683,7 +683,6 @@ const rule = (
 /**
  * The owner-name prefix of the second allowed process class: the install-time owners.
  * The probes detect runtimes, check prerequisites and guard derived trees against drift.
- * The class also holds the `npx skills add` fallback of the skills installer, which no production caller reaches.
  * They are not settle checks, so the ledger names them apart from the governor process owners.
  */
 export const INSTALL_PROBE_OWNER_PREFIX = 'install-probe:';
@@ -777,14 +776,6 @@ function registerLedger(): readonly EffectOwnershipRule[] {
       `${INSTALL_PROBE_OWNER_PREFIX}host-plugin-install`,
       'idempotent: the host CLI checks user-scoped registration before installing the verified marketplace plugin',
       'retry: completed hosts keep their registration when another host needs a retry',
-    ),
-    rule(
-      'process',
-      'install/install-skills.ts',
-      `${INSTALL_PROBE_OWNER_PREFIX}npx-skills-fallback`,
-      'not idempotent: spawnCommand starts npx skills add --copy only when the caller does not set localSourceOnly; ' +
-        'the onboard bridge always sets it, so no production caller reaches the branch',
-      'none: a non-zero exit throws InstallSkillsError, and a re-run copies the skills again',
     ),
     rule(
       'process',
@@ -892,7 +883,6 @@ function registerLedger(): readonly EffectOwnershipRule[] {
     ),
     rule('filesystem', 'dispatch/core/', 'core-fs', 'read-only bootstrap/context', 'none'),
     rule('filesystem', 'utils/', 'utils-fs', 'pure fs helpers; caller owns idempotency', 'caller-owned'),
-    rule('filesystem', 'runtime/lib/', 'lib-fs', 'pure fs helpers; caller owns idempotency', 'caller-owned'),
     rule('filesystem', 'runtime/agents/', 'agents-fs', 'agent definition reads; read-only', 'none'),
     rule('filesystem', 'runtime/', 'runtime-fs', 'runtime resource reads; read-only', 'none'),
     rule('filesystem', 'adapters/', 'adapters-fs', 'adapter io; caller owns idempotency', 'caller-owned'),
@@ -908,9 +898,9 @@ function registerLedger(): readonly EffectOwnershipRule[] {
     rule(
       'filesystem',
       'install/',
-      'install-identity-fs',
-      'identity collection is read-only; the TOFU lock write is a whole-file replacement',
-      'a failed lock write leaves the previous recorded identity intact',
+      'install-fs',
+      'rendered resources are read locally and the installer records the copied content hashes',
+      'retry the local copy after correcting the source or destination',
     ),
     rule(
       'filesystem',

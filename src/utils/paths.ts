@@ -208,39 +208,17 @@ export function expandTilde(p: string, home: string = os.homedir()): string {
 }
 
 /**
- * The environment keys that turn on plugin mode. A child process that must not select the plugin store gets none of them.
- */
-export const PLUGIN_MODE_ENV_KEYS: readonly string[] = ['CLAUDE_PLUGIN_ROOT', 'REMIT_PLUGIN_ROOT'];
-
-/**
- * True when the process runs as a Claude Code plugin, which a key of
- * {@link PLUGIN_MODE_ENV_KEYS} signals. `env` defaults to the live `process.env`.
- */
-export function isClaudeCodePlugin(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
-  return !!(env.CLAUDE_PLUGIN_ROOT || env.REMIT_PLUGIN_ROOT);
-}
-
-/**
  * Injectable inputs for state-dir and store-path resolution.
- *
- * Production leaves every field unset, so the CLI and the plugin MCP server share
- * one resolver over live process state. The `store-path-divergence` doctor check
- * injects them to compute the path that each surface resolves on this machine,
- * without changes to `process.env`.
  */
 export interface StorePathResolutionInputs {
   /** Environment snapshot. Default: live `process.env`. */
   readonly env?: Readonly<Record<string, string | undefined>>;
-  /** Claude Code plugin mode. Default: {@link isClaudeCodePlugin} over `env`. */
-  readonly pluginMode?: boolean;
   /** Home directory. Default: `os.homedir()`. */
   readonly homedir?: string;
 }
 
 /** A store location that an environment key can set. */
-export type StoreLocation = 'state' | 'teams' | 'tasks' | 'cache' | 'installIdentity';
+export type StoreLocation = 'state' | 'teams' | 'tasks' | 'cache';
 
 /**
  * The environment key of each store location. Each store resolver of this file reads its key from this record.
@@ -253,7 +231,6 @@ export const STORE_LOCATION_ENV_KEYS: Readonly<Record<StoreLocation, string>> = 
   teams: 'REMIT_TEAMS_DIR',
   tasks: 'REMIT_TASKS_DIR',
   cache: 'REMIT_CACHE_DIR',
-  installIdentity: 'REMIT_INSTALL_STATE_DIR',
 };
 
 export function installationRoot(env: Readonly<NodeJS.ProcessEnv>, home: string): string {
@@ -265,30 +242,23 @@ export function installationRoot(env: Readonly<NodeJS.ProcessEnv>, home: string)
 /**
  * Resolve a directory with this precedence:
  *   1. The explicit env var, with `~` expanded.
- *   2. Plugin mode: `~/.claude/<claudeSubdir>`.
- *   3. `XDG_STATE_HOME`: `$XDG_STATE_HOME/remit/<remitSubdir>`, with `~` expanded.
- *   4. Default: `~/.remit/<remitSubdir>`.
+ *   2. `XDG_STATE_HOME`: `$XDG_STATE_HOME/remit/<remitSubdir>`, with `~` expanded.
+ *   3. Default: `~/.remit/<remitSubdir>`.
  *
  * Without the expansion, `XDG_STATE_HOME=~/state` opens a store relative to the cwd.
  * This is the only implementation of the precedence.
  */
 function resolveDir(
   envKey: string,
-  claudeSubdir: string,
   remitSubdir: string,
   inputs: StorePathResolutionInputs = {},
 ): string {
   const env = inputs.env ?? process.env;
   const home = inputs.homedir ?? os.homedir();
-  const pluginMode = inputs.pluginMode ?? isClaudeCodePlugin(env);
 
   const envValue = env[envKey];
   if (envValue) {
     return toPosix(expandTilde(envValue, home));
-  }
-
-  if (pluginMode) {
-    return toPosix(path.join(home, '.claude', claudeSubdir));
   }
 
   return toPosix(path.join(installationRoot(env, home), remitSubdir));
@@ -299,10 +269,10 @@ function resolveDir(
  * Env: `WORKFLOW_STATE_DIR` | XDG state home | Default: `~/.remit/state`
  */
 export function resolveStateDir(inputs?: StorePathResolutionInputs): string {
-  return resolveDir(STORE_LOCATION_ENV_KEYS.state, 'workflow-state', 'state', { ...inputs, pluginMode: false });
+  return resolveDir(STORE_LOCATION_ENV_KEYS.state, 'state', inputs);
 }
 
-/** The state directory of an older Remit plugin release. v3 refuses a store there with the removal message. */
+/** The state directory of an older Remit release. v3 refuses a store there with the removal message. */
 export function resolveOlderStateDir(inputs?: StorePathResolutionInputs): string {
   return toPosix(path.join(inputs?.homedir ?? os.homedir(), '.claude', 'workflow-state'));
 }
@@ -328,12 +298,7 @@ export const RUN_BUNDLE_DIRNAME = 'run-bundles';
  */
 export const EVIDENCE_ARTIFACT_DIRNAME = 'admission-evidence';
 
-/**
- * Resolve the absolute event-store database path. The CLI and the plugin MCP server
- * share this one resolver: the precedence of {@link resolveStateDir} plus
- * {@link STORE_DB_FILENAME}. `WORKFLOW_STATE_DIR` wins in plugin and non-plugin
- * mode, so setting it pins the CLI and the plugin to one store.
- */
+/** Resolve the canonical database path, including an explicit state directory override. */
 export function resolveStorePath(inputs?: StorePathResolutionInputs): string {
   return toPosix(path.join(resolveStateDir(inputs), STORE_DB_FILENAME));
 }
@@ -342,22 +307,22 @@ export function resolveStorePath(inputs?: StorePathResolutionInputs): string {
 export interface StorePathDivergence {
   /** Canonical database path for this invocation. */
   readonly cliPath: string;
-  /** Database path that previous plugin releases used. An explicit override collapses the candidates. */
-  readonly pluginPath: string;
+  /** Database path that previous releases used. An explicit override collapses the candidates. */
+  readonly previousPath: string;
   /** True when the two surfaces resolve DIFFERENT stores (state silently splits). */
   readonly diverges: boolean;
 }
 
 /** An explicit WORKFLOW_STATE_DIR selects one store and excludes the older-release candidate. */
 export function computeStorePathDivergence(
-  inputs?: Omit<StorePathResolutionInputs, 'pluginMode'>,
+  inputs?: StorePathResolutionInputs,
 ): StorePathDivergence {
   const env = inputs?.env ?? process.env;
   const cliPath = resolveStorePath(inputs);
-  const pluginPath = env[STORE_LOCATION_ENV_KEYS.state]
+  const previousPath = env[STORE_LOCATION_ENV_KEYS.state]
     ? cliPath
     : toPosix(path.join(resolveOlderStateDir(inputs), STORE_DB_FILENAME));
-  return { cliPath, pluginPath, diverges: cliPath !== pluginPath };
+  return { cliPath, previousPath, diverges: cliPath !== previousPath };
 }
 
 /** Env var by which an operator accepts a divergent store deliberately. */
@@ -389,10 +354,7 @@ export interface ActiveStoreDivergence extends StorePathDivergence {
 /**
  * Decide whether this process writes to a store that the other surface never reads.
  *
- * Divergence alone is not that condition. With `WORKFLOW_STATE_DIR` unset, the CLI
- * resolves `~/.remit/state` and the plugin resolves `~/.claude/workflow-state`.
- * Thus each standalone CLI call diverges, even for a user without the plugin. The
- * split is active only when the other store exists and the operator does not opt in.
+ * A split matters only when the previous store exists and the operator has not opted in.
  * An opt-in value of `0`, `false`, `no`, or `off` keeps the guard armed.
  */
 export function detectActiveStoreDivergence(
@@ -408,7 +370,7 @@ export function detectActiveStoreDivergence(
   });
 
   const activePath = base.cliPath;
-  const otherPath = base.pluginPath;
+  const otherPath = base.previousPath;
   const otherExists = base.diverges && exists(otherPath);
   const raw = (env[ALLOW_STORE_DIVERGENCE_ENV] ?? '').trim().toLowerCase();
   const acknowledged = raw !== '' && raw !== '0' && raw !== 'false' && raw !== 'no' && raw !== 'off';
@@ -435,45 +397,24 @@ export function describeStoreDivergence(_d: ActiveStoreDivergence): string {
 
 /**
  * Resolve the teams directory.
- * Env: `REMIT_TEAMS_DIR` | Claude: `~/.claude/teams` | Default: `~/.remit/teams`
+ * Env: `REMIT_TEAMS_DIR` | Default: `~/.remit/teams`
  */
 export function resolveTeamsDir(): string {
-  return resolveDir(STORE_LOCATION_ENV_KEYS.teams, 'teams', 'teams');
+  return resolveDir(STORE_LOCATION_ENV_KEYS.teams, 'teams');
 }
 
 /**
  * Resolve the tasks directory.
- * Env: `REMIT_TASKS_DIR` | Claude: `~/.claude/tasks` | Default: `~/.remit/tasks`
+ * Env: `REMIT_TASKS_DIR` | Default: `~/.remit/tasks`
  */
 export function resolveTasksDir(): string {
-  return resolveDir(STORE_LOCATION_ENV_KEYS.tasks, 'tasks', 'tasks');
+  return resolveDir(STORE_LOCATION_ENV_KEYS.tasks, 'tasks');
 }
 
 /**
- * Resolve the runtime cache directory. The install-identity gate tracks its
- * freshness and blocks a cache that an earlier install left after a binary upgrade.
- * Env: `REMIT_CACHE_DIR` | Claude: `~/.claude/cache` | Default: `~/.remit/cache`
+ * Resolve the runtime cache directory.
+ * Env: `REMIT_CACHE_DIR` | Default: `~/.remit/cache`
  */
 export function resolveCacheDir(inputs?: StorePathResolutionInputs): string {
-  return resolveDir(STORE_LOCATION_ENV_KEYS.cache, 'cache', 'cache', inputs);
-}
-
-/**
- * Resolve the directory of the recorded install-identity lock.
- *
- * This function does not use {@link resolveDir}. Install freshness is a property
- * of the installed binary, plugin, and cache. Thus the verdict must not change
- * with `WORKFLOW_STATE_DIR` or with the surface that asks. A lock in the event
- * store makes one install fresh in one store and stale in all others.
- */
-export function resolveInstallIdentityDir(
-  inputs?: Omit<StorePathResolutionInputs, 'pluginMode'>,
-): string {
-  const env = inputs?.env ?? process.env;
-  const home = inputs?.homedir ?? os.homedir();
-
-  const explicit = env[STORE_LOCATION_ENV_KEYS.installIdentity];
-  if (explicit) return toPosix(expandTilde(explicit, home));
-
-  return toPosix(path.join(installationRoot(env, home), 'install'));
+  return resolveDir(STORE_LOCATION_ENV_KEYS.cache, 'cache', inputs);
 }

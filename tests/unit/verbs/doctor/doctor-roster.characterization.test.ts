@@ -34,10 +34,8 @@ const PINNED_ROSTER: ReadonlyArray<{
   { category: 'vcs', name: 'delivery-outgoing' },
   { category: 'agent', name: 'agent-config-valid' },
   { category: 'agent', name: 'onramp-block-drift' },
-  { category: 'plugin', name: 'stale-skill-dirs' },
-  { category: 'plugin', name: 'plugin-skill-hash-sync' },
-  { category: 'plugin', name: 'plugin-version-match' },
-  { category: 'plugin', name: 'install-freshness' },
+  { category: 'skills', name: 'stale-skill-dirs' },
+  { category: 'skills', name: 'skill-hash-sync' },
   { category: 'invariants', name: 'invariants-catalog' },
   { category: 'verification', name: 'verification-toolchain' },
 ];
@@ -83,10 +81,6 @@ function benignProbes(): DoctorProbes {
     runtime: { nodeVersion: process.version },
     stateDir: '/tmp/doctor-roster-characterization',
     skills: { guardStatus: async () => ({ inSync: true }) },
-    plugin: {
-      installedVersion: async () => null,
-      runningVersion: async () => null,
-    },
     invariants: { resolve: async () => ({ configured: false, warnings: [] }) },
     verificationToolchain: {
       resolve: async () => ({
@@ -123,12 +117,12 @@ describe('doctor roster characterization (T0 baseline)', () => {
    * The test reads each identity off the result of the real check, not off a copied literal.
    * The schema check proves that each entry returns a valid `CheckResult`.
    */
-  it('DoctorRoster_CurrentBuild_ExactlyNineteenChecksWithStableNames', async () => {
-    expect(ALL_CHECKS).toHaveLength(16);
-    expect(PINNED_ROSTER).toHaveLength(16);
+  it('DoctorRoster_CurrentBuild_ExactlyFourteenChecksWithStableNames', async () => {
+    expect(ALL_CHECKS).toHaveLength(14);
+    expect(PINNED_ROSTER).toHaveLength(14);
 
     const results = await runRoster();
-    expect(results).toHaveLength(16);
+    expect(results).toHaveLength(14);
 
     const observedIdentity = results.map((r) => ({
       category: r.category,
@@ -137,7 +131,7 @@ describe('doctor roster characterization (T0 baseline)', () => {
     expect(observedIdentity).toEqual(PINNED_ROSTER);
 
     const observedNames = new Set(results.map((r) => r.name));
-    expect(observedNames.size).toBe(16);
+    expect(observedNames.size).toBe(14);
     for (const { name } of PINNED_ROSTER) {
       expect(observedNames.has(name)).toBe(true);
     }

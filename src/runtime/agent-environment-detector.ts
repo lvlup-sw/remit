@@ -109,8 +109,7 @@ async function probeRuntime(
   if (name === 'claude-code') {
     const probed = await probeJsonMcpConfig(fs, configPath);
     const stale = probed.hasEntry && isStaleBundleEntry(probed.entry, home);
-    const mcpRegistered =
-      !stale && (probed.hasEntry || (await probeRemitPluginInstall(fs, home, cwd)));
+    const mcpRegistered = !stale && probed.hasEntry;
     return {
       name,
       configPath,
@@ -174,8 +173,6 @@ async function probeRuntime(
  * That installer wrote only this file in that directory, and `remit mcp` supersedes it.
  * The rule does not read the file. Any other entry is a hand edit.
  *
- * The detector reports this entry as not registered, also when the remit plugin serves the project.
- * The Claude Code writer replaces it without `forceOverwrite`, or removes it when the plugin serves the project.
  */
 export function isStaleBundleEntry(entry: unknown, home: string): boolean {
   if (typeof entry !== 'object' || entry === null) return false;
@@ -247,119 +244,6 @@ async function probeJsonMcpConfig(fs: DetectorFs, configPath: string): Promise<J
     };
   } catch {
     return { configPresent: true, configValid: false, hasEntry: false, hasReadOnlyEntry: false };
-  }
-}
-
-/**
- * Return `true` when an enabled `remit@*` plugin serves the project at `cwd`, and its manifest
- * declares `mcpServers.remit`. A marketplace install wires the MCP server in
- * `<installPath>/.claude-plugin/plugin.json`, not in `~/.claude.json`.
- * The probe needs positive evidence: an install record for this project, and a settings file that turns the plugin on.
- * Any read or parse failure gives `false`.
- */
-export async function probeRemitPluginInstall(
-  fs: DetectorFs,
-  home: string,
-  cwd: string,
-): Promise<boolean> {
-  const installedPluginsPath = toPosix(path.join(home, '.claude', 'plugins', 'installed_plugins.json'));
-  const parsed = await readJsonOrUndefined(fs, installedPluginsPath);
-  if (typeof parsed !== 'object' || parsed === null) return false;
-
-  const plugins = (parsed as { plugins?: unknown }).plugins;
-  if (typeof plugins !== 'object' || plugins === null) return false;
-
-  for (const [key, value] of Object.entries(plugins as Record<string, unknown>)) {
-    if (!key.startsWith('remit@')) continue;
-    if (!Array.isArray(value)) continue;
-    if (!(await pluginTurnedOn(fs, key, home, cwd))) continue;
-    for (const entry of value) {
-      if (typeof entry !== 'object' || entry === null) continue;
-      if (!installServesProject(entry, cwd)) continue;
-      const installPath = (entry as { installPath?: unknown }).installPath;
-      if (typeof installPath !== 'string') continue;
-      const manifestPath = toPosix(path.join(installPath, '.claude-plugin', 'plugin.json'));
-      if (await manifestWiresRemitMcp(fs, manifestPath)) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * True when one `installed_plugins.json` record serves the project at `cwd`.
- * A `user` or `managed` install serves every project. A `project` or `local` install serves only its `projectPath`.
- * A record with no scope or an unknown scope serves no project. The settings rule applies to each scope.
- */
-function installServesProject(entry: object, cwd: string): boolean {
-  const scope = 'scope' in entry ? entry.scope : undefined;
-  if (scope === 'user' || scope === 'managed') return true;
-  if (scope !== 'project' && scope !== 'local') return false;
-  const projectPath = 'projectPath' in entry ? entry.projectPath : undefined;
-  return typeof projectPath === 'string' && samePath(projectPath, cwd);
-}
-
-/** True when the two paths name the same directory after resolution, in POSIX form. */
-function samePath(a: string, b: string): boolean {
-  return toPosix(path.resolve(a)) === toPosix(path.resolve(b));
-}
-
-/**
- * True when the `enabledPlugins` setting turns on `pluginId` for the project at `cwd`.
- * The local settings file has the highest precedence, then the project file, then the user file.
- * The first file that names the plugin decides. Claude Code turns a plugin on for the value `true` or an array, and this rule does the same.
- * A plugin that no file names is off, because Claude Code does not load it.
- */
-async function pluginTurnedOn(fs: DetectorFs, pluginId: string, home: string, cwd: string): Promise<boolean> {
-  const settingsFiles = [
-    path.join(cwd, '.claude', 'settings.local.json'),
-    path.join(cwd, '.claude', 'settings.json'),
-    path.join(home, '.claude', 'settings.json'),
-  ];
-  for (const file of settingsFiles) {
-    const setting = enabledPluginSetting(await readJsonOrUndefined(fs, toPosix(file)), pluginId);
-    if (setting !== undefined) return setting === true || Array.isArray(setting);
-  }
-  return false;
-}
-
-/** The `enabledPlugins[pluginId]` value of one parsed settings file, or `undefined` when the file does not name the plugin. */
-function enabledPluginSetting(settings: unknown, pluginId: string): unknown {
-  if (typeof settings !== 'object' || settings === null || !('enabledPlugins' in settings)) return undefined;
-  const enabled = settings.enabledPlugins;
-  if (typeof enabled !== 'object' || enabled === null) return undefined;
-  const entries: ReadonlyArray<readonly [string, unknown]> = Object.entries(enabled);
-  return entries.find(([id]) => id === pluginId)?.[1];
-}
-
-/** Read and parse a JSON file. A missing file, a read error, or a parse error gives `undefined`. */
-async function readJsonOrUndefined(fs: DetectorFs, p: string): Promise<unknown> {
-  try {
-    const raw = await readOrNull(fs, p);
-    return raw === null ? undefined : JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
-async function manifestWiresRemitMcp(fs: DetectorFs, manifestPath: string): Promise<boolean> {
-  let raw: string | null;
-  try {
-    raw = await readOrNull(fs, manifestPath);
-  } catch {
-    return false;
-  }
-  if (raw === null) return false;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== 'object' || parsed === null) return false;
-    const mcpServers = (parsed as { mcpServers?: unknown }).mcpServers;
-    return (
-      typeof mcpServers === 'object' &&
-      mcpServers !== null &&
-      'remit' in (mcpServers as Record<string, unknown>)
-    );
-  } catch {
-    return false;
   }
 }
 

@@ -175,7 +175,6 @@ async function buildOne(target: Target, outdir: string = DEFAULT_OUTDIR): Promis
     banner: identityBanner(),
     define: {
       REMIT_BUILD_VERSION: JSON.stringify(version),
-      REMIT_BUILD_RELEASE_TAG: JSON.stringify(tag),
       REMIT_EMBEDDED_BINDING: JSON.stringify(readRenderedBinding(root)),
       COMPILED_SKILL_LIBRARY: JSON.stringify(JSON.stringify(readSkillLibrary(root))),
       COMPILED_TESTGEN_ASSET: JSON.stringify(JSON.stringify(asset)),

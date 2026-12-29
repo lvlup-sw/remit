@@ -16,7 +16,7 @@ export const doctorActions: readonly BuiltinToolAction[] = [
   contracted(
     {
       name: 'doctor',
-      description: 'Run remit environment diagnostics — checks across runtime, storage, VCS, agent config, plugin, env, and remote surfaces. Read-only by default; emits diagnostic.executed on completion. Pass --fix to repair reconcilable drift through the shared onboarding reconciler (the same apply onboard uses) — under --fix it emits onboard.requested then onboard.executed with trigger doctor-fix (NOT diagnostic.executed) and re-runs the checks to report residuals. Do not use --fix for a read-only diagnosis; omit it.',
+      description: 'Run remit environment diagnostics — checks across runtime, storage, VCS, agent config, skills, env, and remote surfaces. Read-only by default; emits diagnostic.executed on completion. Pass --fix to repair reconcilable drift through the shared onboarding reconciler (the same apply onboard uses) — under --fix it emits onboard.requested then onboard.executed with trigger doctor-fix (NOT diagnostic.executed) and re-runs the checks to report residuals. Do not use --fix for a read-only diagnosis; omit it.',
       schema: z.object({
         timeoutMs: z.number().int().positive().optional(),
         format: z.enum(['table', 'json']).optional(),

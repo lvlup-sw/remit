@@ -7,7 +7,7 @@
  * old-name directory that remains in the `.agents/skills` scopes. It gives Pass
  * when none remain and Warning with a `fix` when some remain.
  *
- * The category is `plugin`, so the reconciler routes the finding to the
+ * The category is `skills`, so the reconciler routes the finding to the
  * cli-only install step. A modified directory stays across re-runs, and the
  * operator removes it by hand.
  */
@@ -59,7 +59,7 @@ function scopeDirs(deps: StaleSkillDirsDeps): string[] {
  */
 export function checkStaleSkillDirs(deps: StaleSkillDirsDeps = {}): CheckResult {
   const start = Date.now();
-  const base = { category: 'plugin' as const, name: STALE_SKILL_DIRS_CHECK_NAME };
+  const base = { category: 'skills' as const, name: STALE_SKILL_DIRS_CHECK_NAME };
   const listDirs = deps.listDirs ?? defaultListDirs;
   const stale = new Set(RENAMED_AWAY_SKILL_DIRS);
 

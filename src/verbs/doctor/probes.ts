@@ -27,7 +27,6 @@ import { resolveVerificationRuntime } from '../../config/test-runtime-resolver.j
 import { resolveVerificationPolicy } from '../../workflow/verification-policy-resolver.js';
 import { resolveConfig, type ResolvedProjectConfig } from '../../config/resolve.js';
 import type { RiskTier } from '../../workflow/verification-policy.js';
-import { readRemitBuildFacts } from '../../install/install-skills.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -74,13 +73,6 @@ export interface DoctorSkills {
    * Must honor `signal` and finish within the probe budget.
    */
   guardStatus(signal?: AbortSignal): Promise<{ inSync: boolean; driftedPaths?: string[] }>;
-}
-
-export interface DoctorPlugin {
-  /** The version in the `package.json` of the installed plugin in the Claude Code plugin cache, or null. Computed per call. */
-  installedVersion(): Promise<string | null>;
-  /** The version in the nearest ancestor `package.json` of this module, or null when unreadable. */
-  runningVersion(): Promise<string | null>;
 }
 
 export interface DoctorInvariantsCatalog {
@@ -144,7 +136,6 @@ export interface DoctorProbes {
   readonly runtime: DoctorRuntime;
   readonly stateDir: string;
   readonly skills: DoctorSkills;
-  readonly plugin: DoctorPlugin;
   readonly invariants: DoctorInvariantsCatalog;
   readonly verificationToolchain: DoctorVerificationToolchain;
 }
@@ -188,9 +179,7 @@ const DEFAULT_GIT: DoctorGit = {
 /**
  * Returns the first directory, from `startDir` upward, that holds `marker`. It checks at most
  * eight directories, `startDir` included. `startDir` defaults to this module directory, which
- * finds the artifacts of the plugin. For a consumer artifact such as `.remit.yml`, pass
- * `process.cwd()`. In plugin mode the module is in the plugin cache, which has no consumer
- * ancestor.
+ * finds the build artifacts. For consumer files pass `process.cwd()`.
  */
 async function findRepoRoot(
   marker: string,
@@ -270,54 +259,6 @@ async function defaultSkillsGuardStatus(
   }
 
   return drifted.length === 0 ? { inSync: true } : { inSync: false, driftedPaths: drifted };
-}
-
-async function readPackageVersion(path: string): Promise<string | null> {
-  try {
-    const raw = await nodeFs.readFile(path, 'utf8');
-    const parsed = JSON.parse(raw) as { version?: unknown };
-    return typeof parsed.version === 'string' ? parsed.version : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Reads the plugin-cache version directories in descending numeric name order. Returns the first
- * string `version` from a `package.json`, or null.
- */
-async function defaultInstalledPluginVersion(): Promise<string | null> {
-  const home = process.env.HOME ?? process.env.USERPROFILE;
-  if (!home) return null;
-  const cacheRoot = join(home, '.claude', 'plugins', 'cache', 'lvlup-sw', 'remit');
-  let versions: string[];
-  try {
-    versions = (await nodeFs.readdir(cacheRoot, { withFileTypes: true }))
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name)
-      .sort((a, b) =>
-        b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' }),
-      );
-  } catch {
-    return null;
-  }
-  for (const v of versions) {
-    const pkg = await readPackageVersion(join(cacheRoot, v, 'package.json'));
-    if (pkg !== null) return pkg;
-  }
-  return null;
-}
-
-/**
- * The version of the running CLI. A compiled binary uses the version that the build inlined, so it does not depend on the current directory.
- * A run from source reads the `package.json` above the current directory.
- */
-async function defaultRunningVersion(): Promise<string | null> {
-  const built = readRemitBuildFacts().version;
-  if (built !== undefined) return built;
-  const root = await findRepoRoot('package.json');
-  if (root === null) return null;
-  return readPackageVersion(join(root, 'package.json'));
 }
 
 /**
@@ -478,10 +419,6 @@ export function buildProbes(ctx: DispatchContext): DoctorProbes {
     runtime: { nodeVersion: process.version },
     stateDir: ctx.stateDir,
     skills: { guardStatus: defaultSkillsGuardStatus },
-    plugin: {
-      installedVersion: defaultInstalledPluginVersion,
-      runningVersion: defaultRunningVersion,
-    },
     invariants: { resolve: (signal) => resolveInvariantsCatalog(signal) },
     verificationToolchain: {
       resolve: (signal) => resolveVerificationToolchain(signal),

@@ -34,10 +34,10 @@ describe('CheckResultSchema', () => {
 
   it('CheckResultSchema_SkippedWithoutReason_ThrowsValidationError', () => {
     const input = {
-      category: 'plugin',
-      name: 'plugin-version-match',
+      category: 'skills',
+      name: 'stale-skill-dirs',
       status: 'Skipped',
-      message: 'Plugin not installed locally.',
+      message: 'No local skills.',
       durationMs: 0,
     };
 

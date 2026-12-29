@@ -3,7 +3,7 @@
  *
  * `makeInstallStep` copies the skills bundle from a local source through the real `installSkills` seam.
  * It starts no process. A missing local source fails the step with a refusal, and the step never runs
- * `npx skills add` or the install command of the project.
+ * a download or the install command of the project.
  *
  * The hook has no surface guard. The core `apply` router calls `ctx.installStep` only on the
  * `cli` surface and gives an advisory on other surfaces.
@@ -98,7 +98,7 @@ function installPlanStep(): PlanStep {
   return {
     kind: 'install',
     surface: 'cli-only',
-    key: 'plugin-skill-hash-sync',
+    key: 'skill-hash-sync',
     description: 'reinstall the skills bundle',
   };
 }
@@ -129,8 +129,7 @@ async function seedSkillsSource(fx: Fixture): Promise<string> {
 describe('installStep (local skills copy)', () => {
   /**
    * A fake copy records its calls. The test sets `agent` to skip runtime detection, and a stub `registerMcp` writes no `~/.claude.json`.
-   * The local source gives a copy, and a missing source gives the refusal that names the plugin and `remit skills get`.
-   * The step forwards `localSourceOnly`, so `installSkills` never reaches `npx skills add`, and the repo gets no `node_modules`.
+   * The local source gives a copy, and a missing source gives the refusal that names `remit skills get <name>`.
    * A `PATH` with no programs makes a regression fail on a missing `npx`, and not install skills into the real home of the user.
    */
   it('Install_LocalCopyFastPath_MissingSourceRefusesWithNoProcess', async () => {
@@ -166,16 +165,6 @@ describe('installStep (local skills copy)', () => {
       expect(copyDir).toHaveBeenCalled();
       expect(nodeFs.existsSync(path.join(fx.repoRoot, 'node_modules'))).toBe(false);
 
-      const forwarded: { localSourceOnly?: boolean }[] = [];
-      await makeInstallStep({
-        ...deps,
-        resolveSkillsSource: () => undefined,
-        runSkillsInstall: async (opts) => {
-          forwarded.push(opts);
-        },
-      })(step, ctx);
-      expect(forwarded.map((o) => o.localSourceOnly)).toEqual([true]);
-
       const copyDir2 = vi.fn((_src: string, _dest: string) => {});
       const missingSourceStep = makeInstallStep({
         ...deps,
@@ -183,7 +172,7 @@ describe('installStep (local skills copy)', () => {
         copyDir: copyDir2,
       });
       await expect(missingSourceStep(step, ctx)).rejects.toThrow(
-        /No local skills source was found for runtime "claude"[\s\S]*Remit plugin[\s\S]*`remit skills get`/,
+        /No local skills source was found for runtime "claude"[\s\S]*`remit skills get <name>`/,
       );
       expect(copyDir2).not.toHaveBeenCalled();
       expect(nodeFs.existsSync(path.join(fx.repoRoot, 'node_modules'))).toBe(false);
@@ -244,16 +233,16 @@ describe('installStep (local skills copy)', () => {
     const fx = await createFixture();
     try {
       const INSTALL_FAIL: CheckResult = {
-        category: 'plugin',
-        name: 'plugin-skill-hash-sync',
+        category: 'skills',
+        name: 'skill-hash-sync',
         status: 'Fail',
         message: 'skills bundle out of sync',
         fix: 'reinstall the skills bundle',
         durationMs: 0,
       };
       const GREEN: CheckResult = {
-        category: 'plugin',
-        name: 'plugin-skill-hash-sync',
+        category: 'skills',
+        name: 'skill-hash-sync',
         status: 'Pass',
         message: 'skills bundle in sync',
         durationMs: 0,
@@ -290,7 +279,7 @@ describe('installStep (local skills copy)', () => {
         result: { applied: { key: string }[]; advisories: { surface: string }[] };
         verify: { residualBlocking: number };
       };
-      expect(cliData.result.applied.map((s) => s.key)).toContain('plugin-skill-hash-sync');
+      expect(cliData.result.applied.map((s) => s.key)).toContain('skill-hash-sync');
       expect(cliData.verify.residualBlocking).toBe(0);
 
       let phase2 = 0;
@@ -311,7 +300,7 @@ describe('installStep (local skills copy)', () => {
       const mcpData = mcpResult.data as {
         result: { applied: { key: string }[]; advisories: { surface: string; commands?: string[] }[] };
       };
-      expect(mcpData.result.applied.map((s) => s.key)).not.toContain('plugin-skill-hash-sync');
+      expect(mcpData.result.applied.map((s) => s.key)).not.toContain('skill-hash-sync');
       const advisorySurfaces = mcpData.result.advisories.map((a) => a.surface);
       expect(advisorySurfaces).toContain('cli-only');
     } finally {

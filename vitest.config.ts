@@ -1,13 +1,7 @@
 /**
  * Vitest configuration for the root suite and its tier projects.
- *
- * The vitest host mints `REMIT_TEST_RUN_ID` once, and every forked worker inherits it.
- * `tests/helpers/hermetic-install-identity.ts` names its per-run scratch state with it. A host pid
- * cannot name a run, because a later host can get the same pid and reuse stale scratch state. Tests
- * in workers also import this file, so the assignment uses `??=` and the inherited value wins.
  */
 import { defineConfig, configDefaults } from 'vitest/config';
-import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 /** The exclude list of every project. It is the vitest default list. */
@@ -36,8 +30,6 @@ export const FILE_BOUNDARY_RESET = './tests/helpers/reset-process-state.ts';
  */
 export const CLOSE_SQLITE = './tests/helpers/close-sqlite.ts';
 
-const HERMETIC_INSTALL_IDENTITY = './tests/helpers/hermetic-install-identity.ts';
-
 /**
  * The setup file that checks the `remit` binary on PATH before the first test. The `test:files` script builds the binary
  * of the working tree for each project with this setup. `tests/architecture/vitest-config.test.ts` checks that the script
@@ -54,8 +46,6 @@ export const PATH_BINARY_PREFLIGHT = './tests/helpers/global.ts';
  */
 export const WIN32_SPAWN_HEADROOM = process.platform === 'win32' ? 6 : 1;
 const tierTimeout = (linuxBudgetMs: number): number => linuxBudgetMs * WIN32_SPAWN_HEADROOM;
-
-process.env['REMIT_TEST_RUN_ID'] ??= `${Date.now().toString(36)}${randomBytes(4).toString('hex')}`;
 
 /**
  * Loaded by every project. It yields to the event loop before and after each
@@ -101,7 +91,7 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
-          setupFiles: [FILE_BOUNDARY_RESET, HERMETIC_INSTALL_IDENTITY, YIELD_BETWEEN_TESTS],
+          setupFiles: [FILE_BOUNDARY_RESET, YIELD_BETWEEN_TESTS],
           /**
            * Each root project states its own `testTimeout`. `tierTimeout` scales a Linux budget for
            * win32. The include leaves out `src/**`, because the `core` project collects those tests
@@ -174,7 +164,7 @@ export default defineConfig({
             'tools/test-helpers/**/*.test.ts',
           ],
           exclude: EXCLUDE,
-          setupFiles: [FILE_BOUNDARY_RESET, HERMETIC_INSTALL_IDENTITY, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
+          setupFiles: [FILE_BOUNDARY_RESET, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
         },
       },
       {
@@ -185,7 +175,6 @@ export default defineConfig({
           testTimeout: tierTimeout(15000),
           setupFiles: [
             FILE_BOUNDARY_RESET,
-            HERMETIC_INSTALL_IDENTITY,
             PATH_BINARY_PREFLIGHT,
             YIELD_BETWEEN_TESTS,
           ],
@@ -215,7 +204,7 @@ export default defineConfig({
            * root, so `poolOptions` is the project-level form.
            */
           poolOptions: { forks: { singleFork: true } },
-          setupFiles: [FILE_BOUNDARY_RESET, HERMETIC_INSTALL_IDENTITY, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
+          setupFiles: [FILE_BOUNDARY_RESET, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
         },
       },
       {
@@ -238,7 +227,7 @@ export default defineConfig({
            */
           name: 'acceptance',
           include: ['tests/acceptance/**/*.test.ts'],
-          setupFiles: [FILE_BOUNDARY_RESET, HERMETIC_INSTALL_IDENTITY, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
+          setupFiles: [FILE_BOUNDARY_RESET, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
           exclude: EXCLUDE,
           testTimeout: tierTimeout(120000),
         },
@@ -261,7 +250,7 @@ export default defineConfig({
           include: ['tools/conformance/src/**/*.test.ts'],
           exclude: EXCLUDE,
           testTimeout: tierTimeout(30000),
-          setupFiles: [FILE_BOUNDARY_RESET, HERMETIC_INSTALL_IDENTITY, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
+          setupFiles: [FILE_BOUNDARY_RESET, CLOSE_SQLITE, YIELD_BETWEEN_TESTS],
         },
       },
     ],

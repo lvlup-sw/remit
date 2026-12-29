@@ -34,7 +34,6 @@ async function cli(env: HermeticEnv, args: string[], stateDir = '') {
       HOME: env.homeDir,
       USERPROFILE: env.homeDir,
       XDG_STATE_HOME: '',
-      CLAUDE_PLUGIN_ROOT: '/old/plugin',
       WORKFLOW_STATE_DIR: stateDir,
       REMIT_ALLOW_STORE_DIVERGENCE: '',
     },

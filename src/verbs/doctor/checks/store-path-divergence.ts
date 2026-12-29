@@ -10,12 +10,12 @@ export async function storePathDivergence(
   const start = Date.now();
   const base = { category: 'storage' as const, name: 'store-path-divergence' };
 
-  const { cliPath, pluginPath, diverges } = computeStorePathDivergence({
+  const { cliPath, previousPath, diverges } = computeStorePathDivergence({
     env: probes.env,
   });
 
-  const previousDir = pathPosix.dirname(pluginPath);
-  const previousStore = diverges && (await exists(probes, pluginPath) || await exists(probes, pathPosix.join(previousDir, 'events.db')));
+  const previousDir = pathPosix.dirname(previousPath);
+  const previousStore = diverges && (await exists(probes, previousPath) || await exists(probes, pathPosix.join(previousDir, 'events.db')));
   if (!previousStore) {
     return {
       ...base,

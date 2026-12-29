@@ -5,7 +5,7 @@
  * It first removes stale skill directories from a skill rename, when provenance proves that Remit installed them.
  * Then it copies the skills bundle from a local source through `installSkills`.
  * It starts no process and makes no network call. It does not install the dependencies of the project.
- * When no local source has skills for the runtime, the step fails with a refusal that names the plugin and `remit skills get`.
+ * When no local source has skills for the runtime, the step fails with a refusal that names `remit skills get`.
  */
 
 import { createHash } from 'node:crypto';
@@ -92,8 +92,6 @@ export interface SkillsInstallOpts {
   readonly platform?: NodeJS.Platform;
   /** Remit version recorded in the provenance manifest. */
   readonly version?: string;
-  /** Always true from the onboard step, so `installSkills` refuses and never runs `npx skills add`. */
-  readonly localSourceOnly: true;
   /** Runs once a local skill set is found, before its copy. See `InstallSkillsOpts.beforeLocalCopy`. */
   readonly beforeLocalCopy?: () => void;
 }
@@ -126,7 +124,6 @@ async function defaultRunSkillsInstall(opts: SkillsInstallOpts): Promise<void> {
     ...(opts.projectRoot ? { projectRoot: opts.projectRoot } : {}),
     ...(opts.platform ? { platform: opts.platform } : {}),
     ...(opts.version ? { version: opts.version } : {}),
-    localSourceOnly: opts.localSourceOnly,
     ...(opts.beforeLocalCopy ? { beforeLocalCopy: opts.beforeLocalCopy } : {}),
   };
 
@@ -510,7 +507,6 @@ export function makeInstallStep(
       projectRoot: deps.projectRoot ?? ctx.repoRoot,
       ...(deps.platform ? { platform: deps.platform } : {}),
       ...(deps.version ? { version: deps.version } : {}),
-      localSourceOnly: true,
       beforeLocalCopy: () => reconcileSkillDirs(ctx),
     });
   };

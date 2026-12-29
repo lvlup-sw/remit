@@ -61,15 +61,14 @@ export function shouldLoadFromDisk(env = process.env) {
  *   Installer override (test injection). Defaults to `installSkills`.
  * @property {Partial<import('../install/install-skills.js').InstallSkillsOpts>} [installSkillsOpts]
  *   Extra `installSkills` options for the default installer. The onboard
- *   `installStep` passes its I/O hooks, its source overrides and
- *   `localSourceOnly` here, so it does not import `installSkills`. A custom
+ *   `installStep` passes its I/O hooks and source overrides here. A custom
  *   `installer` ignores them. A source field here wins over the resolution of the bridge.
  */
 
 /**
  * Runs the installer with the selected runtimes and the detected source trees. An injected
  * `skillsSource` or `aliasesSource` wins over detection. If no skills source is found,
- * `installSkills` refuses when `localSourceOnly` is set, and otherwise runs `npx skills add`.
+ * `installSkills` refuses the copy.
  * If no alias source is found, it skips the alias copy.
  *
  * @param {{ agent?: string }} opts

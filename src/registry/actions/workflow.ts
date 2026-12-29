@@ -24,7 +24,7 @@ export const workflowActions: readonly BuiltinToolAction[] = [
       /**
        * The friction channel from an agent to the runtime. It takes no `featureId` and writes to the
        * shared `meta/feedback` stream, so reports are queryable across workflows. The handler writes
-       * only to the local event store. `/remit:dogfood` reads the stream.
+       * only to the local event store.
        */
       name: 'feedback',
       description:

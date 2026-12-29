@@ -72,7 +72,6 @@ describe('env-variables', () => {
     const probes = makeStubProbes({
       env: {
         REMIT_LOG_LEVEL: 'debug',
-        REMIT_PLUGIN_ROOT: '/opt/remit',
         PATH: '/usr/bin',
       },
     });

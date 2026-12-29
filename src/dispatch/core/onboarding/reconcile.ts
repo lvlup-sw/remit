@@ -177,8 +177,7 @@ const CHECK_CLASSIFICATION: Readonly<Record<string, StepClassification>> = {
   'agent-config-valid': { kind: 'generate', surface: 'any' },
   /** The on-ramp block write. The writer writes `AGENTS.md` and the `CLAUDE.md` shim. */
   [BLOCK_DRIFT_CHECK_NAME]: { kind: 'generate', surface: 'any' },
-  'plugin-skill-hash-sync': { kind: 'install', surface: 'cli-only' },
-  'plugin-version-match': { kind: 'install', surface: 'cli-only' },
+  'skill-hash-sync': { kind: 'install', surface: 'cli-only' },
   'invariants-catalog': { kind: 'config', surface: 'any' },
 };
 
@@ -188,7 +187,7 @@ const CHECK_CLASSIFICATION: Readonly<Record<string, StepClassification>> = {
  */
 function classifyByCategory(category: CheckResult['category']): StepClassification {
   switch (category) {
-    case 'plugin':
+    case 'skills':
       return { kind: 'install', surface: 'cli-only' };
     case 'agent':
       return { kind: 'generate', surface: 'any' };
