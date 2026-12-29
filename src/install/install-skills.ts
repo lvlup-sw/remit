@@ -1,19 +1,8 @@
 /**
- * `installSkills()` is the programmatic entry point for `remit install-skills`.
- * It resolves the runtime map for the target agent, or detects the agent.
- * Then it copies the rendered skills from a local source tree, or it runs
- * `npx skills@1 add github:lvlup-sw/remit#v<version> --skill '*' --agent <id> -y -g --copy`.
- * The ref pins the skills to the release of this build, and `skills@1` pins the major version of the CLI.
- * A compiled binary that the build did not make at its release tag installs from the default branch.
- *
- * The upstream `skills` CLI selects skills and agents with `@clack/prompts`.
- * Without `--yes` and explicit `--skill` and `--agent` flags, a closed stdin gives
- * "no selection", and the command exits 0 with no files written.
- *
+ * Resolve the target agent and copy the local skill tree into its configured directories.
  * All side effects are injected, so unit tests do not touch the host system.
  */
 
-import type { SpawnOptions } from 'node:child_process';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -25,33 +14,16 @@ import {
   AMBIGUOUS_INTERACTIVE_QUESTION,
   ambiguousNonInteractiveNoticeMessage,
   ambiguousNonInteractiveThrowMessage,
-  childExitErrorMessage,
-  childExitRetryHeader,
   missingGenericFallbackMessage,
   missingLocalSkillsSourceMessage,
   noAgentDetectedFallbackMessage,
   unknownRuntimeMessage,
-  unpinnedSkillsSourceMessage,
-  type UnpinnedSkillsSourceCause,
 } from './install-skills-messages.js';
 import { atomicWriteFile } from '../utils/atomic-write.js';
-import { spawnCommand, type SpawnCommandDeps } from '../utils/process.js';
 
-/**
- * Result of the injected spawn function: the exit code, and stderr to show
- * as it is on failure.
- */
-export interface SpawnResult {
-  code: number;
-  stderr: string;
+function findRuntime(runtimes: RuntimeMap[], name: string): RuntimeMap | undefined {
+  return runtimes.find((runtime) => runtime.name === name);
 }
-
-/** Injectable spawn signature. The default wraps `child_process.spawn`. Tests inject a fake. */
-export type SpawnFn = (
-  cmd: string,
-  args: string[],
-  opts?: SpawnOptions,
-) => Promise<SpawnResult>;
 
 /**
  * Options and dependencies of `installSkills`. Each side effect is optional,
@@ -62,8 +34,6 @@ export interface InstallSkillsOpts {
   agent?: string;
   /** The set of known runtime maps (normally produced by `loadAllRuntimes`). */
   runtimes?: RuntimeMap[];
-  /** Injected spawn. The default wraps `child_process.spawn`. */
-  spawn?: SpawnFn;
   /** Where informational output goes. Default: `console.log`. */
   log?: (msg: string) => void;
   /** Where error output goes. Default: `console.error`. */
@@ -88,21 +58,9 @@ export interface InstallSkillsOpts {
   prompt?: (question: string, choices: string[]) => Promise<string>;
   /**
    * Path to the rendered skills tree, with one shared `standard/` subtree.
-   * When it gives a non-empty skill set, `installSkills()` copies
-   * the skills from local disk and does not run `npx skills add`. The upstream CLI installs only the
-   * repo root level, and its home-dir mapping does not match `skillsInstallPath`.
-   *
-   * `installSkills()` does not detect this path. A detection from the repo root finds
-   * `rendered/skills`, and then the tests of the spawn argv skip the spawn.
-   * The install-skills bridge passes `findSkillsSourceDir()`. Without it, the `npx skills add` path runs.
+   * The bridge passes the directory resolved by `findSkillsSourceDir()`.
    */
   skillsSource?: string;
-  /**
-   * When true, `installSkills()` copies from `skillsSource` only and never runs `npx skills add`.
-   * A missing or empty source then throws an `InstallSkillsError`.
-   * The onboard step sets it, so the onboard step starts no process and makes no network call.
-   */
-  localSourceOnly?: boolean;
   /**
    * Runs once a local skill set for the runtime is found, before the first copy.
    * The onboard step checks stale skill directories here, so a refused install leaves the installed skills unchanged.
@@ -148,26 +106,13 @@ export interface InstallSkillsOpts {
    * `process.cwd()`. Ignored for `scope: 'user'`.
    */
   projectRoot?: string;
-  /**
-   * Remit version for the provenance manifest and the git tag of `npx skills add`.
-   * Defaults to the version in `build`, then to {@link readDefaultRemitVersion}.
-   */
+  /** Remit version recorded in the provenance manifest. */
   version?: string;
-  /**
-   * The facts that a compiled build inlines, which decide if `npx skills add` pins the release tag.
-   * Defaults to {@link readRemitBuildFacts}. Tests inject them, so a result does not depend on how the test runs.
-   */
-  build?: RemitBuildFacts;
   /**
    * Override case-insensitive-filesystem detection for manifest directory-name
    * key folding. Defaults to a platform heuristic (see {@link defaultCaseInsensitiveFs}).
    */
   caseInsensitiveFs?: boolean;
-}
-
-/** Error with the non-zero exit code of the child process, so the CLI can exit with it. */
-export interface InstallSkillsError extends Error {
-  exitCode?: number;
 }
 
 /**
@@ -383,100 +328,6 @@ function printInstallSummary(
     log(`  Commands: ${commandsDest}`);
   }
   log(`Restart ${runtimeName} (or reload) to pick up new skills/commands.`);
-}
-
-/**
- * Make the default {@link SpawnFn}. It starts the child with {@link spawnCommand}, so on win32 the `npx`
- * shim launches through `cmd.exe`. It captures stderr for the caller, and it also copies stderr to the
- * real stderr so the user sees live output. Tests pass `deps` to plan a win32 launch on a POSIX host.
- */
-export function createDefaultSpawn(deps: SpawnCommandDeps = {}): SpawnFn {
-  return (cmd, args, opts) =>
-    new Promise<SpawnResult>((resolve, reject) => {
-      const child = spawnCommand(cmd, args, { stdio: ['inherit', 'inherit', 'pipe'], ...opts }, deps);
-      let stderr = '';
-      child.stderr?.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString('utf8');
-        process.stderr.write(chunk);
-      });
-      child.on('error', (err) => reject(err));
-      child.on('close', (code) => resolve({ code: code ?? 0, stderr }));
-    });
-}
-
-/** The {@link SpawnFn} that `installSkills` uses when the caller injects none. */
-const defaultSpawn: SpawnFn = createDefaultSpawn();
-
-/** Find a runtime by name, or return `undefined`. The caller decides what to do on a miss. */
-function findRuntime(runtimes: RuntimeMap[], name: string): RuntimeMap | undefined {
-  return runtimes.find((r) => r.name === name);
-}
-
-/**
- * Map a Remit runtime name to the agent id of the upstream `skills` CLI:
- * `claude` to `claude-code`, `copilot` to `github-copilot`, and `generic` to `universal`.
- * Other names pass through unchanged.
- */
-export function mapRuntimeToSkillsCliAgent(runtimeName: string): string {
-  switch (runtimeName) {
-    case 'claude':
-      return 'claude-code';
-    case 'copilot':
-      return 'github-copilot';
-    case 'generic':
-      return 'universal';
-    default:
-      return runtimeName;
-  }
-}
-
-/**
- * The form of an agent ID that `installSkills` passes to the `skills` CLI. A runtime name is caller
- * data. On win32 the `npx` launch goes through `cmd.exe`, which reads `&` or `|` in an argument as
- * a command separator.
- */
-const SKILLS_AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
-/** The repository that `npx skills add` installs the skills from. */
-const SKILLS_REPOSITORY = 'github:lvlup-sw/remit';
-
-/**
- * The package spec of the `skills` CLI for `npx`. npm reads the range `1` as `^1`, so a major
- * release of the CLI does not change the install. The spec has no `^`, which `cmd.exe` reads as an escape.
- */
-const SKILLS_CLI = 'skills@1';
-
-/**
- * The form of a release version that names a git tag. Each character is safe in a `cmd.exe` argument.
- */
-const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-
-/**
- * Why the source of `npx skills add` names no release tag, or `undefined` when it names the tag.
- * A version that is not of release form names no tag. A compiled build names the tag only when
- * the build ran at the tag `v<version>`, which its release define records.
- */
-function unpinnedSkillsSourceCause(version: string, build: RemitBuildFacts): UnpinnedSkillsSourceCause | undefined {
-  if (!RELEASE_VERSION.test(version)) return 'not-a-release-version';
-  if (build.version !== undefined && build.releaseTag !== `v${version}`) return 'not-a-release-build';
-  return undefined;
-}
-
-/**
- * The source that `npx skills add` installs from. The `skills` CLI reads the text after `#` as the ref,
- * and it clones with `--branch <ref>`. When the tag is not published, the clone and the install fail.
- *
- * A compiled build pins the tag `v<version>` only when it is a release build, which the release workflow makes at the tag.
- * The npm package ships the binaries that the release job builds at the tag, so they are release builds and pin their tag.
- * A build of an unreleased head carries the version of the last release, so it pins nothing.
- * Only a run from source has no version in `build`, so there a version of release form pins its tag.
- * A git checkout normally copies its local skills and does not reach this path.
- * Any other version, such as `unknown`, gives the repository with no ref, which is its default branch.
- */
-export function skillsInstallSource(version: string, build: RemitBuildFacts = {}): string {
-  return unpinnedSkillsSourceCause(version, build) === undefined
-    ? `${SKILLS_REPOSITORY}#v${version}`
-    : SKILLS_REPOSITORY;
 }
 
 /**
@@ -886,48 +737,17 @@ export function installManifestVouchesForDir(
  */
 declare const REMIT_BUILD_VERSION: string | undefined;
 
-/**
- * The release tag that `tools/release/build-binary.ts` inlines into the compiled binary with `--define`.
- * It is `v<version>` when the build ran at that tag, and empty when it did not. It is `undefined` from source.
- */
-declare const REMIT_BUILD_RELEASE_TAG: string | undefined;
-
-/** The facts that a compiled build inlines. From source, both fields are absent. */
-export interface RemitBuildFacts {
-  /** The version of the build, from `REMIT_BUILD_VERSION`. */
-  readonly version?: string;
-  /** The release tag of the build, from `REMIT_BUILD_RELEASE_TAG`. Empty when the build did not run at the tag. */
-  readonly releaseTag?: string;
-}
-
-/**
- * Read the facts that the build inlined. A compiled binary that has a version and no release tag
- * define is not a release build, so it does not pin the skills.
- */
-export function readRemitBuildFacts(): RemitBuildFacts {
-  const version =
-    typeof REMIT_BUILD_VERSION === 'string' && REMIT_BUILD_VERSION.length > 0
-      ? REMIT_BUILD_VERSION
-      : undefined;
-  const releaseTag = typeof REMIT_BUILD_RELEASE_TAG === 'string' ? REMIT_BUILD_RELEASE_TAG : undefined;
-  return {
-    ...(version !== undefined ? { version } : {}),
-    ...(releaseTag !== undefined ? { releaseTag } : {}),
-  };
-}
-
 let cachedRemitVersion: string | undefined;
 /**
- * Resolve the Remit version for the provenance manifest and the skills ref.
+ * Resolve the Remit version for the provenance manifest.
  * The compiled binary has no `package.json` on disk, so the version inlined at build time comes first.
  * From source, the version is the one in the root `package.json`.
  * Return `'unknown'` when neither is available. The result is cached after the first call.
  */
 export function readDefaultRemitVersion(): string {
   if (cachedRemitVersion !== undefined) return cachedRemitVersion;
-  const builtVersion = readRemitBuildFacts().version;
-  if (builtVersion !== undefined) {
-    cachedRemitVersion = builtVersion;
+  if (typeof REMIT_BUILD_VERSION === 'string' && REMIT_BUILD_VERSION.length > 0) {
+    cachedRemitVersion = REMIT_BUILD_VERSION;
     return cachedRemitVersion;
   }
   cachedRemitVersion = 'unknown';
@@ -950,16 +770,12 @@ export function readDefaultRemitVersion(): string {
  *      use `generic`. If detection is ambiguous, prompt, or throw in non-interactive mode.
  *   2. If `opts.skillsSource` has skills for the runtime, copy them to the native dir,
  *      place the canonical layout, and write the provenance manifest.
- *   3. If not, `opts.localSourceOnly` throws a refusal. Otherwise spawn `npx skills add --copy` from
- *      {@link skillsInstallSource}, because symlinks into the npm cache break when the cache is cleaned.
- *      A non-zero exit throws an `InstallSkillsError` with `exitCode`.
- *   4. Install command aliases and print the summary.
+ *   3. Refuse an absent or empty source without changing the destination.
  */
 export async function installSkills(opts: InstallSkillsOpts): Promise<void> {
   const runtimes = opts.runtimes ?? [];
   const log = opts.log ?? ((msg: string) => console.log(msg));
   const errLog = opts.errLog ?? ((msg: string) => console.error(msg));
-  const spawnChild = opts.spawn ?? defaultSpawn;
   const homeDirFn = opts.homeDir ?? (() => homedir());
   const isInteractive =
     opts.isInteractive ??
@@ -1052,61 +868,7 @@ export async function installSkills(opts: InstallSkillsOpts): Promise<void> {
     }
   }
 
-  if (opts.localSourceOnly === true) {
-    const refusal: InstallSkillsError = new Error(
-      missingLocalSkillsSourceMessage(runtime.name, skillsSource),
-    );
-    throw refusal;
-  }
-
-  const home = homeDirFn();
-  const skillsDest = expandTilde(runtime.skillsInstallPath, home);
-
-  const skillsAgentId = mapRuntimeToSkillsCliAgent(runtime.name);
-  if (!SKILLS_AGENT_ID.test(skillsAgentId)) {
-    throw new Error(
-      `install-skills: runtime name ${JSON.stringify(runtime.name)} is not a valid skills agent ID. ` +
-        'Use letters, digits, ".", "_" and "-" only.',
-    );
-  }
-  const build = opts.build ?? readRemitBuildFacts();
-  const releaseVersion = opts.version ?? build.version ?? readDefaultRemitVersion();
-  const source = skillsInstallSource(releaseVersion, build);
-  const unpinnedCause = unpinnedSkillsSourceCause(releaseVersion, build);
-  if (unpinnedCause !== undefined) log(unpinnedSkillsSourceMessage(releaseVersion, unpinnedCause));
-  const cmd = 'npx';
-  const args = [
-    '--yes',
-    SKILLS_CLI,
-    'add',
-    source,
-    '--skill',
-    '*',
-    '--agent',
-    skillsAgentId,
-    '-y',
-    '-g',
-    '--copy',
-  ];
-  const commandString = `${cmd} ${args.join(' ')}`;
-
-  log(`Running: ${commandString}`);
-
-  const result = await spawnChild(cmd, args, {
-    env: { ...process.env, FORCE_COLOR: '0', CI: 'true' },
-  });
-  if (result.code !== 0) {
-    if (result.stderr) errLog(result.stderr);
-    errLog(childExitRetryHeader(result.code));
-    errLog(`  ${commandString}`);
-    const error: InstallSkillsError = new Error(childExitErrorMessage(result.code));
-    error.exitCode = result.code;
-    throw error;
-  }
-
-
-  const commandsDest = installCommandAliases(runtime, opts, home, log);
-  printInstallSummary(log, skillsDest, commandsDest, runtime.name);
+  throw new Error(missingLocalSkillsSourceMessage(runtime.name, skillsSource));
 }
 
 /**

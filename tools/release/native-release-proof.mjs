@@ -125,8 +125,8 @@ async function install(target, version, directory, names, prior) {
       [(prior?.product ?? 'remit').toUpperCase() + '_INSTALL_DIR']: target.installDir,
     });
     const installer = windows
-      ? ['pwsh', ['-NoProfile', '-NonInteractive', '-File', prior?.installer ?? 'tools/release/get-remit.ps1', '-Version', 'v' + version, '-GithubActions', ...(prior ? [] : ['-CliOnly'])]]
-      : ['bash', [prior?.installer ?? 'tools/release/get-remit.sh', '--version', 'v' + version, '--github-actions', ...(prior ? [] : ['--cli-only'])]];
+      ? ['pwsh', ['-NoProfile', '-NonInteractive', '-File', prior?.installer ?? 'tools/release/get-remit.ps1', '-Version', 'v' + version, '-GithubActions']]
+      : ['bash', [prior?.installer ?? 'tools/release/get-remit.sh', '--version', 'v' + version, '--github-actions']];
     const stdout = await checked(installer[0], installer[1], { env });
     assert.match(stdout, /release manifest verified/i);
   });
@@ -161,13 +161,6 @@ async function installScenarios() {
   const source = path.join(candidate, helperName);
   assert.equal('sha256:' + await bytesHash(source), component.digest);
   await cp(source, helperAsset);
-  for (const target of [clean]) {
-    await cp(path.join(repo, 'rendered', 'skills'), path.join(target.packageRoot, 'rendered', 'skills'), { recursive: true });
-    await cp(path.join(repo, '.codex-plugin'), path.join(target.packageRoot, '.codex-plugin'), { recursive: true });
-    await cp(path.join(repo, '.claude-plugin'), path.join(target.packageRoot, '.claude-plugin'), { recursive: true });
-    await cp(path.join(repo, 'plugin.json'), path.join(target.packageRoot, 'plugin.json'));
-    await cp(path.join(repo, 'skills'), path.join(target.packageRoot, 'skills'), { recursive: true });
-  }
   console.log('Verified signed ' + nativeTarget + ' installs for ' + actualCommit + ', including repeated install and uninstall/reinstall');
 }
 
@@ -175,28 +168,15 @@ async function assertMissing(file) {
   await assert.rejects(() => readFile(file), { code: 'ENOENT' });
 }
 
-async function verifyPackagedRuntimes(target) {
-  const manifest = JSON.parse(await readFile(path.join(target.packageRoot, '.claude-plugin', 'plugin.json'), 'utf8'));
-  const portable = JSON.parse(await readFile(path.join(target.packageRoot, 'plugin.json'), 'utf8'));
-  const codex = JSON.parse(await readFile(path.join(target.packageRoot, '.codex-plugin', 'plugin.json'), 'utf8'));
-  for (const entry of [manifest, portable, codex]) {
-    assert.equal(Object.hasOwn(entry, 'hooks'), false);
-    assert.equal(Object.hasOwn(entry, 'mcpServers'), false);
-    assert.equal(entry.name, 'remit');
-    assert.equal(entry.version, candidateVersion);
-  }
-  for (const plugin of [manifest, codex]) assert.equal(plugin.skills, './skills/');
-  const stub = await readFile(path.join(target.packageRoot, 'skills', 'execute-capsule', 'SKILL.md'), 'utf8');
-  assert.match(stub, /remit skills get execute-capsule/);
-  assert.doesNotMatch(stub, /^(hooks|mcpServers):/m);
+async function verifyEmbeddedSkills(target) {
   const body = await checked(target.binary, ['skills', 'get', 'execute-capsule'], {
     env: environment(target), cwd: target.checkout,
   });
   assert.match(body, /settlement batch/);
-  const delegate = await readFile(path.join(target.packageRoot, 'rendered', 'skills', 'standard', 'execute-capsule', 'SKILL.md'), 'utf8');
-  assert.match(delegate, /settlement batch/);
-  assert.doesNotMatch(delegate, /^(hooks|mcpServers):/m);
-  const rehydrate = await readFile(path.join(target.packageRoot, 'rendered', 'skills', 'standard', 'decompose', 'SKILL.md'), 'utf8');
+  assert.doesNotMatch(body, /^(hooks|mcpServers):/m);
+  const rehydrate = await checked(target.binary, ['skills', 'get', 'decompose'], {
+    env: environment(target), cwd: target.checkout,
+  });
   assert.match(rehydrate, /^name: decompose/m);
 }
 
@@ -214,7 +194,7 @@ async function verifyInstalled() {
     const doctor = await call(target, ['doctor']);
     assert.equal(doctor.checks.find((check) => check.name === 'onramp-block-drift')?.status, 'Pass');
     assert.equal(doctor.checks.some((check) => check.name === 'retired-mcp-present' || check.name === 'retired-hooks-present'), false);
-    await verifyPackagedRuntimes(target);
+    await verifyEmbeddedSkills(target);
     for (const command of ['mcp', 'session-start', 'session-end', 'subagent-stop', 'verify-worktree-boundary']) {
       const result = await run(target.binary, [command], { env: environment(target), cwd: target.checkout });
       assert.notEqual(result.code, 0, 'Retired command must refuse: ' + command);

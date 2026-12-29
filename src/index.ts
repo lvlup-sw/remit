@@ -131,7 +131,7 @@ async function main() {
     return;
   }
 
-  if (firstArg === 'skills' || firstArg === 'testgen' || firstArg === 'plugin') {
+  if (firstArg === 'skills' || firstArg === 'testgen') {
     const { runComponentCommand } = await import('./adapters/cli/component-commands.js');
     process.exitCode = await runComponentCommand(firstArg, process.argv.slice(3));
     return;

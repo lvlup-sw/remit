@@ -73,8 +73,7 @@ describe('diff', () => {
       pass('runtime', 'node-version'),
       remediable('storage', 'state-dir'),
       remediable('agent', 'agent-config-valid'),
-      remediable('plugin', 'plugin-skill-hash-sync'),
-      skipped('plugin', 'plugin-version-match'),
+      remediable('skills', 'skill-hash-sync'),
     ];
 
     const plan = diff(DESIRED, actual);
@@ -85,14 +84,14 @@ describe('diff', () => {
 
     const byKey = new Map(plan.steps.map((s) => [s.key, s]));
     expect([...byKey.keys()].sort()).toEqual(
-      ['agent-config-valid', 'plugin-skill-hash-sync', 'state-dir'].sort(),
+      ['agent-config-valid', 'skill-hash-sync', 'state-dir'].sort(),
     );
 
     expect(byKey.get('state-dir')!.kind).toBe('config');
     expect(byKey.get('agent-config-valid')!.kind).toBe('generate');
-    expect(byKey.get('plugin-skill-hash-sync')!.kind).toBe('install');
+    expect(byKey.get('skill-hash-sync')!.kind).toBe('install');
 
-    expect(byKey.get('plugin-skill-hash-sync')!.surface).toBe('cli-only');
+    expect(byKey.get('skill-hash-sync')!.surface).toBe('cli-only');
     expect(byKey.get('state-dir')!.surface).toBe('any');
     expect(byKey.get('agent-config-valid')!.surface).toBe('any');
 
@@ -110,8 +109,7 @@ describe('diff', () => {
       pass('vcs', 'git-available'),
       pass('agent', 'agent-config-valid'),
       pass('agent', 'retired-mcp-present'),
-      pass('plugin', 'plugin-skill-hash-sync'),
-      pass('plugin', 'plugin-version-match'),
+      pass('skills', 'skill-hash-sync'),
       pass('invariants', 'invariants-catalog'),
     ];
 
@@ -127,7 +125,7 @@ describe('diff', () => {
       'storage',
       'vcs',
       'agent',
-      'plugin',
+      'skills',
       'env',
       'remote',
       'invariants',
@@ -262,9 +260,7 @@ describe('roster placement', () => {
       agentConfigValid: 'agent-config-valid',
       onrampBlockDrift: BLOCK_DRIFT_CHECK_NAME,
       staleSkillDirs: 'stale-skill-dirs',
-      pluginSkillHashSync: 'plugin-skill-hash-sync',
-      pluginVersionMatch: 'plugin-version-match',
-      installFreshness: 'install-freshness',
+      skillHashSync: 'skill-hash-sync',
       invariantsCatalog: 'invariants-catalog',
       actionContractClosure: 'action-contract-closure',
       verificationToolchain: 'verification-toolchain',
@@ -273,7 +269,7 @@ describe('roster placement', () => {
     const unplaced = registered
       .map((name) => RESULT_NAME_OF_BINDING[name] ?? name)
       .filter((name) => !placed.has(name));
-    const ACCEPTED_FALLBACKS = new Set(['stale-skill-dirs', 'install-freshness', 'action-contract-closure', 'verification-toolchain']);
+    const ACCEPTED_FALLBACKS = new Set(['stale-skill-dirs', 'action-contract-closure', 'verification-toolchain']);
     expect(unplaced.filter((name) => !ACCEPTED_FALLBACKS.has(name))).toEqual([]);
   });
 

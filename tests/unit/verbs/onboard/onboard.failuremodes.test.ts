@@ -77,8 +77,8 @@ const CONFIG_FAIL: CheckResult = {
 
 /** A cli-only check that `diff` turns into an `install` plan step. */
 const INSTALL_FAIL: CheckResult = {
-  category: 'plugin',
-  name: 'plugin-skill-hash-sync',
+  category: 'skills',
+  name: 'skill-hash-sync',
   status: 'Fail',
   message: 'skills bundle out of sync',
   fix: 'reinstall the skills bundle',
@@ -133,7 +133,7 @@ async function onboardEventTypes(fx: Fixture): Promise<string[]> {
 describe('onboard failure modes (DR-10, task 019)', () => {
   /**
    * DETECT finds a config Fail and an install Fail. The config step applies, and the real install step finds no local skills source.
-   * The step refuses, and the advisory names the plugin and `remit skills get`.
+   * The step refuses, and the advisory names `remit skills get <name>`.
    * VERIFY still sees the install Fail, so the run fails but keeps the config step. A re-run with a working install reaches green.
    * A `PATH` with no programs makes a regression fail on a missing `npx`, and not install skills into the real home of the user.
    */
@@ -178,10 +178,10 @@ describe('onboard failure modes (DR-10, task 019)', () => {
         };
       };
       expect(data.result?.applied.map((s) => s.key)).toContain('state-dir');
-      expect(data.result?.residual.map((s) => s.key)).toContain('plugin-skill-hash-sync');
+      expect(data.result?.residual.map((s) => s.key)).toContain('skill-hash-sync');
       expect(
         (data.result?.advisories ?? []).some((a) =>
-          /failed: install-skills: No local skills source[\s\S]*Remit plugin[\s\S]*`remit skills get`/.test(a.message),
+          /failed: install-skills: No local skills source[\s\S]*`remit skills get <name>`/.test(a.message),
         ),
       ).toBe(true);
 
@@ -202,7 +202,7 @@ describe('onboard failure modes (DR-10, task 019)', () => {
         plan: { steps: { key: string }[] };
         verify: { residualBlocking: number };
       };
-      expect(rerunData.plan.steps.map((s) => s.key)).toContain('plugin-skill-hash-sync');
+      expect(rerunData.plan.steps.map((s) => s.key)).toContain('skill-hash-sync');
       expect(rerunData.verify.residualBlocking).toBe(0);
     } finally {
       vi.unstubAllEnvs();
@@ -218,11 +218,11 @@ describe('onboard failure modes (DR-10, task 019)', () => {
     const fx = await createFixture();
     try {
       const STILL_FAILING: CheckResult = {
-        category: 'plugin',
-        name: 'plugin-version-match',
+        category: 'skills',
+        name: 'stale-skill-dirs',
         status: 'Fail',
-        message: 'plugin version mismatch persists',
-        fix: 'reinstall the plugin to match the marketplace version',
+        message: 'stale skill directories remain',
+        fix: 'remove stale skill directories',
         durationMs: 0,
       };
       const deps = makeDeps(fx, {
@@ -240,12 +240,12 @@ describe('onboard failure modes (DR-10, task 019)', () => {
       expect(result.error?.suggestedFix?.tool).toBe('doctor');
       expect((result.error?.suggestedFix?.params as { action?: string })?.action).toBe('doctor');
 
-      expect(result.error?.message).toContain('plugin-version-match');
+      expect(result.error?.message).toContain('stale-skill-dirs');
       const data = result.data as {
         verify: { residualBlocking: number; blockingChecks: string[] };
       };
       expect(data.verify.residualBlocking).toBeGreaterThan(0);
-      expect(data.verify.blockingChecks).toContain('plugin-version-match');
+      expect(data.verify.blockingChecks).toContain('stale-skill-dirs');
 
     } finally {
       await cleanup(fx);

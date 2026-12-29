@@ -1,4 +1,4 @@
-// Tests for the SDLC consumer catalog that the plugin ships. The catalog is on by default.
+// Tests for the SDLC consumer catalog that the CLI ships. The catalog is on by default.
 // The source declares the catalog inline, and `parseInvariantEntries` validates it, as it validates the dev catalog.
 
 import { describe, it, expect } from 'vitest';

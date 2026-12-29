@@ -1,6 +1,6 @@
 /**
  * The skill text speaks only the two workflow verbs and the CLI reads beside them.
- * The guard reads the authored skills, rendered instructions, and portable plugin stubs.
+ * The guard reads the authored skills and rendered instructions.
  * It refuses a Remit MCP tool call, a next_actions read, a playbook and a runbook lookup.
  * It also refuses an execute_intent call and a transition call recipe.
  *
@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /** The two trees of skill text: the authored source and its render. */
-const ROOTS: readonly string[] = ['content', 'rendered', 'skills'];
+const ROOTS: readonly string[] = ['content', 'rendered'];
 
 /** The workflow, support, and installation commands that a skill can name. */
 const CLI_VERBS: ReadonlySet<string> = new Set([
@@ -126,7 +126,7 @@ describe('the skill protocol guard', () => {
 
   /** The full MCP tool name of each runtime is refused, although an underscore comes before the tool name. */
   it('SkillProtocolGuard_PrefixedMcpToolName_IsRefused', () => {
-    expect(refusalsOf(`mcp__plugin_remit_remit__${removedTool('event')}({ action: "append" })`)).toContain('mcp-tool-call');
+    expect(refusalsOf(`mcp__remit__${removedTool('event')}({ action: "append" })`)).toContain('mcp-tool-call');
     expect(refusalsOf(`call mcp__remit__${removedTool('workflow')} with action get`)).toContain('mcp-tool-call');
     expect(refusalsOf(`{{MCP_PREFIX}}${removedTool('view')}`)).toContain('mcp-tool-call');
   });
@@ -154,9 +154,6 @@ describe('the skill protocol guard', () => {
       'rendered/skills/standard/execute-capsule/SKILL.md',
       'rendered/skills/standard/decompose/SKILL.md',
       'rendered/skills/standard/test-campaign/SKILL.md',
-      'skills/execute-capsule/SKILL.md',
-      'skills/decompose/SKILL.md',
-      'skills/test-campaign/SKILL.md',
     ]) {
       expect(FILES, file).toContain(file);
     }

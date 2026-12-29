@@ -20,10 +20,6 @@ export function buildProbes(ctx: DispatchContext): DoctorProbes {
     runtime: { nodeVersion: process.version },
     stateDir: ctx.stateDir,
     skills: { guardStatus: defaultSkillsGuardStatus },
-    plugin: {
-      installedVersion: defaultInstalledPluginVersion,
-      runningVersion: defaultRunningVersion,
-    },
     invariants: { resolve: (signal) => resolveInvariantsCatalog(signal) },
     verificationToolchain: {
       resolve: (signal) => resolveVerificationToolchain(signal),

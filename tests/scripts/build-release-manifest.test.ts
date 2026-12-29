@@ -652,7 +652,6 @@ describe('DR-20 release manifest producer', () => {
     const publish = wf.jobs?.['publish-release'];
     expect(publish, 'release.yml has no publish-release job').toBeDefined();
     expect(publish?.needs).toBe('signed-native-proof');
-    expect(wf.jobs?.['release']?.needs).toBe('signed-native-proof');
     expect(wf.jobs?.['signed-native-proof']?.needs).toBe('stage-signed-release');
 
     const stage = wf.jobs?.['stage-signed-release']?.steps ?? [];

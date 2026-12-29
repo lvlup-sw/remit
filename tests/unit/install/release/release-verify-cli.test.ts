@@ -31,7 +31,6 @@ function makeSigned(privateKeyPem: string): SignedReleaseManifest {
   const install = buildInstallIdentity({
     binaryVersion: '2.12.0',
     binaryEntries: [{ path: 'bin/remit', content: 'x' }],
-    pluginManifest: '{}',
     skillEntries: [{ path: 'skills/a', content: 'a' }],
     schemaVersion: 7,
     cacheLocation: '/c',

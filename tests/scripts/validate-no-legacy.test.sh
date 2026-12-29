@@ -66,7 +66,7 @@ assert_file_absent \
 # import with no source file.
 #
 # The match is anchored: `.js`, `.ts` or the closing quote must follow
-# `install`. Thus `install-skills`, `install-hooks` and `install-plugin` do not
+# `install`. Thus `install-skills`, and `install-hooks` do not
 # match.
 RAW_HITS=$(grep -rEn "from ['\"]\.+/install(\.js|\.ts)?['\"]" \
   "$REPO_ROOT/src" "$REPO_ROOT/servers" \
@@ -209,32 +209,10 @@ else
 fi
 
 # ============================================================
-# tools/release/sync-marketplace.sh holds no dual-plugin reference
-# ============================================================
-#
-# The script must either
-#   (a) not exist, or
-#   (b) exist with zero references to `create-remit` or `dual-plugin`.
-SYNC_MKT_PATH="$REPO_ROOT/tools/release/sync-marketplace.sh"
-if [[ ! -e "$SYNC_MKT_PATH" ]]; then
-  pass "NoLegacy_SyncMarketplaceAbsentOrUpdated (script absent)"
-else
-  SYNC_MKT_HITS=$(grep -inE "create-remit|dual.?plugin" "$SYNC_MKT_PATH" 2>/dev/null || true)
-  if [[ -z "$SYNC_MKT_HITS" ]]; then
-    pass "NoLegacy_SyncMarketplaceAbsentOrUpdated (no dual-plugin refs)"
-  else
-    fail "NoLegacy_SyncMarketplaceAbsentOrUpdated" \
-      "tools/release/sync-marketplace.sh references deleted dual-plugin model: $SYNC_MKT_HITS"
-  fi
-fi
-
-# ============================================================
 # The build emits no dist/remit.js JS bundle
 # ============================================================
 #
-# plugin.json and hooks.json invoke the bare `remit` binary from PATH, so
-# nothing consumes a `dist/remit.js` bundle. These assertions keep the
-# emission of that bundle out of the build pipeline.
+# Remit runs as a native binary.
 
 # NoLegacy_BuildBundleScriptAbsent: `scripts/build-bundle.ts`, the only emitter
 # of `dist/remit.js`, must stay deleted. The build calls

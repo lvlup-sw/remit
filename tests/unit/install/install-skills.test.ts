@@ -1,34 +1,18 @@
-/**
- * Unit tests for `installSkills()` and its provenance helpers.
- *
- * The tests inject spawn, log, errLog and homeDir, so no test starts a child
- * process. The runtime fixtures are in-memory `RuntimeMap` values, and no test
- * reads `content/harness/runtimes/`. A test that writes files uses a temp
- * directory.
- */
-
 import { describe, it, expect, vi } from 'vitest';
-import { EventEmitter } from 'node:events';
-import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { RuntimeMap } from '../../../src/install/runtimes/types.js';
 import {
-  createDefaultSpawn,
   installSkills,
-  mapRuntimeToSkillsCliAgent,
   detectLayoutDrift,
   resolveSkillsManifestPath,
   hashSkillDirContent,
   installManifestVouchesForDir,
-  skillsInstallSource,
   type SkillsProvenanceManifest,
-  type SpawnResult,
 } from '../../../src/install/install-skills.js';
 import { expandTilde } from '../../../src/install/install-skills.js';
 import { rmrf } from '../../../tools/test-helpers/temp-dir.js';
-import type { ChildSpawn } from '../../../src/utils/process.js';
 
 /**
  * Minimal valid runtime map factory for unit-test use. Overrides let each
@@ -63,464 +47,20 @@ const GENERIC = makeRuntime({
 
 const ALL_RUNTIMES: RuntimeMap[] = [CLAUDE, CODEX, GENERIC];
 
-/**
- * Build a fake spawn that records its invocation and returns a successful exit
- * (`code: 0`) by default. Tests that need failure inject their own.
- */
-function fakeSpawn(result: SpawnResult = { code: 0, stderr: '' }) {
-  const calls: Array<{ cmd: string; args: string[] }> = [];
-  const fn = vi.fn(async (cmd: string, args: string[]): Promise<SpawnResult> => {
-    calls.push({ cmd, args });
-    return result;
-  });
-  return { fn, calls };
-}
-
-describe('installSkills scaffold (task 019)', () => {
-  /** The `--agent claude-code` argument proves that runtime resolution selected the claude runtime. */
-  it('InstallSkills_WithAgentFlag_LoadsMatchingRuntime', async () => {
-    const spawn = fakeSpawn();
-    const logs: string[] = [];
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn: spawn.fn,
-      log: (msg) => logs.push(msg),
-      homeDir: () => '/home/tester',
-
-    });
-
-    expect(spawn.calls).toHaveLength(1);
-    const args = spawn.calls[0].args;
-    const agentIdx = args.indexOf('--agent');
-    expect(agentIdx).toBeGreaterThanOrEqual(0);
-    expect(args[agentIdx + 1]).toBe('claude-code');
+describe('local skill installation', () => {
+  it('refuses an absent source and points to the embedded guides', async () => {
+    await expect(installSkills({ agent: 'claude', runtimes: ALL_RUNTIMES }))
+      .rejects.toThrow(/No local skills source.*remit skills get <name>/);
   });
 
-  /**
-   * The flags make the upstream `skills` CLI install each skill for the agent with no prompt.
-   * The source pins the release tag of the version, so the skills come from the release of the binary.
-   * The package spec pins the major version 1 of the CLI, and it has no `cmd.exe` metacharacter.
-   */
-  it('InstallSkills_WithAgentFlag_ConstructsCorrectNpxCommand', async () => {
-    const spawn = fakeSpawn();
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn: spawn.fn,
-      log: () => {},
-      homeDir: () => '/home/tester',
-
-      version: '3.0.0',
-    });
-
-    expect(spawn.calls).toHaveLength(1);
-    const { cmd, args } = spawn.calls[0];
-    expect(cmd).toBe('npx');
-    expect(args).toEqual([
-      '--yes',
-      'skills@1',
-      'add',
-      'github:lvlup-sw/remit#v3.0.0',
-      '--skill',
-      '*',
-      '--agent',
-      'claude-code',
-      '-y',
-      '-g',
-      '--copy',
-    ]);
-  });
-
-  it('InstallSkills_WithAgentFlag_PrintsCommandBeforeExecuting', async () => {
-    const events: Array<{ kind: 'log' | 'spawn'; payload: string }> = [];
-    const spawn = vi.fn(async (cmd: string, args: string[]): Promise<SpawnResult> => {
-      events.push({ kind: 'spawn', payload: `${cmd} ${args.join(' ')}` });
-      return { code: 0, stderr: '' };
-    });
-    const log = (msg: string) => events.push({ kind: 'log', payload: msg });
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn,
-      log,
-      homeDir: () => '/home/tester',
-
-    });
-
-    const logIdx = events.findIndex(
-      (e) =>
-        e.kind === 'log' &&
-        e.payload.includes('npx') &&
-        e.payload.includes('skills') &&
-        e.payload.includes('add'),
-    );
-    const spawnIdx = events.findIndex((e) => e.kind === 'spawn');
-    expect(logIdx).toBeGreaterThanOrEqual(0);
-    expect(spawnIdx).toBeGreaterThanOrEqual(0);
-    expect(logIdx).toBeLessThan(spawnIdx);
-  });
-
-  /**
-   * `--target` is not a flag of the upstream `skills` CLI. The install passes
-   * `--agent <id>`, and `mapRuntimeToSkillsCliAgent` gives the id.
-   */
-  it('InstallSkills_WithAgentFlag_MapsRuntimeToUpstreamAgentId', async () => {
-    const spawn = fakeSpawn();
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn: spawn.fn,
-      log: () => {},
-      homeDir: () => '/home/alice',
-
-    });
-
-    const args = spawn.calls[0].args;
-    const agentIdx = args.indexOf('--agent');
-    expect(agentIdx).toBeGreaterThanOrEqual(0);
-    expect(args[agentIdx + 1]).toBe('claude-code');
-    expect(args).not.toContain('--target');
-  });
-
-  it('InstallSkills_UnknownAgent_ThrowsWithSupportedList', async () => {
-    const spawn = fakeSpawn();
-
-    await expect(
-      installSkills({
-        agent: 'nonesuch',
-        runtimes: ALL_RUNTIMES,
-        spawn: spawn.fn,
-        log: () => {},
-        homeDir: () => '/home/tester',
-      }),
-    ).rejects.toThrow(/Unknown runtime.*nonesuch/);
-
-    expect(spawn.calls).toHaveLength(0);
-
-    let caught: unknown;
-    try {
-      await installSkills({
-        agent: 'nonesuch',
-        runtimes: ALL_RUNTIMES,
-        spawn: spawn.fn,
-        log: () => {},
-        homeDir: () => '/home/tester',
-      });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(Error);
-    const msg = (caught as Error).message;
-    expect(msg).toContain('claude');
-    expect(msg).toContain('codex');
-    expect(msg).toContain('generic');
-  });
-});
-
-describe('installSkills error handling (task 021)', () => {
-  /** The error carries the exit code of the child, so the CLI can exit with it. */
-  it('InstallSkills_NpxFailure_ExitsWithChildCode', async () => {
-    const spawn = vi.fn(async (): Promise<SpawnResult> => ({
-      code: 2,
-      stderr: 'boom',
-    }));
-    let caught: unknown;
-    try {
-      await installSkills({
-        agent: 'claude',
-        runtimes: ALL_RUNTIMES,
-        spawn,
-        log: () => {},
-        errLog: () => {},
-        homeDir: () => '/home/tester',
-      });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error & { exitCode?: number }).exitCode).toBe(2);
-  });
-
-  it('InstallSkills_NpxFailure_PrintsExactCommandForRetry', async () => {
-    const spawn = vi.fn(async (): Promise<SpawnResult> => ({
-      code: 1,
-      stderr: 'nope',
-    }));
-    const errLines: string[] = [];
-    try {
-      await installSkills({
-        agent: 'claude',
-        runtimes: ALL_RUNTIMES,
-        spawn,
-        log: () => {},
-        errLog: (msg) => errLines.push(msg),
-        homeDir: () => '/home/tester',
-        version: '3.0.0',
-      });
-    } catch {
-    }
-    const joined = errLines.join('\n');
-    expect(joined).toContain(
-      'npx --yes skills@1 add github:lvlup-sw/remit#v3.0.0 --skill * --agent claude-code -y -g --copy',
-    );
-  });
-
-  /**
-   * With `localSourceOnly`, a missing source and a source with no skills for the runtime both refuse.
-   * The refusal names the plugin and `remit skills get`, and the spawn is never called, so no `npx skills add` runs.
-   */
-  it('InstallSkills_LocalSourceOnlyWithNoLocalSkills_RefusesAndSpawnsNothing', async () => {
-    const emptySource = fs.mkdtempSync(path.join(os.tmpdir(), 'install-skills-empty-source-'));
-    try {
-      for (const skillsSource of [undefined, emptySource]) {
-        const spawn = fakeSpawn();
-        await expect(
-          installSkills({
-            agent: 'claude',
-            runtimes: ALL_RUNTIMES,
-            spawn: spawn.fn,
-            log: () => {},
-            errLog: () => {},
-            homeDir: () => '/home/tester',
-
-            localSourceOnly: true,
-            ...(skillsSource === undefined ? {} : { skillsSource }),
-          }),
-        ).rejects.toThrow(/for runtime "claude"[\s\S]*Remit plugin[\s\S]*`remit skills get`/);
-        expect(spawn.calls).toEqual([]);
-      }
-    } finally {
-      rmrf(emptySource);
-    }
-  });
-
-  /**
-   * With no version in the options, the source pins the version of this build.
-   * From source, that version is the one in the root `package.json`.
-   */
-  it('InstallSkills_NoVersionOption_PinsTheTagOfThisBuild', async () => {
-    const spawn = fakeSpawn();
-    const rootPackage: unknown = JSON.parse(
-      fs.readFileSync(path.resolve(import.meta.dirname, '../../../package.json'), 'utf8'),
-    );
-    const version =
-      typeof rootPackage === 'object' && rootPackage !== null && 'version' in rootPackage
-        ? String(rootPackage.version)
-        : '';
-    expect(version, 'the root package.json has no version').toMatch(/^\d+\.\d+\.\d+/);
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn: spawn.fn,
-      log: () => {},
-      homeDir: () => '/home/tester',
-
-      build: {},
-    });
-
-    expect(spawn.calls.map((call) => call.args[3])).toEqual([`github:lvlup-sw/remit#v${version}`]);
-  });
-
-  /**
-   * The compiled binary has no `package.json`, and no caller gives a version option.
-   * The version that the build inlines as `REMIT_BUILD_VERSION` comes before the root `package.json`.
-   * The build ran at the tag, which `REMIT_BUILD_RELEASE_TAG` records, so the source pins that tag.
-   * A fresh module instance reads the globals, because the version is cached after the first read.
-   */
-  it('InstallSkills_NoVersionOptionInTheCompiledBinary_PinsTheBuildTimeVersion', async () => {
-    const spawn = fakeSpawn();
-    vi.stubGlobal('REMIT_BUILD_VERSION', '9.9.9');
-    vi.stubGlobal('REMIT_BUILD_RELEASE_TAG', 'v9.9.9');
-    vi.resetModules();
-    try {
-      const fresh = await import('../../../src/install/install-skills.js');
-
-      await fresh.installSkills({
-        agent: 'claude',
-        runtimes: ALL_RUNTIMES,
-        spawn: spawn.fn,
-        log: () => {},
-        homeDir: () => '/home/tester',
-
-      });
-
-      expect(fresh.readDefaultRemitVersion()).toBe('9.9.9');
-      expect(spawn.calls.map((call) => call.args[3])).toEqual(['github:lvlup-sw/remit#v9.9.9']);
-    } finally {
-      vi.unstubAllGlobals();
-      vi.resetModules();
-    }
-  });
-
-  /**
-   * A compiled binary built from a head that is not at the tag of its version has an empty release define.
-   * A binary with no release define, from an older build script, is not a release build either.
-   * Each one installs the default branch and says that the build is not a release build.
-   */
-  it('InstallSkills_CompiledBinaryThatIsNotAReleaseBuild_InstallsTheDefaultBranchAndSaysSo', async () => {
-    for (const releaseTag of ['', undefined]) {
-      const spawn = fakeSpawn();
-      const logs: string[] = [];
-      vi.stubGlobal('REMIT_BUILD_VERSION', '9.9.9');
-      if (releaseTag !== undefined) vi.stubGlobal('REMIT_BUILD_RELEASE_TAG', releaseTag);
-      vi.resetModules();
-      try {
-        const fresh = await import('../../../src/install/install-skills.js');
-
-        await fresh.installSkills({
-          agent: 'claude',
-          runtimes: ALL_RUNTIMES,
-          spawn: spawn.fn,
-          log: (msg) => logs.push(msg),
-          homeDir: () => '/home/tester',
-
-        });
-
-        expect(spawn.calls.map((call) => call.args[3]), String(releaseTag)).toEqual(['github:lvlup-sw/remit']);
-        expect(logs[0], String(releaseTag)).toContain('9.9.9 is not a release build');
-      } finally {
-        vi.unstubAllGlobals();
-        vi.resetModules();
-      }
-    }
-  });
-
-  /**
-   * A version that is not of release form, such as `unknown`, installs from the default branch.
-   * The installer says so before the command, because those skills can differ from the build.
-   */
-  it('InstallSkills_VersionWithNoReleaseTag_InstallsTheDefaultBranchAndSaysSo', async () => {
-    const spawn = fakeSpawn();
-    const logs: string[] = [];
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn: spawn.fn,
-      log: (msg) => logs.push(msg),
-      homeDir: () => '/home/tester',
-
-      version: 'unknown',
-    });
-
-    expect(spawn.calls.map((call) => call.args[3])).toEqual(['github:lvlup-sw/remit']);
-    expect(logs[0]).toContain('names no release tag');
-    expect(logs[1]).toBe(
-      'Running: npx --yes skills@1 add github:lvlup-sw/remit --skill * --agent claude-code -y -g --copy',
-    );
-  });
-
-  /**
-   * The `skills` CLI reads the text after `#` as a ref and clones with `--branch <ref>`, so a release version pins its tag.
-   * Only a version of release form gives a ref. A version with a `cmd.exe` metacharacter gives none.
-   */
-  it('SkillsInstallSource_EachVersionForm_GivesTheTagOrTheDefaultBranch', () => {
-    expect(
-      ['2.12.1', '3.0.0', '3.0.0-preview.1', 'unknown', '', '3.0', '3.0.0&calc', '3.0.0+build.1'].map(
-        (version) => skillsInstallSource(version),
-      ),
-    ).toEqual([
-      'github:lvlup-sw/remit#v2.12.1',
-      'github:lvlup-sw/remit#v3.0.0',
-      'github:lvlup-sw/remit#v3.0.0-preview.1',
-      'github:lvlup-sw/remit',
-      'github:lvlup-sw/remit',
-      'github:lvlup-sw/remit',
-      'github:lvlup-sw/remit',
-      'github:lvlup-sw/remit',
-    ]);
-  });
-
-  /**
-   * A compiled build pins the tag only when its release define names `v<version>`.
-   * With no build version, the version form alone decides. Only a run from source has no build version.
-   */
-  it('SkillsInstallSource_EachBuildKind_PinsOnlyAReleaseBuildOrASourceRun', () => {
-    expect(
-      [
-        skillsInstallSource('2.12.1', { version: '2.12.1', releaseTag: 'v2.12.1' }),
-        skillsInstallSource('2.12.1', { version: '2.12.1', releaseTag: '' }),
-        skillsInstallSource('2.12.1', { version: '2.12.1' }),
-        skillsInstallSource('2.12.1', { version: '2.12.1', releaseTag: 'v2.12.0' }),
-        skillsInstallSource('2.12.1', {}),
-        skillsInstallSource('unknown', { version: 'unknown', releaseTag: 'vunknown' }),
-      ],
-    ).toEqual([
-      'github:lvlup-sw/remit#v2.12.1',
-      'github:lvlup-sw/remit',
-      'github:lvlup-sw/remit',
-      'github:lvlup-sw/remit',
-      'github:lvlup-sw/remit#v2.12.1',
-      'github:lvlup-sw/remit',
-    ]);
-  });
-
-  /**
-   * The command of each build kind, with the build facts injected, so the result does not depend on how the test runs.
-   * A release build pins its tag. A compiled build that is not a release build installs the default branch and says so first.
-   * A run from source pins the tag of a release version.
-   */
-  it('InstallSkills_EachBuildKind_RunsThePinnedOrTheDefaultBranchCommand', async () => {
-    const runFor = async (build: { version?: string; releaseTag?: string }) => {
-      const spawn = fakeSpawn();
-      const logs: string[] = [];
-      await installSkills({
-        agent: 'claude',
-        runtimes: ALL_RUNTIMES,
-        spawn: spawn.fn,
-        log: (msg) => logs.push(msg),
-        homeDir: () => '/home/tester',
-
-        version: '3.0.0',
-        build,
-      });
-      return { logs: logs.slice(0, 2), args: spawn.calls.map((call) => call.args[3]) };
-    };
-
-    expect(await runFor({ version: '3.0.0', releaseTag: 'v3.0.0' })).toEqual({
-      logs: [
-        'Running: npx --yes skills@1 add github:lvlup-sw/remit#v3.0.0 --skill * --agent claude-code -y -g --copy',
-        expect.any(String),
-      ],
-      args: ['github:lvlup-sw/remit#v3.0.0'],
-    });
-    expect(await runFor({ version: '3.0.0', releaseTag: '' })).toEqual({
-      logs: [
-        'This build of Remit 3.0.0 is not a release build, so it names no release tag. ' +
-          'Installing skills from the default branch, which can differ from this build.',
-        'Running: npx --yes skills@1 add github:lvlup-sw/remit --skill * --agent claude-code -y -g --copy',
-      ],
-      args: ['github:lvlup-sw/remit'],
-    });
-    expect(await runFor({})).toEqual({
-      logs: [
-        'Running: npx --yes skills@1 add github:lvlup-sw/remit#v3.0.0 --skill * --agent claude-code -y -g --copy',
-        expect.any(String),
-      ],
-      args: ['github:lvlup-sw/remit#v3.0.0'],
-    });
-  });
-
-  /**
-   * Two runtimes match through PATH and none through the environment.
-   * Interactive mode calls the injected prompt to select one.
-   */
   it('InstallSkills_AmbiguousDetection_InteractivePrompt', async () => {
-    const spawn = fakeSpawn();
     const prompt = vi.fn(async (_q: string, choices: string[]) => {
       expect(choices).toEqual(expect.arrayContaining(['claude', 'codex']));
       return 'claude';
     });
 
-    await installSkills({
+    await expect(installSkills({
       runtimes: ALL_RUNTIMES,
-      spawn: spawn.fn,
       log: () => {},
       errLog: () => {},
       homeDir: () => '/home/tester',
@@ -532,25 +72,19 @@ describe('installSkills error handling (task 021)', () => {
           cmd === 'claude' || cmd === 'codex' ? `/fake/bin/${cmd}` : null,
         env: {},
       },
-    });
+    })).rejects.toThrow(/for runtime "claude"/);
 
     expect(prompt).toHaveBeenCalledTimes(1);
-    expect(spawn.calls).toHaveLength(1);
-    const args = spawn.calls[0].args;
-    const agentIdx = args.indexOf('--agent');
-    expect(args[agentIdx + 1]).toBe('claude-code');
   });
 
   /** The error or the `errLog` output must name `--agent` as the remedy. */
   it('InstallSkills_AmbiguousDetection_NonInteractiveExitsNonZero', async () => {
-    const spawn = fakeSpawn();
     const errLines: string[] = [];
 
     let caught: unknown;
     try {
       await installSkills({
         runtimes: ALL_RUNTIMES,
-        spawn: spawn.fn,
         log: () => {},
         errLog: (msg) => errLines.push(msg),
         homeDir: () => '/home/tester',
@@ -567,17 +101,14 @@ describe('installSkills error handling (task 021)', () => {
     expect(caught).toBeInstanceOf(Error);
     const combined = `${(caught as Error).message}\n${errLines.join('\n')}`;
     expect(combined).toContain('--agent');
-    expect(spawn.calls).toHaveLength(0);
   });
 
   it('InstallSkills_UnknownRuntimeFlag_PrintsSupportedList', async () => {
-    const spawn = fakeSpawn();
     let caught: unknown;
     try {
       await installSkills({
         agent: 'bogus',
         runtimes: ALL_RUNTIMES,
-        spawn: spawn.fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => '/home/tester',
@@ -593,73 +124,20 @@ describe('installSkills error handling (task 021)', () => {
     expect(msg).toContain('bogus');
   });
 
-  /** The stderr text of the failed spawn must reach `errLog` unchanged. */
-  it('InstallSkills_NetworkError_PropagatesStderrVerbatim', async () => {
-    const STDERR =
-      'npm ERR! code ENOTFOUND\nnpm ERR! network request to https://... failed\n';
-    const spawn = vi.fn(async (): Promise<SpawnResult> => ({
-      code: 1,
-      stderr: STDERR,
-    }));
-    const errLines: string[] = [];
-    try {
-      await installSkills({
-        agent: 'claude',
-        runtimes: ALL_RUNTIMES,
-        spawn,
-        log: () => {},
-        errLog: (msg) => errLines.push(msg),
-        homeDir: () => '/home/tester',
-      });
-    } catch {
-    }
-    const joined = errLines.join('\n');
-    expect(joined).toContain(STDERR);
-  });
-
-  /** The `generic` runtime maps to the upstream `universal` agent. */
   it('InstallSkills_NoDetectedAgent_InstallsGenericWithMessage', async () => {
-    const spawn = fakeSpawn();
     const logs: string[] = [];
 
-    await installSkills({
+    await expect(installSkills({
       runtimes: ALL_RUNTIMES,
-      spawn: spawn.fn,
       log: (msg) => logs.push(msg),
       errLog: () => {},
       homeDir: () => '/home/tester',
       isInteractive: false,
       detectDeps: { which: () => null, env: {} },
-    });
-
-    expect(spawn.calls).toHaveLength(1);
-    const args = spawn.calls[0].args;
-    const agentIdx = args.indexOf('--agent');
-    expect(agentIdx).toBeGreaterThanOrEqual(0);
-    expect(args[agentIdx + 1]).toBe('universal');
-
+    })).rejects.toThrow(/for runtime "generic"/);
     const joined = logs.join('\n');
     expect(joined.toLowerCase()).toContain('no agent detected');
     expect(joined.toLowerCase()).toContain('generic');
-  });
-});
-
-describe('mapRuntimeToSkillsCliAgent (#1217)', () => {
-  it('mapRuntimeToSkillsCliAgent_claude_returnsClaudeCode', () => {
-    expect(mapRuntimeToSkillsCliAgent('claude')).toBe('claude-code');
-  });
-  it('mapRuntimeToSkillsCliAgent_copilot_returnsGithubCopilot', () => {
-    expect(mapRuntimeToSkillsCliAgent('copilot')).toBe('github-copilot');
-  });
-  it('mapRuntimeToSkillsCliAgent_generic_returnsUniversal', () => {
-    expect(mapRuntimeToSkillsCliAgent('generic')).toBe('universal');
-  });
-  it('mapRuntimeToSkillsCliAgent_codex_passesThrough', () => {
-    expect(mapRuntimeToSkillsCliAgent('codex')).toBe('codex');
-  });
-  /** A name with no mapping passes through, so a new runtime works when its name is an upstream agent ID. */
-  it('mapRuntimeToSkillsCliAgent_unknown_passesThrough', () => {
-    expect(mapRuntimeToSkillsCliAgent('zencoder')).toBe('zencoder');
   });
 });
 
@@ -722,41 +200,10 @@ describe('installSkills command aliases (T3, #1471/#1472)', () => {
       await installSkills({
         agent: 'opencode',
         runtimes: [OPENCODE],
-        spawn: fakeSpawn().fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => home,
         skillsSource: fx.skillsSource,
-        aliasesSource: fx.aliasesSource,
-
-      });
-
-      const destDir = expandTilde('~/.config/opencode/commands', home);
-      for (const f of fx.aliasFiles) {
-        expect(fs.existsSync(path.join(destDir, f))).toBe(true);
-      }
-    } finally {
-      fx.dispose();
-      rmrf(home);
-    }
-  });
-
-  /**
-   * With no `skillsSource`, the skills install through `npx skills add`. The
-   * alias install runs after that branch too.
-   */
-  it('InstallSkills_OpencodeShellOutPath_StillCopiesAliasFiles', async () => {
-    const fx = makeAliasFixture('opencode');
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'remit-home-'));
-    try {
-      await installSkills({
-        agent: 'opencode',
-        runtimes: [OPENCODE],
-        spawn: fakeSpawn().fn,
-        log: () => {},
-        errLog: () => {},
-        homeDir: () => home,
-        skillsSource: undefined,
         aliasesSource: fx.aliasesSource,
 
       });
@@ -784,7 +231,6 @@ describe('installSkills command aliases (T3, #1471/#1472)', () => {
       await installSkills({
         agent: 'generic',
         runtimes: [GENERIC_NO_CMDS],
-        spawn: fakeSpawn().fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => home,
@@ -811,7 +257,6 @@ describe('installSkills command aliases (T3, #1471/#1472)', () => {
       await installSkills({
         agent: 'opencode',
         runtimes: [OPENCODE],
-        spawn: fakeSpawn().fn,
         log: (msg) => logs.push(msg),
         errLog: () => {},
         homeDir: () => home,
@@ -872,7 +317,6 @@ describe('installSkills canonical layout + provenance (Task 010, DR-4/DR-8)', ()
       await installSkills({
         agent: 'claude',
         runtimes: [CLAUDE],
-        spawn: fakeSpawn().fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => home,
@@ -912,7 +356,6 @@ describe('installSkills canonical layout + provenance (Task 010, DR-4/DR-8)', ()
       await installSkills({
         agent: 'claude',
         runtimes: [CLAUDE],
-        spawn: fakeSpawn().fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => home,
@@ -951,7 +394,6 @@ describe('installSkills canonical layout + provenance (Task 010, DR-4/DR-8)', ()
       await installSkills({
         agent: 'claude',
         runtimes: [CLAUDE, CODEX],
-        spawn: fakeSpawn().fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => home,
@@ -981,7 +423,6 @@ describe('installSkills canonical layout + provenance (Task 010, DR-4/DR-8)', ()
       await installSkills({
         agent: 'codex',
         runtimes: [CLAUDE, CODEX],
-        spawn: fakeSpawn().fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => home,
@@ -1014,7 +455,6 @@ describe('installSkills canonical layout + provenance (Task 010, DR-4/DR-8)', ()
       await installSkills({
         agent: 'claude',
         runtimes: [CLAUDE],
-        spawn: fakeSpawn().fn,
         log: () => {},
         errLog: () => {},
         homeDir: () => home,
@@ -1064,95 +504,5 @@ describe('legacy-render + install-manifest provenance helpers', () => {
     } finally {
       rmrf(dir);
     }
-  });
-});
-
-/**
- * A {@link ChildSpawn} double for {@link createDefaultSpawn}. It records each launch, and the child
- * closes with exit code 0 and no stderr.
- */
-function recordingChildSpawn(): {
-  readonly calls: Array<{ command: string; args: readonly string[]; options: SpawnOptions }>;
-  readonly spawn: ChildSpawn;
-} {
-  const calls: Array<{ command: string; args: readonly string[]; options: SpawnOptions }> = [];
-  const spawn: ChildSpawn = (command, args, options) => {
-    calls.push({ command, args, options });
-    const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
-    setImmediate(() => child.emit('close', 0));
-    return child as unknown as ChildProcess;
-  };
-  return { calls, spawn };
-}
-
-describe('installSkills default spawn', () => {
-  /**
-   * On win32 the `npx` shim runs through `cmd.exe`. No argument holds a `cmd.exe` metacharacter,
-   * so the shell passes each argument unchanged.
-   */
-  it('InstallSkills_DefaultSpawnOnWin32_RunsTheNpxShimThroughTheShell', async () => {
-    const recorder = recordingChildSpawn();
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn: createDefaultSpawn({ platform: 'win32', spawn: recorder.spawn }),
-      log: () => {},
-      homeDir: () => '/home/tester',
-
-      version: '3.0.0',
-    });
-
-    expect(recorder.calls).toEqual([
-      {
-        command: 'npx',
-        args: expect.arrayContaining(['github:lvlup-sw/remit#v3.0.0']),
-        options: expect.objectContaining({
-          shell: true,
-          stdio: ['inherit', 'inherit', 'pipe'],
-          env: expect.objectContaining({ FORCE_COLOR: '0', CI: 'true' }),
-        }),
-      },
-    ]);
-    expect(recorder.calls.flatMap((call) => call.args).filter((arg) => /[\^&|<>]/.test(arg))).toEqual([]);
-  });
-
-  it('InstallSkills_DefaultSpawnOnPosix_RunsNpxWithNoShell', async () => {
-    const recorder = recordingChildSpawn();
-
-    await installSkills({
-      agent: 'claude',
-      runtimes: ALL_RUNTIMES,
-      spawn: createDefaultSpawn({ platform: 'linux', spawn: recorder.spawn }),
-      log: () => {},
-      homeDir: () => '/home/tester',
-
-      version: '3.0.0',
-    });
-
-    expect(recorder.calls.map((call) => call.command)).toEqual(['npx']);
-    expect(recorder.calls.map((call) => call.options.shell)).toEqual([undefined]);
-    expect(recorder.calls.flatMap((call) => call.args)).toContain('github:lvlup-sw/remit#v3.0.0');
-  });
-
-  /**
-   * A runtime name is caller data, and on win32 the launch goes through `cmd.exe`. A `&` in the agent
-   * ID starts a second command there, so the installer must refuse the name before any launch.
-   */
-  it('InstallSkills_AgentIdWithShellMetacharacter_RefusesBeforeAnyLaunch', async () => {
-    const recorder = recordingChildSpawn();
-    const unsafe = makeRuntime({ name: 'x&calc', skillsInstallPath: '~/.x/skills' });
-
-    await expect(
-      installSkills({
-        agent: 'x&calc',
-        runtimes: [unsafe],
-        spawn: createDefaultSpawn({ platform: 'win32', spawn: recorder.spawn }),
-        log: () => {},
-        homeDir: () => '/home/tester',
-
-      }),
-    ).rejects.toThrow('is not a valid skills agent ID');
-    expect(recorder.calls).toEqual([]);
   });
 });

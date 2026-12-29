@@ -34,7 +34,6 @@ function makeManifest(): ReleaseManifest {
   const install = buildInstallIdentity({
     binaryVersion: '2.12.0-preview.3',
     binaryEntries: [{ path: 'bin/remit', content: 'binary-content' }],
-    pluginManifest: '{"name":"remit"}',
     skillEntries: [{ path: 'skills/a/SKILL.md', content: '# skill' }],
     schemaVersion: 7,
     cacheLocation: '/home/u/.cache/remit',

@@ -13,8 +13,7 @@ const BINARY_NAME = 'remit';
  * not as an `ENOENT` inside one. The lookup is `which` on POSIX and `where` on Windows.
  * Each lookup failure counts as not found.
  *
- * `npm link` does not provide the binary. The `bin` map of `package.json` holds only
- * `remit-release-verify`, and the build emits `dist/bin/remit-<os>-<arch>`.
+ * The build emits the native executable at `dist/bin/remit-<os>-<arch>`.
  * To test the working tree, build the host target and link it on PATH as `remit`:
  *
  *   bun run tools/release/build-binary.ts --target <os>-<arch>
@@ -31,8 +30,7 @@ export async function assertRemitOnPath(command: string = BINARY_NAME): Promise<
         '--target <os>-<arch>` then symlink `dist/bin/remit-<os>-<arch>` onto PATH as ' +
         '`remit`. To test a published release, install via ' +
         '`tools/release/get-remit.sh` (POSIX) or `tools/release/get-remit.ps1` ' +
-        '(Windows). `npm link` does NOT provide this binary — package.json maps only ' +
-        '`remit-release-verify`.',
+        '(Windows).',
     );
   }
 }

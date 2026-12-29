@@ -483,20 +483,6 @@ jobs:
       - name: check-coverage-ratchet self-test re-assert (DR-10)
         run: bash tests/scripts/check-coverage-ratchet.test.sh
 
-      # Plugin-packaging gate. Its expectations are in
-      # `.claude-plugin/packaging-policy.json`, read at runtime. The gate is
-      # zero-dependency node behind a thin bash wrapper, so it rides this unfiltered
-      # zero-dep prefix and fires on every PR.
-      - name: Plugin-packaging gate (DR-24, task 064)
-        run: bash tools/audit/gates/validate-plugin.sh
-
-      # Re-assert for the gate above. Its `.test.ts` runs only in the jobs filtered on
-      # `root`. This `.test.sh` asserts the fail-closed and
-      # non-empty-denominator paths on THIS unfiltered host.
-      # See docs/guides/ci-gate-hosting.md.
-      - name: Plugin-packaging gate self-test (DR-10, task 064)
-        run: bash tests/scripts/validate-plugin.test.sh
-
       # The aggregating `npm run validate` runner. It runs every step declared in
       # tools/audit/gates/validate-manifest.json and does not short-circuit, so a red
       # early gate cannot hide the later ones. `--list` is the cheap reachability proof

@@ -42,7 +42,6 @@ import {
   runEmissionVerifierInterceptor,
   verifierDeclaredEmissions,
 } from './interceptors/emission-verifier.js';
-import { evaluateInstallFreshness } from '../../install/freshness-gate.js';
 import {
   mintDispatchContextFromRequest,
   runWithDispatchContext,
@@ -257,24 +256,6 @@ export const READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
 
 export type ReadOnlyActionsMap = typeof READ_ONLY_ACTIONS;
 
-/**
- * The actions that stay available on a stale or mixed install, so an operator can diagnose and
- * repair it. `doctor` emits `diagnostic.executed`, so it is not in {@link READ_ONLY_ACTIONS}.
- * Without this exemption, the freshness gate blocks `doctor`.
- */
-const FRESHNESS_GATE_DIAGNOSTIC_EXEMPT: ReadonlySet<string> = new Set([
-  'doctor',
-]);
-
-/** True when the install-freshness gate must not block the action: it is read-only or a diagnostic exemption. */
-function isFreshnessGateExempt(action: string): boolean {
-  return isReadOnlyAction(action) || FRESHNESS_GATE_DIAGNOSTIC_EXEMPT.has(action);
-}
-
-/**
- * True when `action` only reads. The store-divergence check calls it directly, not through
- * {@link isFreshnessGateExempt}, so `doctor` gets no exemption from that check.
- */
 function isReadOnlyAction(action: string): boolean {
   return READ_ONLY_ACTIONS.has(action);
 }
@@ -594,29 +575,6 @@ export async function dispatch(
     authorization,
   });
   if (admission !== null) return attachMeta(admission);
-
-  if (!isFreshnessGateExempt(actionName)) {
-    const freshness = evaluateInstallFreshness({});
-    if (freshness.status === 'blocked') {
-      logger.child({ subsystem: 'install-freshness' }).warn(
-        {
-          tool,
-          action: actionName,
-          dimensions: freshness.mismatches.map((m) => m.dimension),
-        },
-        'blocking mutating action: installation is stale or mixed',
-      );
-      return attachMeta({
-        success: false,
-        error: {
-          code: 'INSTALL_FRESHNESS_MISMATCH',
-          message: freshness.message,
-          tool,
-          action: actionName,
-        },
-      });
-    }
-  }
 
   const coreHandler = async (a: Record<string, unknown>) => builtInHandler(a, preparedDetailRead ? { ...ctx, preparedDetailWarnings } : ctx);
 

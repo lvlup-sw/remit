@@ -21,8 +21,7 @@ function collectMdFiles(dir: string): string[] {
 
 /**
  * Matches a `Skill({ skill: "X" })` call where X has no namespace prefix. A
- * prefix of lowercase letters and hyphens that ends in `:` passes, so the
- * namespaces of companion plugins pass too.
+ * prefix of lowercase letters and hyphens that ends in `:` passes.
  */
 const UN_NAMESPACED_SKILL = /Skill\(\{\s*skill:\s*"(?![a-z][-a-z]*:)[a-z]/g;
 
@@ -40,9 +39,7 @@ function findUnNamespacedSkillCalls(dir: string): string[] {
 }
 
 /**
- * An explicit `name:` key in the frontmatter of a command file bypasses the
- * plugin namespace. The command then shows as `/X`, not `/remit:X`. The
- * plugin loader must derive the name from the filename.
+ * Commands derive their names from filenames so the loader can apply its namespace.
  */
 const FRONTMATTER_BLOCK = /^---\r?\n([\s\S]*?)\r?\n---/m;
 const NAME_KEY = /^name:\s*\S+/m;
@@ -87,7 +84,7 @@ describe('Command namespacing', () => {
     const violations = findExplicitNameFrontmatter(COMMANDS_DIR);
     expect(
       violations,
-      `Command files with explicit \`name:\` frontmatter (breaks plugin namespacing — remove the field so the loader derives it from the filename):\n${violations.join('\n')}`,
+      `Command files with explicit \`name:\` frontmatter (breaks namespacing — remove the field so the loader derives it from the filename):\n${violations.join('\n')}`,
     ).toHaveLength(0);
   });
 });

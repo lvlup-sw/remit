@@ -56,7 +56,7 @@ async function withTmpHome<T>(fn: (home: string) => Promise<T>): Promise<T>
 Reach for `withTmpHome` whenever your test invokes a command that writes
 beneath `$HOME`. The most common case is the CLI's `install-skills` action,
 which lays down per-runtime config under `$HOME/.claude/`. Any command that
-touches `$HOME/.config/`, `$HOME/.local/`, or per-runtime plugin caches needs
+touches `$HOME/.config/`, `$HOME/.local/`, or runtime caches needs
 the same isolation.
 
 ### Example

@@ -58,16 +58,6 @@ describe('Cleanup Validation', () => {
     }
   });
 
-  /** The test passes with no assertion when `tools/release/sync-versions.sh` does not exist. */
-  it('NoLegacy_SyncVersionsHasNoCreateRemit', () => {
-    const scriptPath = resolve(ROOT, 'tools/release/sync-versions.sh');
-    if (!existsSync(scriptPath)) {
-      return;
-    }
-    const script = readFileSync(scriptPath, 'utf-8');
-    expect(script).not.toMatch(/create-remit/);
-  });
-
   /** The test passes with no assertion when `.github/workflows` does not exist. */
   it('NoLegacy_GithubWorkflowsHaveNoCreateRemit', () => {
     const workflowsDir = resolve(ROOT, '.github/workflows');

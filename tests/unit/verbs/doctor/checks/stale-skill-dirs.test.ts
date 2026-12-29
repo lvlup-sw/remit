@@ -20,13 +20,13 @@ describe('stale-skill-dirs doctor check', () => {
       listDirs: () => ['ideate', 'plan', 'delegate'],
     });
     expect(result.name).toBe(STALE_SKILL_DIRS_CHECK_NAME);
-    expect(result.category).toBe('plugin');
+    expect(result.category).toBe('skills');
     expect(result.status).toBe('Pass');
     expect(result.fix).toBeUndefined();
   });
 
   /**
-   * The `plugin` category routes the fix to the cli-only install step through the
+   * The `skills` category routes the fix to the cli-only install step through the
    * reconciler fallback by category. The message names the stale directory, not the live one.
    */
   it('staleSkillDirs_OldNameDirPresent_WarningWithFix', () => {
@@ -37,7 +37,7 @@ describe('stale-skill-dirs doctor check', () => {
         dir.startsWith('/proj') ? ['brainstorming', 'ideate'] : [],
     });
     expect(result.status).toBe('Warning');
-    expect(result.category).toBe('plugin');
+    expect(result.category).toBe('skills');
     expect(result.fix).toBeDefined();
     expect(result.message).toContain('brainstorming');
     expect(result.message).not.toContain('/proj/.agents/skills/ideate');

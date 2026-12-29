@@ -6,8 +6,10 @@
  * A changed byte, an unknown key or a wrong plan digest refuses with a typed code and leaves state B unchanged.
  */
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { execFileAsync } from '../../tools/test-helpers/spawn.js';
 import {
@@ -32,7 +34,18 @@ function codeOf(result: CliRunResult): string | undefined {
   return (result.json?.error as { code?: string } | undefined)?.code;
 }
 
-/** Lists the files of a state directory with their sizes, so a test can show that a refusal wrote nothing. */
+/** Read committed pages, including those in the WAL, so a checkpoint alone cannot change the snapshot. */
+function stateBytes(file: string): Buffer {
+  if (path.basename(file) !== 'remit.db') return fs.readFileSync(file);
+  const db = new Database(file, { readonly: true });
+  try {
+    return db.serialize();
+  } finally {
+    db.close();
+  }
+}
+
+/** Compare the contents of every state file before and after a refused pull. */
 function snapshot(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   const out: string[] = [];
@@ -40,7 +53,10 @@ function snapshot(dir: string): string[] {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (!entry.name.endsWith('-shm') && !entry.name.endsWith('-wal')) out.push(`${path.relative(dir, full)}:${fs.statSync(full).size}`);
+      else if (entry.name !== 'remit.db-shm' && entry.name !== 'remit.db-wal') {
+        const digest = createHash('sha256').update(stateBytes(full)).digest('hex');
+        out.push(`${path.relative(dir, full)}:${digest}`);
+      }
     }
   };
   walk(dir);
@@ -56,6 +72,23 @@ async function withRemote(ws: OutcomeWorkspace): Promise<string> {
 }
 
 describe('push and pull outcome', () => {
+  /** A checkpoint moves committed pages into the main file. Only a data change must alter the snapshot. */
+  it('Snapshot_DetectsCommittedChangesAcrossCheckpoints', async () => {
+    await withOutcomeWorkspace(async (ws) => {
+      const db = new Database(path.join(ws.stateDir, 'remit.db'));
+      try {
+        db.pragma('journal_mode = WAL');
+        db.exec('CREATE TABLE probe (value INTEGER); INSERT INTO probe VALUES (1)');
+        const before = snapshot(ws.stateDir);
+        db.pragma('wal_checkpoint(TRUNCATE)');
+        expect(snapshot(ws.stateDir)).toEqual(before);
+        db.exec('UPDATE probe SET value = 2');
+        expect(snapshot(ws.stateDir)).not.toEqual(before);
+      } finally {
+        db.close();
+      }
+    });
+  });
   /** Prepare on A, pull and settle on B, push back, and verify the last receipt of the ref. */
   it('PushPull_PreparedOnA_SettledOnB_ChainVerifies', async () => {
     await withOutcomeWorkspace(async (ws) => {

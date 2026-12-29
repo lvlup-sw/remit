@@ -3,26 +3,7 @@
   "version": "3.0.5",
   "description": "Verify coding agents’ work against the requirements and checks in an approved design.",
   "type": "module",
-  "main": "dist/index.js",
-  "bin": {
-    "remit-release-verify": "dist/release-verify.js"
-  },
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org/",
-    "@lvlup-sw:registry": "https://registry.npmjs.org/"
-  },
-  "files": [
-    "dist/bin",
-    "dist/release-verify.js",
-    "rendered",
-    "binding",
-    ".claude-plugin",
-    "!.claude-plugin/marketplace.json",
-    ".codex-plugin",
-    "plugin.json",
-    "skills",
-    "AGENTS.md"
-  ],
+  "private": true,
   "scripts": {
     "build": "npm run codegen:runtimes && tsc && npm run build:skills && npm run build:binding && npm run build:binary && npm run build:release-verifier",
     "build:binary": "bun run tools/release/build-binary.ts --all",
@@ -32,7 +13,7 @@
     "runtimes:guard": "npm run codegen:runtimes && git diff --exit-code -- src/install/runtimes/embedded.ts || (echo 'src/install/runtimes/embedded.ts is out of sync with content/harness/runtimes/*.yaml — run npm run codegen:runtimes' && exit 1)",
     "generate:agents": "tsx src/runtime/agents/generate-agents.ts",
     "generate:docs": "tsx tools/audit/core/generate-docs.ts",
-    "build:skills": "npm run generate:agents && node dist/install/build-skills.js && bun run tools/release/build-plugin-stubs.ts",
+    "build:skills": "npm run generate:agents && node dist/install/build-skills.js",
     "lint": "eslint \"{src,tools,tests}/**/*.{ts,mts,cts,js,mjs,cjs}\" \"*.{ts,mts,cts,js,mjs,cjs}\"",
     "lint:comments": "node tools/audit/gates/lint-comments.mjs",
     "quality-check": "npm run lint:invariants",
@@ -62,8 +43,6 @@
     "test:integration": "vitest run --project \"!process\"",
     "test:files": "node tools/test-helpers/run-test-files.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tools/conformance && tsc --noEmit -p tests",
-    "version:sync": "bash tools/release/sync-versions.sh",
-    "version:check": "bash tools/release/sync-versions.sh --check",
     "validate": "node tools/audit/gates/run-validate.mjs",
     "validate:list": "node tools/audit/gates/run-validate.mjs --list",
     "measure:tree-ratio": "node tools/audit/measure-tree-ratio.mjs",
@@ -74,14 +53,13 @@
     "docs:build": "astro build --root docs && node tools/audit/gates/check-site-output.mjs",
     "docs:stars": "node tools/release/report-site-stars.mjs",
     "docs:preview": "astro preview --root docs",
-    "render:guard": "node dist/install/render-guard.js && npm run runtimes:guard && (npm run lint:inv6 || true) && bun run tools/release/build-plugin-stubs.ts --check",
+    "render:guard": "node dist/install/render-guard.js && npm run runtimes:guard && (npm run lint:inv6 || true)",
     "build:binding": "node dist/install/build-binding.js",
     "conventions:comments": "node tools/conventions/typescript/check-comments.mjs --enrollment tools/conventions/enrollment.json --project remit-cli",
     "conventions:check": "node tools/conventions/typescript/run.mjs check --project remit-cli",
     "conventions:fix": "node tools/conventions/typescript/run.mjs fix --project remit-cli"
   },
   "keywords": [
-    "claude-code-plugin",
     "sdlc",
     "workflow",
     "agent-governance",

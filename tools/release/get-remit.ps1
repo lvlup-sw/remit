@@ -68,10 +68,6 @@ param(
 
     [string]$InstallDir = '',
 
-    [string]$Targets = $(if ($env:REMIT_PLUGIN_TARGETS) { $env:REMIT_PLUGIN_TARGETS } else { 'auto' }),
-
-    [switch]$CliOnly,
-
     [switch]$DryRun,
 
     [switch]$GithubActions,
@@ -268,8 +264,7 @@ function Test-ManifestSignature {
     <#
     .SYNOPSIS
     MANIFEST-SIGNATURE dimension: delegate Ed25519 signature verification to the
-    shipped verifier (`dist/release-verify.js` / the `remit-release-verify`
-    bin, i.e. the tested `runReleaseVerify` core) via `node`. Windows PowerShell
+    built-in verifier or a local build of dist/release-verify.js via Node.js. Windows PowerShell
     (.NET Framework) has no Ed25519 primitive, so this is the one dimension the
     shell cannot do natively.
 
@@ -386,8 +381,8 @@ function Get-EmbeddedBuildIdentity {
     }
 }
 
-# The built-in release verifier, for `irm | iex`, where neither dist/ nor the
-# npm bin exists. It travels in this script with the pinned key, so it adds no
+# The built-in release verifier, for `irm | iex`, where no local build is
+# available. It travels in this script with the pinned key, so it adds no
 # new trust origin. It takes the same arguments and exit codes as
 # dist/release-verify.js, and get-remit.sh carries a byte-identical copy.
 $script:EmbeddedReleaseVerifier = @'
@@ -520,8 +515,7 @@ function Resolve-ReleaseVerifier {
     .SYNOPSIS
     Locate a release verifier, or return $null.
 
-    Discovery order: explicit override, the package's own `dist/` (repo checkout
-    or an npm-installed @lvlup-sw/remit), and last the built-in verifier
+    Discovery order: explicit override, the local `dist/` directory, and last the built-in verifier
     written into $WorkDir, which needs `node`. A command named
     `remit-release-verify` on PATH is NEVER used: any package or directory on
     PATH can supply that name, and the verifier receives the path of the bytes
@@ -581,7 +575,7 @@ function Invoke-ReleaseManifestVerification {
       1. build identity present  — a v2 `remit-build-identity` banner in the
                                    downloaded bytes. Absent (or v1) is fatal.
       2-5. signature, source,    — one delegated, fail-closed pass through the
-         contract, asset digest    shipped verifier. `--expect-source` /
+         contract, asset digest    release verifier. `--expect-source` /
                                    `--expect-contract` come from the ARTIFACT's
                                    own embedded identity, making this a
                                    cross-check between two independent objects
@@ -931,21 +925,6 @@ function Invoke-Download {
     Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
 }
 
-function Resolve-PluginTargets([string]$PluginTargets, [switch]$Unattended) {
-    if ($PluginTargets -eq 'auto') {
-        $detected = @(
-            if (Get-Command codex -ErrorAction SilentlyContinue) { 'codex' }
-            if (Get-Command claude -ErrorAction SilentlyContinue) { 'claude-code' }
-        )
-        $PluginTargets = if ($detected.Count) { $detected -join ',' } else { 'none' }
-        if ($detected.Count -and [Environment]::UserInteractive -and ![Console]::IsInputRedirected -and !$Unattended -and !([Environment]::GetCommandLineArgs() -match '^-NonI(nteractive)?$')) {
-            $selected = Read-Host "Install the Remit plugin for ${PluginTargets}? Enter targets, none, or press Return for all"
-            if ($selected) { $PluginTargets = $selected }
-        }
-    }
-    return $PluginTargets
-}
-
 function Install-Binary {
     param(
         [Parameter(Mandatory)][string]$AssetName,
@@ -955,7 +934,6 @@ function Install-Binary {
         [Parameter(Mandatory)][AllowEmptyString()][string]$ExpectedTag,
         [Parameter(Mandatory)][string]$InstallDir,
         [string]$ScriptRoot = '',
-        [string]$PluginTargets = 'auto',
         [switch]$AllowModifiedSource,
         [switch]$GithubActionsMode
     )
@@ -988,7 +966,7 @@ function Install-Binary {
         # release is established below, before anything is installed.
         $verifier = Resolve-ReleaseVerifier -ScriptRoot $ScriptRoot -WorkDir $tmpRoot
         if ($null -eq $verifier) {
-            throw "Release REJECTED [verifier-unavailable]: no release verifier is available. The built-in verifier needs Node.js: install Node.js 20 or later (https://nodejs.org/) and re-run, or set `$env:REMIT_RELEASE_VERIFIER to dist/release-verify.js or the remit-release-verify bin. Refusing to install (fail-closed)."
+            throw "Release REJECTED [verifier-unavailable]: no release verifier is available. The built-in verifier needs Node.js: install Node.js 20 or later (https://nodejs.org/) and re-run, or set `$env:REMIT_RELEASE_VERIFIER to dist/release-verify.js. Refusing to install (fail-closed)."
         }
         Write-Host "[remit] Release verifier: $verifier"
         $trustRootPem = Resolve-TrustRootPem -WorkDir $tmpRoot
@@ -1039,13 +1017,6 @@ function Install-Binary {
                 Write-Host "[remit] Added $InstallDir to user Path (open a new terminal to pick it up)."
             } else {
                 Write-Host "[remit] $InstallDir already present in user Path."
-            }
-        }
-        $PluginTargets = Resolve-PluginTargets -PluginTargets $PluginTargets -Unattended:$GithubActionsMode
-        if ($PluginTargets -ne 'none') {
-            & $finalPath plugin install --targets $PluginTargets
-            if ($LASTEXITCODE -ne 0) {
-                throw "CLI installed. Plugin registration failed. Retry with remit plugin install --targets $PluginTargets"
             }
         }
     }
@@ -1113,7 +1084,6 @@ try {
         -ExpectedTag $resolvedVersion `
         -InstallDir $resolvedInstallDir `
         -ScriptRoot $PSScriptRoot `
-        -PluginTargets $(if ($CliOnly) { 'none' } else { $Targets }) `
         -AllowModifiedSource:$AllowModifiedSource `
         -GithubActionsMode:$GithubActions
 

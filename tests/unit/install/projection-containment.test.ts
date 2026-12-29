@@ -1,9 +1,8 @@
 /**
  * Unit tests for the projection-containment verifier core. They use synthetic
  * in-memory layers and do not read the real repository. The rules under test are
- * presence by digest, selection by resolution order, the typed diagnostics, and the
- * `files[]` coverage check. `projection-containment.packaging.test.ts` holds the
- * checks over the real tree.
+ * presence by digest, selection by resolution order and typed diagnostics.
+ * `projection-containment.packaging.test.ts` checks the real tree.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -12,10 +11,7 @@ import {
   PROJECTION_KINDS,
   PROJECTION_ROOT_SPECS,
   ProjectionContainmentError,
-  ShippedCoverageError,
   assertContainment,
-  assertShippedCoverage,
-  checkShippedCoverage,
   enumerateProjections,
   resolveWinningLayer,
   verifyContainment,
@@ -39,9 +35,9 @@ function required(kind: ProjectionKind, path: string, content: string): Required
 }
 
 describe('projection kinds & spec coverage', () => {
-  it('enumerates exactly the seven governed kinds, uniquely', () => {
+  it('enumerates exactly the six governed kinds, uniquely', () => {
     expect([...PROJECTION_KINDS].sort()).toEqual(
-      ['agent', 'alias', 'binding', 'instruction', 'manifest', 'runtime', 'skill'],
+      ['agent', 'alias', 'binding', 'instruction', 'runtime', 'skill'],
     );
     expect(new Set(PROJECTION_KINDS).size).toBe(PROJECTION_KINDS.length);
   });
@@ -200,13 +196,11 @@ describe('enumerateProjections (injected fs)', () => {
       root: 'skills',
       rootKind: 'dir',
       include: (rel) => rel.startsWith('skills/') && rel.endsWith('.md'),
-      shipped: { via: 'npm-files', entry: 'skills' },
     },
     {
       kind: 'instruction',
       root: 'AGENTS.md',
       rootKind: 'file',
-      shipped: { via: 'npm-files', entry: 'AGENTS.md' },
     },
   ];
 
@@ -241,51 +235,5 @@ describe('enumerateProjections (injected fs)', () => {
       'C:/repo/AGENTS.md': 'a\n',
     });
     expect(() => enumerateProjections(REPO, specs, fs)).toThrow(/skill root 'skills' matched zero projection files/);
-  });
-});
-
-/** `complete` is a `files[]` list that ships the root of each projection kind. */
-describe('checkShippedCoverage', () => {
-  const complete = [
-    'dist/bin',
-    'agents',
-    'commands',
-    'skills',
-    'rendered',
-    'binding',
-    '.claude-plugin',
-    'AGENTS.md',
-    '!**/*.test.ts',
-  ];
-
-  it('passes when every projection root is declared in files[]', () => {
-    const res = checkShippedCoverage(complete);
-    expect(res.ok).toBe(true);
-    expect(res.violations).toHaveLength(0);
-  });
-
-  it('fails, naming the kind, when a projection root is absent from files[]', () => {
-    const withoutAliases = complete.filter((e) => e !== 'rendered');
-    const res = checkShippedCoverage(withoutAliases);
-    expect(res.ok).toBe(false);
-    const v = res.violations.find((x) => x.kind === 'alias');
-    expect(v?.entry).toBe('rendered');
-    expect(v?.detail).toContain('shipped/installed artifact');
-  });
-
-  it('ignores files[] negation entries (they never satisfy a root)', () => {
-    const res = checkShippedCoverage(['skills', 'agents', 'binding', '.claude-plugin', 'AGENTS.md', 'dist/bin', '!command-aliases']);
-    expect(res.violations.some((v) => v.kind === 'alias')).toBe(true);
-  });
-
-  it('assertShippedCoverage throws a typed ShippedCoverageError naming the gap', () => {
-    let thrown: unknown;
-    try {
-      assertShippedCoverage(complete.filter((e) => e !== 'binding'));
-    } catch (e) {
-      thrown = e;
-    }
-    expect(thrown).toBeInstanceOf(ShippedCoverageError);
-    expect((thrown as ShippedCoverageError).message).toContain('binding');
   });
 });

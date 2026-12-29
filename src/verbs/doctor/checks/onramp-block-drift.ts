@@ -2,8 +2,7 @@
  * onramp-block-drift: the doctor roster adapter for {@link checkBlockDrift}.
  *
  * The AGENTS.md on-ramp block belongs to the consumer project, so the check
- * reads it from `process.cwd()`. In plugin mode the module lives in the plugin
- * cache, so a path relative to the module does not find the project. The check
+ * reads it from `process.cwd()`. The check
  * name maps to a `generate` step in the onboarding reconciler.
  */
 

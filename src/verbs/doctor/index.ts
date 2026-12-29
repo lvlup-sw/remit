@@ -44,9 +44,7 @@ import { deliveryOutgoing } from './checks/delivery-outgoing.js';
 import { agentConfigValid } from './checks/agent-config-valid.js';
 import { onrampBlockDrift } from './checks/onramp-block-drift.js';
 import { staleSkillDirs } from './checks/stale-skill-dirs.js';
-import { pluginSkillHashSync } from './checks/plugin-skill-hash-sync.js';
-import { pluginVersionMatch } from './checks/plugin-version-match.js';
-import { installFreshness } from './checks/install-freshness.js';
+import { skillHashSync } from './checks/skill-hash-sync.js';
 import { invariantsCatalog } from './checks/invariants-catalog.js';
 import { verificationToolchain } from './checks/verification-toolchain.js';
 
@@ -65,9 +63,7 @@ export const ALL_CHECKS: ReadonlyArray<CheckFn> = [
   agentConfigValid,
   onrampBlockDrift,
   staleSkillDirs,
-  pluginSkillHashSync,
-  pluginVersionMatch,
-  installFreshness,
+  skillHashSync,
   invariantsCatalog,
   verificationToolchain,
 ];

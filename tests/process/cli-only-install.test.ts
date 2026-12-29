@@ -20,8 +20,6 @@ function cli(env: HermeticEnv, args: string[]) {
       HOME: env.homeDir,
       USERPROFILE: env.homeDir,
       WORKFLOW_STATE_DIR: env.stateDir,
-      REMIT_PLUGIN_ROOT: '',
-      CLAUDE_PLUGIN_ROOT: '',
     },
   });
 }
@@ -46,7 +44,22 @@ async function seed(file: string, value: unknown): Promise<void> {
 }
 
 describe('CLI-only installed behavior', () => {
-  it('onboards a clean home without creating a plugin hook or server config', async () => {
+  it('serves the workflow guides from the CLI in a clean project', async () => {
+    await withHermeticEnv(async (env) => {
+      const list = await cli(env, ['skills', 'list']);
+      expect(list.exitCode, list.stderr).toBe(0);
+      const names = list.stdout.trim().split(/\r?\n/);
+      expect(names).toEqual(['decompose', 'execute-capsule', 'test-campaign']);
+      for (const name of names) {
+        const guide = await cli(env, ['skills', 'get', name]);
+        expect(guide.exitCode, guide.stderr).toBe(0);
+        const file = path.resolve(import.meta.dirname, '../../rendered/skills/standard', name, 'SKILL.md');
+        expect(guide.stdout.replaceAll('\r\n', '\n')).toBe((await readFile(file, 'utf8')).replaceAll('\r\n', '\n'));
+      }
+    });
+  }, 30_000);
+
+  it('onboards a clean home without creating a hook or server config', async () => {
     await withHermeticEnv(async (env) => {
       await repair(env, ['onboard']);
       await checkRetirement(env);

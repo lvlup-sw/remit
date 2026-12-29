@@ -49,14 +49,12 @@ describe('buildProbes', () => {
     expect(typeof probes.git.version).toBe('function');
   });
 
-  it('BuildProbes_FromDispatchContext_ReturnsSkillsAndPluginProbesBound', () => {
+  it('BuildProbes_FromDispatchContext_ReturnsSkillsProbesBound', () => {
     const ctx = fakeContext();
 
     const probes = buildProbes(ctx);
 
     expect(typeof probes.skills.guardStatus).toBe('function');
-    expect(typeof probes.plugin.installedVersion).toBe('function');
-    expect(typeof probes.plugin.runningVersion).toBe('function');
   });
 
   it('BuildProbes_SqliteRunIntegrityCheck_DelegatesToEventStore', async () => {
@@ -123,7 +121,7 @@ describe('buildProbes invariants.resolve — cwd-relative root resolution (#1482
   afterEach(() => process.chdir(originalCwd));
 
   /**
-   * The resolver must find `.remit.yml` from the cwd, not from this module. In plugin mode the module has no
+   * The resolver must find `.remit.yml` from the cwd, not from this module. In a compiled binary the module has no
    * `.remit.yml` ancestor. From a temp dir with no config, the resolver must report not configured.
    * A module-relative lookup finds the repo config and fails this test.
    */
@@ -343,18 +341,6 @@ describe('resolveInvariantsCatalog — registration gating (DR-31 / T-43)', () =
     } finally {
       rmrf(tmp);
     }
-  });
-});
-
-describe('plugin running version', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  /** A compiled binary reports the version that the build inlined, not the package.json above the current directory. */
-  it('RunningVersion_InlinedBuildVersion_WinsOverPackageJson', async () => {
-    vi.stubGlobal('REMIT_BUILD_VERSION', '9.9.9');
-    expect(await buildProbes(fakeContext()).plugin.runningVersion()).toBe('9.9.9');
   });
 });
 

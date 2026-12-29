@@ -2,7 +2,7 @@
 
 This document records the RC2 repository rename and cutover. For RC3, use the [RC3 release notes](../../../CHANGELOG.md#300-rc3) and the [release workflow](../../../.github/workflows/release.yml).
 
-Run this checklist after publication of the publisher-signed `v3.0.0-rc.2` and activation of the Claude catalog pin. Run it once from an authenticated local Claude Code profile with Bash, Git, Node.js 20 or later, and jq. Use a dedicated qualification profile. Keep the evidence in the scratch directory.
+Run this checklist after publication of the publisher-signed `v3.0.0-rc.2`. Run it once from an authenticated local Claude Code profile with Bash, Git, Node.js 20 or later, and jq. Use a dedicated qualification profile. Keep the evidence in the scratch directory.
 
 Use the [release rehearsal](README.md) and [cutover checklist](https://github.com/lvlup-sw/remit/issues/2316) for public install, upgrade, and RC1 replay on the release. The [signed native proof](../../release/native-release-proof.mjs) runs scripted CLI cases across the five supported targets.
 
@@ -19,7 +19,7 @@ SOURCE="$QUAL/source"
 git clone --quiet --depth 1 --branch "$TAG" https://github.com/lvlup-sw/remit.git "$SOURCE"
 git -C "$SOURCE" rev-parse HEAD | tee "$QUAL/source-sha"
 GITHUB_PATH="$QUAL/install-path" REMIT_INSTALL_DIR="$QUAL/install" \
-  bash "$SOURCE/tools/release/get-remit.sh" --version "$TAG" --cli-only --github-actions
+  bash "$SOURCE/tools/release/get-remit.sh" --version "$TAG" --github-actions
 REMIT_QUAL_BINARY="$QUAL/install/remit"
 export REMIT_QUAL_BINARY REMIT_CLI_ENVELOPE=1 REMIT_TELEMETRY=false
 "$REMIT_QUAL_BINARY" --version | tee "$QUAL/remit-version"
@@ -28,16 +28,13 @@ node -e 'const fs=require("node:fs");const crypto=require("node:crypto");console
   "$REMIT_QUAL_BINARY" | tee "$QUAL/remit-sha256"
 claude --version | tee "$QUAL/claude-version"
 claude auth status --json | jq -e '.loggedIn == true' >/dev/null
-"$REMIT_QUAL_BINARY" plugin install --targets claude-code
-claude plugin list --json | jq -e --arg version "${TAG#v}" \
-  '[.[] | select(.id == "remit@lvlup-sw" and .scope == "user" and .enabled and .version == $version)] | length == 1'
+"$REMIT_QUAL_BINARY" skills list
 FIXTURES="$QUAL/cases"
 bash "$SOURCE/tools/migrations/remit/claude-qualification-fixtures.sh" "$FIXTURES" "$REMIT_QUAL_BINARY"
 export PATH="$FIXTURES/bin:$PATH"
 ```
 
-If the plugin version differs, run `claude plugin marketplace update lvlup-sw` in the qualification profile.
-Run `claude plugin update remit@lvlup-sw --scope user`. Repeat the version check before running a case. If authentication, plugin discovery, or a tool permission blocks a case, record the blocker and leave the case incomplete.
+If authentication or tool permissions block a case, record the blocker and leave the case incomplete.
 
 ## Common procedure
 
@@ -45,7 +42,7 @@ The fixture command creates five Git repositories on `integration`, each with a 
 
 1. Start a new local Claude Code session for each case. Set `CASE` to the directory name in the case heading.
 2. In that session, use `command -v remit` to verify that Claude resolves the fixture wrapper.
-3. Invoke **`/remit:decompose`**. Verify that the plugin skill loads via `remit skills get decompose`.
+3. Ask Claude to run `remit skills get decompose` and follow the instructions.
 4. Give Claude the common instructions and the next case step. Wait for the requested stop point before giving the next step.
 5. Approve the exact plan bytes, resolved profile, and applicable policy. Keep the approval visible in the session log.
 
@@ -200,6 +197,6 @@ The wrapper saves each workflow call's verb, exit status, and receipt filename i
 
 The stale path includes two setup `settle` calls to create the superseding revision. Its four path calls are the approved prepare, stale settle, recompile, and final settle. The material path includes the decision submission as a `settle` call.
 
-Compare the logged calls with the Claude tool transcript. If a call bypassed the wrapper, record it and mark the trace incomplete. Record the release SHA, binary digest, plugin version, Claude Code version, model, and session IDs. For each case, record the approved digests, observed tips, batch IDs, receipt outcomes, and counts. Keep the requests, raw receipts, and bundle references in the case evidence directory.
+Compare the logged calls with the Claude tool transcript. If a call bypassed the wrapper, record it and mark the trace incomplete. Record the release SHA, binary digest, Claude Code version, model, and session IDs. For each case, record the approved digests, observed tips, batch IDs, receipt outcomes, and counts. Keep the requests, raw receipts, and bundle references in the case evidence directory.
 
 If a receipt differs or evidence is missing, stop promotion. Report the first mismatch, its evidence, and the actual counts in [#2316](https://github.com/lvlup-sw/remit/issues/2316). Record the live workflow counts in [#1927](https://github.com/lvlup-sw/remit/issues/1927) and the audit result in [#1930](https://github.com/lvlup-sw/remit/issues/1930).

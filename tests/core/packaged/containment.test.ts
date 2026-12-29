@@ -1,19 +1,9 @@
 /**
- * Proves the containment of generated projections against the bytes of a real `npm pack` tarball.
- * The proof needs two independent reads, because a map compared with itself cannot disagree.
- *
- * - The source tree: `enumerateProjections` walks the committed projection roots and gives the
- *   expected digest of each projection.
- * - The tarball: a real `npm pack` runs, a real `tar` unpacks it, and
- *   `readPackedProjectionLayer` reads the packaged layer from those bytes only.
- *
- * The seeded fixtures show that the two reads can disagree. A deleted file reports `missing`, and
- * rewritten bytes report `content-mismatch`. Only `npm-files` kinds are tarball entries. The
- * build compiles the `runtime` kind into the binary, and `checkShippedCoverage` is its proof.
- *
- * @oracle-sources: authored projection tree committed in the repository working copy, npm pack tarball bytes unpacked from the generated archive
+ * Compare the CLI build's library with the rendered skill tree. Mutations of
+ * the materialized library must not change the inventory of expected files.
+ * @oracle-sources: committed rendered skill tree, resources serialized for the native CLI
  */
-
+import { readSkillLibrary } from '../../../src/install/build-skills/library.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -26,7 +16,7 @@ import {
   assertPackedContainment,
   classifyProjectionPath,
   enumerateProjections,
-  npmFilesSpecs,
+  skillSpecs,
   readPackedProjectionLayer,
   verifyContainment,
   verifyPackedContainment,
@@ -34,7 +24,6 @@ import {
   type ProjectionKind,
   type RequiredProjection,
 } from '../../../tools/conformance/src/install/projection-containment.js';
-import { spawnAsync } from '../../../tools/test-helpers/spawn.js';
 import { rmrf } from '../../../tools/test-helpers/temp-dir.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -57,76 +46,9 @@ function findRepoRoot(startDir: string): string {
 
 const REPO_ROOT = findRepoRoot(HERE);
 
-/**
- * The setup hook runs `npm pack` over the whole package and walks about 1000 projection files.
- * On Windows that takes the whole 60 s hook budget of the core tier, so this hook has its own
- * budget. A child that exceeds its own timeout gets `SIGKILL`, so a hung `npm pack` fails the hook.
- */
-const PACK_CHILD_TIMEOUT_MS = 150_000;
-const EXTRACT_CHILD_TIMEOUT_MS = 20_000;
-const PACK_HOOK_TIMEOUT_MS = 180_000;
-
-/**
- * Runs the real `npm pack` on the repository and returns the tarball path. `--ignore-scripts`
- * skips the `prepare` script (`tsc`), so the suite does not depend on a compile. That script emits
- * only `dist` files, and none of them is a projection.
- */
-async function runNpmPack(repoRoot: string, destDir: string): Promise<string> {
-  fs.mkdirSync(destDir, { recursive: true });
-  const res = await spawnAsync('npm', ['pack', '--ignore-scripts', '--pack-destination', destDir], {
-    cwd: repoRoot,
-    timeout: PACK_CHILD_TIMEOUT_MS,
-    killSignal: 'SIGKILL',
-  });
-  if (res.error !== undefined || res.status !== 0) {
-    throw new Error(
-      `npm pack failed (exit ${String(res.status)}${
-        res.error === undefined ? '' : `, ${res.error.message}`
-      }):\n${res.stdout}\n${res.stderr}`,
-    );
-  }
-  const tarballs = fs.readdirSync(destDir).filter((f) => f.endsWith('.tgz'));
-  const only = tarballs[0];
-  if (tarballs.length !== 1 || only === undefined) {
-    throw new Error(`expected exactly one .tgz in ${destDir}, found: ${tarballs.join(', ') || '<none>'}`);
-  }
-  return path.join(destDir, only);
-}
-
-/**
- * Unpacks `tarball` with the real `tar` binary and returns the `package/` directory. The function
- * copies the archive into `intoDir` and gives `tar` a bare relative name. GNU tar reads an
- * absolute Windows path (`C:\…`) as a `host:path` remote spec and fails. A relative name works
- * with GNU tar and with bsdtar.
- */
-async function extractTarball(tarball: string, intoDir: string): Promise<string> {
-  fs.mkdirSync(intoDir, { recursive: true });
-  const local = path.join(intoDir, 'artifact.tgz');
-  fs.copyFileSync(tarball, local);
-  const res = await spawnAsync('tar', ['-xzf', 'artifact.tgz'], {
-    cwd: intoDir,
-    timeout: EXTRACT_CHILD_TIMEOUT_MS,
-    killSignal: 'SIGKILL',
-  });
-  if (res.error !== undefined || res.status !== 0) {
-    throw new Error(
-      `tar extraction failed (exit ${String(res.status)}${
-        res.error === undefined ? '' : `, ${res.error.message}`
-      }):\n${res.stdout}\n${res.stderr}`,
-    );
-  }
-  const packageDir = path.join(intoDir, 'package');
-  if (!fs.existsSync(packageDir)) {
-    throw new Error(`tarball did not contain a package/ root: ${tarball}`);
-  }
-  return packageDir;
-}
-
 let workDir = '';
-/** The unpacked tarball. No test changes it. */
 let pristinePackageDir = '';
-/** The `npm-files` projection kinds, which are the kinds that the tarball carries as files. */
-const PACKED_KINDS: readonly ProjectionKind[] = npmFilesSpecs().map((s) => s.kind);
+const PACKED_KINDS: readonly ProjectionKind[] = skillSpecs().map((s) => s.kind);
 /** The required inventory. The setup hook reads it one time from the source tree. */
 let sourceProjections: readonly RequiredProjection[] = [];
 
@@ -156,60 +78,36 @@ function verifyPackedAgainstSource(packageDir: string): ContainmentResult {
   return verifyContainment({ required: sourceProjections, layers: [packed.layer] });
 }
 
-beforeAll(async () => {
-  workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remit-t29-packed-'));
-  const tarball = await runNpmPack(REPO_ROOT, path.join(workDir, 'tgz'));
-  pristinePackageDir = await extractTarball(tarball, path.join(workDir, 'pristine'));
-  sourceProjections = enumerateProjections(REPO_ROOT, npmFilesSpecs()).projections;
-}, PACK_HOOK_TIMEOUT_MS);
+beforeAll(() => {
+  workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remit-embedded-'));
+  pristinePackageDir = path.join(workDir, 'pristine');
+  const library = readSkillLibrary(REPO_ROOT);
+  for (const [skill, resources] of Object.entries(library)) {
+    if (skill === '_shared') continue;
+    for (const [file, contents] of Object.entries(resources)) {
+      const dest = path.join(pristinePackageDir, 'rendered/skills/standard', skill, file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, contents);
+    }
+  }
+  sourceProjections = enumerateProjections(REPO_ROOT, skillSpecs()).projections;
+});
 
 afterAll(() => {
   if (workDir !== '') rmrf(workDir);
 });
 
 describe('projection containment against packed bytes', () => {
-  /**
-   * Guards against a vacuous proof. The archive must carry more than 40 projections, more files
-   * than projections, and at least one projection of each packed kind.
-   */
-  it('unpacks a real npm pack tarball carrying real projection bytes', () => {
+  it('contains the rendered skills and references', () => {
     const packed = readPackedProjectionLayer(pristinePackageDir);
     expect(packed.paths.length).toBe(sourceProjections.length);
-    expect(packed.totalFiles).toBeGreaterThan(packed.paths.length);
     for (const kind of PACKED_KINDS) {
-      const anyOfKind = packed.paths.some((p) => classifyProjectionPath(p, npmFilesSpecs()) === kind);
-      expect(anyOfKind, `packed tarball carries no ${kind} projection`).toBe(true);
+      const anyOfKind = packed.paths.some((p) => classifyProjectionPath(p, skillSpecs()) === kind);
+      expect(anyOfKind, `packed library carries no ${kind} projection`).toBe(true);
     }
   });
 
-  it('ships CLI orientation without a Remit plugin hook or server registration', () => {
-    const plugin = JSON.parse(fs.readFileSync(path.join(pristinePackageDir, '.claude-plugin/plugin.json'), 'utf8'));
-    expect(plugin).not.toHaveProperty('hooks');
-    expect(plugin).not.toHaveProperty('mcpServers');
-    for (const name of ['hooks', '.mcp.json', 'dist/remit-mcp.js']) {
-      expect(fs.existsSync(path.join(pristinePackageDir, name)), name).toBe(false);
-    }
-    for (const name of plugin.agents as string[]) {
-      const profile = fs.readFileSync(path.join(pristinePackageDir, name), 'utf8');
-      const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(profile)?.[1];
-      expect(frontmatter, name).toBeDefined();
-      expect(frontmatter, name).not.toMatch(/^(hooks|mcpServers):/m);
-    }
-    const pkg = JSON.parse(fs.readFileSync(path.join(pristinePackageDir, 'package.json'), 'utf8'));
-    expect(pkg.bin).not.toHaveProperty('testgen');
-    expect(pkg.bin).not.toHaveProperty('testgen-mcp');
-    expect(fs.existsSync(path.join(pristinePackageDir, 'dist/testgen'))).toBe(false);
-    const portable = JSON.parse(fs.readFileSync(path.join(pristinePackageDir, 'plugin.json'), 'utf8'));
-    expect(portable.$schema).toBe('https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
-    expect(portable.name).toBe(plugin.name);
-    expect(portable.version).toBe(plugin.version);
-    expect(plugin.skills).toBe('./skills/');
-    expect(fs.readFileSync(path.join(pristinePackageDir, 'skills/test-campaign/SKILL.md'), 'utf8'))
-      .toContain('remit skills get test-campaign');
-    expect(fs.existsSync(path.join(pristinePackageDir, 'mcp.json'))).toBe(false);
-  });
-
-  it('every authored projection is present in the tarball byte-for-byte', () => {
+  it('every authored projection is present in the library byte-for-byte', () => {
     const result = assertPackedContainment({ repoRoot: REPO_ROOT, packageDir: pristinePackageDir });
     expect(result.ok).toBe(true);
     expect(result.violations).toHaveLength(0);
@@ -219,21 +117,21 @@ describe('projection containment against packed bytes', () => {
   });
 
   /**
-   * The source inventory does not depend on the artifact. The test deletes one packed agent, so
+   * The source inventory does not depend on the artifact. The test deletes one packed skill, so
    * the packed side shrinks by one. A new read of the source tree keeps its length and still holds
    * the deleted path. This independence lets each assertion in the suite fail.
    */
   it('the inventory authority is independent of the packed artifact', () => {
     const scratch = scratchCopy('independence');
     const before = readPackedProjectionLayer(scratch);
-    const victim = firstOfKind('agent');
+    const victim = firstOfKind('skill');
 
     fs.rmSync(path.join(scratch, victim.path));
 
     const after = readPackedProjectionLayer(scratch);
     expect(after.paths.length).toBe(before.paths.length - 1);
     expect(after.paths).not.toContain(victim.path);
-    const reread = enumerateProjections(REPO_ROOT, npmFilesSpecs()).projections;
+    const reread = enumerateProjections(REPO_ROOT, skillSpecs()).projections;
     expect(reread.length).toBe(sourceProjections.length);
     expect(reread.some((p) => p.path === victim.path)).toBe(true);
   });
@@ -241,10 +139,10 @@ describe('projection containment against packed bytes', () => {
 
 describe('seeded packed-artifact defects', () => {
   /**
-   * BLOCKING CLAIM: a projection that is absent from the shipped tarball must fail verification,
-   * for each `npm-files` projection kind on its own.
+   * BLOCKING CLAIM: a projection that is absent from the shipped library must fail verification,
+   * for each embedded projection kind on its own.
    *
-   * @kill-seam: the packed bytes read off disk by readPackedProjectionLayer — delete one projection file from the unpacked tarball and the source-tree inventory still requires it, so verification must report `missing`
+   * @kill-seam: the packed bytes read off disk by readPackedProjectionLayer — delete one projection file from the unpacked library and the source-tree inventory still requires it, so verification must report `missing`
    *
    * NEGATIVE TWIN: the same scratch tree passes again after the test restores the file. That
    * attributes the failure to the deletion, not to the fixture setup. Last,
@@ -276,8 +174,8 @@ describe('seeded packed-artifact defects', () => {
       expect(restored.ok, `restoring packed ${kind} '${victim.path}' did not return to green`).toBe(true);
     }
 
-    const agent = firstOfKind('agent');
-    fs.rmSync(path.join(scratch, agent.path));
+    const skill = firstOfKind('skill');
+    fs.rmSync(path.join(scratch, skill.path));
     let thrown: unknown;
     try {
       assertPackedContainment({ repoRoot: REPO_ROOT, packageDir: scratch });
@@ -285,12 +183,12 @@ describe('seeded packed-artifact defects', () => {
       thrown = error;
     }
     expect(thrown).toBeInstanceOf(PackedContainmentError);
-    expect((thrown as PackedContainmentError).message).toContain(agent.path);
+    expect((thrown as PackedContainmentError).message).toContain(skill.path);
     expect((thrown as PackedContainmentError).message).toContain('missing');
   });
 
   /**
-   * BLOCKING CLAIM: a projection with rewritten bytes in the shipped tarball must fail
+   * BLOCKING CLAIM: a projection with rewritten bytes in the shipped library must fail
    * verification. The path is the same and the content differs, so only a content digest finds it.
    * The test first checks that the tampered text has a different digest.
    *
@@ -331,8 +229,8 @@ describe('seeded packed-artifact defects', () => {
       fs.writeFileSync(abs, saved, 'utf8');
     }
 
-    const agent = firstOfKind('agent');
-    const abs = path.join(scratch, agent.path);
+    const skill = firstOfKind('skill');
+    const abs = path.join(scratch, skill.path);
     fs.writeFileSync(abs, `${fs.readFileSync(abs, 'utf8')}\nT29-TAMPERED-PROJECTION-BYTES\n`, 'utf8');
     let thrown: unknown;
     try {
@@ -342,17 +240,17 @@ describe('seeded packed-artifact defects', () => {
     }
     expect(thrown).toBeInstanceOf(PackedContainmentError);
     expect((thrown as PackedContainmentError).message).toContain('content-mismatch');
-    expect((thrown as PackedContainmentError).message).toContain(agent.path);
+    expect((thrown as PackedContainmentError).message).toContain(skill.path);
   });
 
   /**
-   * A tarball that holds a projection the source tree does not require must fail. A proof from one
+   * A library that holds a projection the source tree does not require must fail. A proof from one
    * shared map cannot find this case, because the extra file becomes an extra inventory entry.
    */
-  it('an unauthored projection added to the tarball fails verification', () => {
+  it('an unauthored projection added to the library fails verification', () => {
     const scratch = scratchCopy('smuggled');
-    const smuggled = 'rendered/agents/t29-not-in-the-source-tree.md';
-    fs.writeFileSync(path.join(scratch, smuggled), '# smuggled agent\n', 'utf8');
+    const smuggled = 'rendered/skills/standard/execute-capsule/extra.md';
+    fs.writeFileSync(path.join(scratch, smuggled), '# smuggled skill\n', 'utf8');
 
     const result = verifyPackedContainment({ repoRoot: REPO_ROOT, packageDir: scratch });
     expect(result.ok).toBe(false);

@@ -15,6 +15,6 @@ remit doctor --import-store "$previous_db" --dry-run --json
 remit doctor --import-store "$previous_db" --json
 ```
 
-Replay a known workflow and export a receipt before you resume work. Keep a copy of the original database, evidence, and executable for rollback. After verification, remove the old executable from your PATH and remove its plugin registration in your coding agent.
+Replay a known workflow and export a receipt before you resume work. Keep a copy of the original database, evidence, and executable for rollback. After verification, remove the old executable from your PATH.
 
 See the [release notes](https://github.com/lvlup-sw/remit/blob/main/CHANGELOG.md) for version-specific upgrade steps.

@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readSkillLibrary } from '../../src/install/build-skills/library.js';
 
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -125,7 +126,7 @@ describe('ContentDomains — commands and rules', () => {
   });
 
   /**
-   * `plugin.json` declares one flat directory for each kind. An authored
+   * The renderer uses one flat directory for each kind. An authored
    * command that is absent from that directory never ships.
    */
   it('EveryAuthoredCommand_ReachesTheFlatShippedTree', () => {
@@ -179,30 +180,11 @@ const CONTENT_ROOT_COMMANDS_BY_NAME = new Map<string, string>(
 );
 
 describe('FixturePackaging', () => {
-  /**
-   * A `files` negation is necessary only while a shipped root holds what it
-   * excludes. The check keys on shipped roots and not on repository presence,
-   * because `tools/audit/test-fixtures/` exists on disk and does not ship.
-   * The pack test in `tests/scripts/installer-verify.test.ts` asserts that the
-   * tarball holds no fixture.
-   */
-  it('AfterRelocation_AreNoLongerExcludedByPackaging', () => {
-    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
-      files?: string[];
-    };
-    const files = pkg.files ?? [];
-    expect(files).not.toContain('!**/trigger-tests');
-    expect(files).not.toContain('tests');
-
-    const shippedFixtureDirs = ['scripts/test-fixtures'].filter(
-      (d) => files.some((f) => d.startsWith(`${f}/`) || f === d) && existsSync(join(REPO_ROOT, d)),
-    );
-    if (shippedFixtureDirs.length > 0) {
-      expect(files, `still shipped: ${shippedFixtureDirs.join(', ')}`).toContain(
-        '!**/test-fixtures',
-      );
-    } else {
-      expect(files).not.toContain('!**/test-fixtures');
-    }
+  it('keeps test fixtures out of the embedded workflow library', () => {
+    const library = readSkillLibrary(REPO_ROOT);
+    const files = Object.entries(library).flatMap(([skill, resources]) =>
+      Object.keys(resources).map((file) => `${skill}/${file}`));
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.filter((file) => /(^|\/)(tests|trigger-tests|test-fixtures)\//.test(file))).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Outcome tests for the store-path divergence check, through the real `dispatch()` entry point.
  *
- * When the CLI store and the plugin store both exist, a mutating action must refuse with
+ * When the CLI store and the previous store both exist, a mutating action must refuse with
  * `STORE_PATH_DIVERGENCE`. A read must then carry the warning in its envelope.
  *
  * The tests stub `HOME` to a temp directory, so they can create both stores. On POSIX,
@@ -26,7 +26,7 @@ let eventStore: EventStore;
 function cliStore(): string {
   return path.join(home, '.remit', 'state', 'remit.db');
 }
-function pluginStore(): string {
+function previousStore(): string {
   return path.join(home, '.claude', 'workflow-state', 'remit.db');
 }
 
@@ -42,7 +42,7 @@ function ctx(): DispatchContext {
 
 /**
  * The state directory of the context is the one that the ambient cascade resolves for a CLI,
- * because the check runs only for that store. The stubs give the non-plugin posture with no pinned
+ * because the check runs only for that store. The stubs give the standalone posture with no pinned
  * store.
  */
 beforeEach(async () => {
@@ -50,8 +50,6 @@ beforeEach(async () => {
   stateDir = path.join(home, '.remit', 'state');
   fs.mkdirSync(stateDir, { recursive: true });
   vi.stubEnv('HOME', home);
-  vi.stubEnv('CLAUDE_PLUGIN_ROOT', '');
-  vi.stubEnv('REMIT_PLUGIN_ROOT', '');
   vi.stubEnv('WORKFLOW_STATE_DIR', '');
   vi.stubEnv('XDG_STATE_HOME', '');
   vi.stubEnv(ALLOW_STORE_DIVERGENCE_ENV, '');
@@ -74,7 +72,7 @@ describe('Store-path divergence surfaces at the point of use (#1839)', () => {
     expect(os.homedir()).toBe(home);
 
     createStore(cliStore());
-    createStore(pluginStore());
+    createStore(previousStore());
 
     const result = await dispatch(
       'feedback',
@@ -108,7 +106,7 @@ describe('Store-path divergence surfaces at the point of use (#1839)', () => {
 
   it('Mutation_Acknowledged_ProceedsWithTheOptIn', async () => {
     createStore(cliStore());
-    createStore(pluginStore());
+    createStore(previousStore());
     vi.stubEnv(ALLOW_STORE_DIVERGENCE_ENV, '1');
 
     const result = await dispatch(
@@ -122,7 +120,7 @@ describe('Store-path divergence surfaces at the point of use (#1839)', () => {
   /** A read action must not be refused, but its envelope must carry the divergence warning. */
   it('Read_UnderActiveDivergence_CarriesTheCaveatInline', async () => {
     createStore(cliStore());
-    createStore(pluginStore());
+    createStore(previousStore());
 
     const result = await dispatch('inspect', { action: 'inspect', featureId: 'divergent-read' }, ctx());
 
@@ -142,7 +140,7 @@ describe('Store-path divergence surfaces at the point of use (#1839)', () => {
    */
   it('Mutation_ExplicitStateDir_IsExemptFromTheCheck', async () => {
     createStore(cliStore());
-    createStore(pluginStore());
+    createStore(previousStore());
     const explicit = path.join(home, 'explicitly-chosen-store');
     fs.mkdirSync(explicit, { recursive: true });
     const store = new EventStore(explicit);
@@ -161,7 +159,7 @@ describe('Store-path divergence surfaces at the point of use (#1839)', () => {
   it('Read_NoDivergence_CarriesNoSpuriousWarning', async () => {
     vi.stubEnv('WORKFLOW_STATE_DIR', stateDir);
     createStore(cliStore());
-    createStore(pluginStore());
+    createStore(previousStore());
 
     const result = await dispatch('inspect', { action: 'inspect', featureId: 'divergent-read' }, ctx());
     const warnings = result.warnings ?? [];

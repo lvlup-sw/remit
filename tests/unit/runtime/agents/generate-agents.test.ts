@@ -3,8 +3,7 @@
 // Codex, OpenCode, Cursor and Copilot.
 //
 // The tests pin these contracts. Validation reports every failure at once. A second run writes the
-// same files. Only the Claude agents go into `plugin.json`. A failed manifest write rolls back the
-// files that the run created.
+// same files.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -12,21 +11,6 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import matter from 'gray-matter';
 import { parse as parseToml } from '@iarna/toml';
-
-/**
- * A partial mock of `writePluginManifest`. The mock factory gives it the real implementation, and
- * the rollback tests install an implementation that throws.
- */
-const writePluginManifestMock = vi.hoisted(() => vi.fn());
-vi.mock('../../../../src/runtime/agents/plugin-manifest.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../../../../src/runtime/agents/plugin-manifest.js')>();
-  writePluginManifestMock.mockImplementation(actual.writePluginManifest);
-  return {
-    ...actual,
-    writePluginManifest: writePluginManifestMock,
-  };
-});
 
 import {
   generateAgents,
@@ -70,32 +54,11 @@ function makeTempDir(): string {
   return dir;
 }
 
-function makeTempPluginJson(dir: string): string {
-  const pluginDir = path.join(dir, '.claude-plugin');
-  fs.mkdirSync(pluginDir, { recursive: true });
-  const pluginJsonPath = path.join(pluginDir, 'plugin.json');
-  fs.writeFileSync(
-    pluginJsonPath,
-    JSON.stringify(
-      {
-        name: 'remit',
-        agents: [],
-      },
-      null,
-      2,
-    ) + '\n',
-    'utf-8',
-  );
-  return pluginJsonPath;
-}
-
 describe('generateAgents', () => {
   let tmp: string;
-  let pluginJsonPath: string;
 
   beforeEach(() => {
     tmp = makeTempDir();
-    pluginJsonPath = makeTempPluginJson(tmp);
   });
 
   afterEach(() => {
@@ -107,7 +70,6 @@ describe('generateAgents', () => {
       outputRoot: tmp,
       specs: CANONICAL_SPECS,
       adapters: ALL_ADAPTERS,
-      pluginJsonPath,
     });
 
     const expected: string[] = [];
@@ -135,7 +97,6 @@ describe('generateAgents', () => {
       outputRoot: tmp,
       specs: CANONICAL_SPECS,
       adapters: ALL_ADAPTERS,
-      pluginJsonPath,
     });
 
     const expectedContents = claudeAdapter.lowerSpec(IMPLEMENTER).contents;
@@ -178,7 +139,6 @@ describe('generateAgents', () => {
         outputRoot: tmp,
         specs: [synthetic],
         adapters: ALL_ADAPTERS,
-        pluginJsonPath,
       });
     } catch (err) {
       caught = err;
@@ -222,7 +182,6 @@ describe('generateAgents', () => {
         outputRoot: tmp,
         specs: CANONICAL_SPECS,
         adapters: [],
-        pluginJsonPath,
       });
     } catch (err) {
       caught = err;
@@ -243,7 +202,6 @@ describe('generateAgents', () => {
       outputRoot: tmp,
       specs: CANONICAL_SPECS,
       adapters: ALL_ADAPTERS,
-      pluginJsonPath,
     });
 
     const firstPass = new Map<string, string>();
@@ -259,7 +217,6 @@ describe('generateAgents', () => {
         outputRoot: tmp,
         specs: CANONICAL_SPECS,
         adapters: ALL_ADAPTERS,
-        pluginJsonPath,
       }),
     ).not.toThrow();
 
@@ -268,51 +225,14 @@ describe('generateAgents', () => {
     }
   });
 
-  /** Only Claude has a plugin manifest, so `agents` must hold no path of another runtime. */
-  it('GenerateAgents_PluginJsonUpdate_OnlyClaudeAgentsRegistered', () => {
-    generateAgents({
-      outputRoot: tmp,
-      specs: CANONICAL_SPECS,
-      adapters: ALL_ADAPTERS,
-      pluginJsonPath,
-    });
-
-    const manifest = JSON.parse(fs.readFileSync(pluginJsonPath, 'utf-8'));
-    const agents: string[] = manifest.agents;
-    expect(Array.isArray(agents)).toBe(true);
-    expect(agents.length).toBe(CANONICAL_SPECS.length);
-
-    for (const spec of CANONICAL_SPECS) {
-      const expected = `./rendered/agents/${spec.id}.md`;
-      expect(agents).toContain(expected);
-    }
-    for (const entry of agents) {
-      expect(entry).not.toMatch(/\.codex|\.opencode|\.cursor|\.github\/agents/);
-    }
-  });
-
-  /**
-   * The test writes `plugin.json` below the deep root, and that write creates the root. The
-   * generator must then create the directory of each runtime below the root.
-   */
   it('GenerateAgents_OutputDirectory_CreatedRecursively', () => {
     const deep = path.join(tmp, 'does', 'not', 'exist', 'yet');
     expect(fs.existsSync(deep)).toBe(false);
-
-    const deepPluginDir = path.join(deep, '.claude-plugin');
-    fs.mkdirSync(deepPluginDir, { recursive: true });
-    const deepPluginJson = path.join(deepPluginDir, 'plugin.json');
-    fs.writeFileSync(
-      deepPluginJson,
-      JSON.stringify({ name: 'remit', agents: [] }, null, 2) + '\n',
-      'utf-8',
-    );
 
     generateAgents({
       outputRoot: deep,
       specs: CANONICAL_SPECS,
       adapters: ALL_ADAPTERS,
-      pluginJsonPath: deepPluginJson,
     });
 
     for (const adapter of ALL_ADAPTERS) {
@@ -378,7 +298,6 @@ describe('generateAgents', () => {
       outputRoot: tmp,
       specs: CANONICAL_SPECS,
       adapters: ALL_ADAPTERS,
-      pluginJsonPath,
     });
 
     const opencodePath = path.join(
@@ -532,127 +451,4 @@ describe('Per-runtime smoke validation', () => {
       });
     }
   }
-});
-
-/**
- * When `writePluginManifest` throws after the agent files are written, `generateAgents` must remove
- * each file that the run created. It must not remove a file that existed before the run.
- *
- * `mockReset` in `afterEach` leaves the mock with no implementation, so keep this suite last in the
- * file.
- */
-describe('generateAgents — manifest write failure rollback', () => {
-  let tmp: string;
-  let pluginJsonPath: string;
-
-  beforeEach(() => {
-    tmp = makeTempDir();
-    pluginJsonPath = makeTempPluginJson(tmp);
-  });
-
-  afterEach(() => {
-    rmrf(tmp);
-    writePluginManifestMock.mockReset();
-  });
-
-  /**
-   * No agent file exists before the run, so the rollback must remove all of them. The call assertion
-   * on the mock proves that the run reached the manifest write. The manifest existed before the run,
-   * so it must stay. The last assertion only proves that the mocked module resolves.
-   */
-  it('GenerateAgents_RollsBackArtifacts_OnManifestWriteFailure', async () => {
-    const pluginManifest = await import('../../../../src/runtime/agents/plugin-manifest.js');
-    writePluginManifestMock.mockImplementation(() => {
-      throw new Error('simulated manifest write failure');
-    });
-
-    const expectedArtifacts: string[] = [];
-    for (const adapter of ALL_ADAPTERS) {
-      for (const spec of CANONICAL_SPECS) {
-        expectedArtifacts.push(
-          path.join(tmp, adapter.agentFilePath(spec.id)),
-        );
-      }
-    }
-
-    for (const p of expectedArtifacts) {
-      expect(fs.existsSync(p), `expected ${p} not to exist pre-run`).toBe(
-        false,
-      );
-    }
-
-    let caught: unknown;
-    try {
-      generateAgents({
-        outputRoot: tmp,
-        specs: CANONICAL_SPECS,
-        adapters: ALL_ADAPTERS,
-        pluginJsonPath,
-      });
-    } catch (err) {
-      caught = err;
-    }
-
-    expect(writePluginManifestMock).toHaveBeenCalled();
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toMatch(
-      /simulated manifest write failure/,
-    );
-
-    for (const p of expectedArtifacts) {
-      expect(
-        fs.existsSync(p),
-        `expected ${p} to be rolled back (unlinked) after manifest failure`,
-      ).toBe(false);
-    }
-
-    expect(fs.existsSync(pluginJsonPath)).toBe(true);
-    expect(typeof pluginManifest.writePluginManifest).toBe('function');
-  });
-
-  /**
-   * The run overwrites the pre-existing file at an agent path before the manifest write fails, but
-   * the rollback must not remove it. The rollback must also leave a file that is not an agent target.
-   */
-  it('GenerateAgents_PreservesPreExistingFiles_OnManifestWriteFailure', () => {
-    writePluginManifestMock.mockImplementation(() => {
-      throw new Error('simulated manifest write failure');
-    });
-
-    const preexistingPath = path.join(
-      tmp,
-      claudeAdapter.agentFilePath(IMPLEMENTER.id),
-    );
-    fs.mkdirSync(path.dirname(preexistingPath), { recursive: true });
-    const sentinel = 'PRE-EXISTING-SENTINEL\n';
-    fs.writeFileSync(preexistingPath, sentinel, 'utf-8');
-
-    const bystander = path.join(
-      path.dirname(preexistingPath),
-      'bystander.md',
-    );
-    fs.writeFileSync(bystander, 'BYSTANDER\n', 'utf-8');
-
-    let caught: unknown;
-    try {
-      generateAgents({
-        outputRoot: tmp,
-        specs: CANONICAL_SPECS,
-        adapters: ALL_ADAPTERS,
-        pluginJsonPath,
-      });
-    } catch (err) {
-      caught = err;
-    }
-
-    expect(caught).toBeInstanceOf(Error);
-
-    expect(
-      fs.existsSync(preexistingPath),
-      'pre-existing artifact file must NOT be unlinked by rollback',
-    ).toBe(true);
-
-    expect(fs.existsSync(bystander)).toBe(true);
-    expect(fs.readFileSync(bystander, 'utf-8')).toBe('BYSTANDER\n');
-  });
 });

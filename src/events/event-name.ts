@@ -592,14 +592,14 @@ export const MALFORMED_EVENT_NAMES: readonly [
 export const WELL_FORMED_EVENT_NAME_SAMPLES: readonly [
   'workflow.started',
   'execution.settled',
-  'plugin.run.started',
+  'example.run.started',
   'admission.evidence-recorded',
   'orchestrate.intent_executed',
   'export.requested',
 ] = [
   'workflow.started',
   'execution.settled',
-  'plugin.run.started',
+  'example.run.started',
   'admission.evidence-recorded',
   'orchestrate.intent_executed',
   'export.requested',

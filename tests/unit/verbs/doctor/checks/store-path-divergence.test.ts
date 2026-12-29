@@ -7,7 +7,7 @@ const signal = new AbortController().signal;
 
 describe('store-path-divergence (DR-11 B-5)', () => {
   /**
-   * Without `WORKFLOW_STATE_DIR`, the CLI uses `~/.remit/state` and the plugin uses `~/.claude/workflow-state`.
+   * Without `WORKFLOW_STATE_DIR`, the CLI uses `~/.remit/state` and earlier releases used `~/.claude/workflow-state`.
    * The test checks home-independent substrings of the message. A Warning must carry a fix to pass the schema.
    */
   it('doctor_DivergentStorePaths_DetectedAndReported', async () => {
@@ -27,7 +27,7 @@ describe('store-path-divergence (DR-11 B-5)', () => {
     expect(CheckResultSchema.safeParse(result).success).toBe(true);
   });
 
-  /** `WORKFLOW_STATE_DIR` wins the precedence in CLI mode and in plugin mode, so both surfaces share one store. */
+  /** `WORKFLOW_STATE_DIR` pins the state path, so both surfaces share one store. */
   it('StorePathDivergence_UnifiedByEnvOverride_ReturnsPass', async () => {
     const probes = makeStubProbes({ env: { WORKFLOW_STATE_DIR: '/srv/shared-state' } });
 

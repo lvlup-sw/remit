@@ -27,12 +27,6 @@
   ],
   "steps": [
     {
-      "id": "plugin-packaging",
-      "command": "bash",
-      "args": ["tools/audit/gates/validate-plugin.sh"],
-      "why": "Plugin package shape against .claude-plugin/packaging-policy.json (task 064, DR-24)."
-    },
-    {
       "id": "prose-lint",
       "command": "node",
       "args": ["tools/audit/gates/check-prose-lint.mjs"],

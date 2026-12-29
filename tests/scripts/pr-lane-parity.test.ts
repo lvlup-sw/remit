@@ -180,7 +180,7 @@ describe('pull request lane parity with ci.yml', () => {
   it('names only existing unit test files, each with a reason, in the network-only list', () => {
     const networkOnly = (loadManifest() as { tests: { networkOnly?: Record<string, string> } }).tests.networkOnly ?? {};
     const entries = Object.entries(networkOnly);
-    expect(entries.length).toBeGreaterThan(0);
+    expect(loadManifest()).toHaveProperty('tests.networkOnly');
     for (const [file, reason] of entries) {
       expect(existsSync(join(REPO_ROOT, file)), file).toBe(true);
       expect(file, file).toMatch(/^tests\/scripts\/.*\.test\.ts$/);
@@ -271,7 +271,7 @@ describe('pull request lane selection', () => {
     expect(releaseSite.map((step) => step.id)).not.toContain('outcome');
     expect(releaseSite.find((step) => step.id === 'unit')?.run).not.toContain(installer);
     expect(releaseSite.find((step) => step.id === 'unit')?.run).toContain('tests/scripts/release-workflow.test.ts');
-    for (const input of ['tools/release/get-remit.sh', 'tools/release/get-remit.ps1', 'src/install/release/installer-verify.ts', '.claude-plugin/marketplace.json', '.codex-plugin/plugin.json', 'plugin.json', 'AGENTS.md']) {
+    for (const input of ['tools/release/get-remit.sh', 'tools/release/get-remit.ps1', 'src/install/release/installer-verify.ts', 'AGENTS.md']) {
       const selected = plan([input], []);
       expect(selected.find((step) => step.id === 'unit')?.run).toContain(installer);
     }

@@ -3,7 +3,7 @@ title: Verify a change
 description: Run the agent-driven Remit workflow from design analysis to counterfactual settlement.
 ---
 
-With the Remit plugin installed in Codex or Claude Code, your agent drives the skills and CLI for you. Your role is making the design calls.
+The CLI includes the workflow guides. Ask your agent to run `remit skills get decompose` and follow the instructions. Use `remit skills list` to see all available guides.
 
 ## 1. Analyze and approve
 

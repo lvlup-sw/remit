@@ -52,26 +52,7 @@ export function ambiguousNonInteractiveThrowMessage(
 }
 
 /**
- * Why `npx skills add` names no release tag. The version is not of release form, or the compiled
- * build did not run at the tag of its version.
- */
-export type UnpinnedSkillsSourceCause = 'not-a-release-version' | 'not-a-release-build';
-
-/**
- * Emitted before `npx skills add` when the source names no release tag, with the cause.
- * The skills then come from the default branch, and they can differ from this build.
- */
-export function unpinnedSkillsSourceMessage(version: string, cause: UnpinnedSkillsSourceCause): string {
-  const why =
-    cause === 'not-a-release-build'
-      ? `This build of Remit ${version} is not a release build, so it names no release tag. `
-      : `Remit version "${version}" is not a release version, so it names no release tag. `;
-  return why + `Installing skills from the default branch, which can differ from this build.`;
-}
-
-/**
- * The message of the refusal when the caller allows only a local copy and no local source has skills for the runtime.
- * The onboard step uses it. It names the two ways to get the skills without a download by the installer.
+ * Point to the embedded guides when the local source has no skills for this runtime.
  */
 export function missingLocalSkillsSourceMessage(runtimeName: string, skillsSource: string | undefined): string {
   const where =
@@ -81,21 +62,10 @@ export function missingLocalSkillsSourceMessage(runtimeName: string, skillsSourc
   return (
     `install-skills: ${where} for runtime "${runtimeName}". ` +
     `Onboard copies the skills from a local source only, and it downloads nothing. ` +
-    `Install the Remit plugin, which carries the skills, ` +
-    `or run \`remit skills get\` in a release that has that command.`
+    'Run `remit skills list` and `remit skills get <name>` to read the embedded skills.'
   );
 }
 
 /** Question passed to the interactive prompt. */
 export const AMBIGUOUS_INTERACTIVE_QUESTION =
   'Multiple agents detected. Which one should we install skills for?';
-
-/** Wrapper message for the Error thrown on non-zero child exit. */
-export function childExitErrorMessage(code: number): string {
-  return `install-skills: child process exited with code ${code}`;
-}
-
-/** First line of the "retry manually" block written to errLog on failure. */
-export function childExitRetryHeader(code: number): string {
-  return `Command failed with exit code ${code}. To retry manually:`;
-}

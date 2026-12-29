@@ -1,13 +1,13 @@
 /**
  * Each operator recovery that the release notes state reaches the operator on a surface that ships.
- * No package ships `CHANGELOG.md`, so a recovery that only the notes state reaches no installed user.
+ * The CLI does not embed `CHANGELOG.md`, so a recovery that only the notes state reaches no installed user.
  * The subjects are the `Recovery:` bullets of the `[Unreleased]` section. A new marked bullet with no row fails.
  * A row names a shipped carrier and its phrases, or it is a register entry with an owner and a reason.
  *
- * @oracle-sources: ../../CHANGELOG.md, ../../package.json
+ * @oracle-sources: ../../CHANGELOG.md, ../../src/install/build-skills/library.ts
  *
  * A produced carrier is a test case that asserts each phrase in a positive matcher on the text that the code produces.
- * A produced text is stronger proof than a phrase in source. A shipped-text carrier is a file that a package ships.
+ * A produced text is stronger proof than a phrase in source. A shipped-text carrier is a resource in the CLI library.
  * A change of the release notes alone runs no root test lane, so the `grep-gates` job also runs this file.
  */
 
@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readSkillLibrary } from '../../src/install/build-skills/library.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -42,9 +43,9 @@ type Carrier =
       readonly phrases: readonly [string, ...string[]];
     }
   | {
-      /** A file that a package ships, read as text, for example a skill reference under `rendered/`. */
+      /** A text resource that the CLI embeds. */
       readonly kind: 'shipped-text';
-      /** The repo-relative path of the file. */
+      /** The skill name and resource path accepted by `remit skills get`, joined by a slash. */
       readonly path: string;
       readonly phrases: readonly [string, ...string[]];
     };
@@ -151,7 +152,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'The script must run only the files that it gets.',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/testing-patterns.md',
+      path: 'execute-capsule/references/testing-patterns.md',
       phrases: [
         'When `package.json` has a `test:files` script, the probe runs',
         'The script must run only the files that it gets.',
@@ -173,7 +174,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when `settle` returns `CONCURRENCY_CONFLICT`',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/settlement.md',
+      path: 'execute-capsule/references/settlement.md',
       phrases: [
         '`CONCURRENCY_CONFLICT`: the reads that decide the verdict changed before each of three commits',
         'Settle the same `batchId` again.',
@@ -185,7 +186,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when `prepare` returns `STATE_SYNC_FAILED` during bootstrap',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/settlement.md',
+      path: 'execute-capsule/references/settlement.md',
       phrases: ['identical saved bootstrap request', 'original receipt'],
     },
   },
@@ -194,7 +195,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when a completion leaf halts the segment',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/settlement.md',
+      path: 'execute-capsule/references/settlement.md',
       phrases: [
         'The completion leaf halts so when `task_complete` refuses the task, or after eight sequence conflicts in a row.',
         'settle the claims once under a new batch id',
@@ -216,7 +217,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when a batch of an earlier build gets this refusal',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/settlement.md',
+      path: 'execute-capsule/references/settlement.md',
       phrases: [
         'A batch with no verdict whose segments an earlier build ran gets this code too',
         'Settle the claims of such a batch under a new batch id.',
@@ -248,7 +249,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when `prepare` refuses `SCOPE_UNRESOLVED` for a config or a catalog of the checkout',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/troubleshooting.md',
+      path: 'execute-capsule/references/troubleshooting.md',
       phrases: ['Repair or remove the file.', 'or remove its registration.'],
     },
   },
@@ -257,7 +258,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when `prepare` refuses `SCOPE_UNRESOLVED` because the config makes `check_static_analysis` disabled',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/troubleshooting.md',
+      path: 'execute-capsule/references/troubleshooting.md',
       phrases: ['makes `check_static_analysis` disabled or warning-only. Make it blocking'],
     },
   },
@@ -266,7 +267,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when settlement reports an accepted head absent from the integration ref',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/troubleshooting.md',
+      path: 'execute-capsule/references/troubleshooting.md',
       phrases: ['Land that head with a fast-forward or a merge commit.', 'Review the new tip and settle a critic-only batch.'],
     },
   },
@@ -285,7 +286,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when a claim gets `worktree-out-of-scope`, do what its message says',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/settlement.md',
+      path: 'execute-capsule/references/settlement.md',
       phrases: ['fork a worktree of its own from `baseRef` at `baseCommit`'],
     },
   },
@@ -304,7 +305,7 @@ const CARRIED: readonly CarriedRecovery[] = [
     notes: 'Recovery: when a linked `node_modules` gives `uncommitted-changes`',
     carrier: {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/troubleshooting.md',
+      path: 'execute-capsule/references/troubleshooting.md',
       phrases: ['Add `node_modules`, without a trailing slash, to `.gitignore` or to the exclude file of the common dir.'],
     },
   },
@@ -505,8 +506,8 @@ interface CarrierWorld {
   readonly notes: string;
   /** The text of a repo-relative file, or undefined when the file does not exist. */
   readonly read: (path: string) => string | undefined;
-  /** The `files` entries of `package.json`: the paths that the package ships. */
-  readonly shipped: readonly string[];
+  /** The text resources that the binary build embeds. */
+  readonly shipped: ReadonlyMap<string, string>;
 }
 
 /** How one carrier fails to carry its recovery. */
@@ -521,11 +522,8 @@ function carrierProblems(id: string, carrier: Carrier, world: CarrierWorld): rea
       .filter((phrase) => !asserted.some((argument) => argument.includes(phrase)))
       .map((phrase) => `${id}: the case ${carrier.testCase} does not assert "${phrase}"`);
   }
-  if (!world.shipped.some((root) => carrier.path === root || carrier.path.startsWith(`${root}/`))) {
-    return [`${id}: no package ships ${carrier.path}`];
-  }
-  const shippedText = world.read(carrier.path);
-  if (shippedText === undefined) return [`${id}: the shipped file ${carrier.path} does not exist`];
+  const shippedText = world.shipped.get(carrier.path);
+  if (shippedText === undefined) return [`${id}: the CLI does not embed ${carrier.path}`];
   return carrier.phrases
     .filter((phrase) => !shippedText.includes(phrase))
     .map((phrase) => `${id}: ${carrier.path} does not hold "${phrase}"`);
@@ -573,14 +571,15 @@ function readLive(path: string): string | undefined {
   }
 }
 
-/** The live notes and the live `files` list of `package.json`. */
+/** Read the same resource names and text that the CLI build puts in the binary. */
 function liveWorld(): CarrierWorld {
-  const manifest: unknown = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
-  const files =
-    typeof manifest === 'object' && manifest !== null && 'files' in manifest && Array.isArray(manifest.files)
-      ? manifest.files.filter((entry): entry is string => typeof entry === 'string')
-      : [];
-  return { notes: readFileSync(join(REPO_ROOT, NOTES_PATH), 'utf8'), read: readLive, shipped: files };
+  const shipped = new Map<string, string>();
+  for (const [skill, resources] of Object.entries(readSkillLibrary(REPO_ROOT))) {
+    for (const [file, text] of Object.entries(resources)) {
+      shipped.set(`${skill}/${file}`, text);
+    }
+  }
+  return { notes: readFileSync(join(REPO_ROOT, NOTES_PATH), 'utf8'), read: readLive, shipped };
 }
 
 /** The live world with the notes replaced, for the seeded defects. */
@@ -604,7 +603,7 @@ describe('OperatorRecoveryCarriers — each recovery of the notes reaches a ship
     const section = unreleasedSection(world.notes);
     expect(section, `${NOTES_PATH} has no ${UNRELEASED_HEADING} section`).toBeDefined();
     expect(recoveryBullets(section ?? '').length).toBeGreaterThan(0);
-    expect(world.shipped.length, 'package.json lists no shipped files').toBeGreaterThan(0);
+    expect(world.shipped.size, 'the CLI library is empty').toBeGreaterThan(0);
   });
 
   /** Each recovery bullet of the live notes has one row, and each row reaches its carrier or names its owner. */
@@ -663,7 +662,7 @@ describe('OperatorRecoveryCarriers — each recovery of the notes reaches a ship
 
   /**
    * Each carrier kind gets seeded defects. A produced carrier gets a case that does not assert the phrase and a case that
-   * does not exist. A shipped-text carrier gets a file without the phrase and a file that no package ships.
+   * does not exist. A shipped-text carrier gets a file without the phrase and a missing resource.
    * The judge names each defect.
    */
   it('OperatorRecoveryCarriers_SeededCarrierDefects_AreNamed', () => {
@@ -691,15 +690,17 @@ describe('OperatorRecoveryCarriers — each recovery of the notes reaches a ship
 
     const shipped: Carrier = {
       kind: 'shipped-text',
-      path: 'rendered/skills/standard/execute-capsule/references/settlement.md',
+      path: 'execute-capsule/references/settlement.md',
       phrases: ['remit settle'],
     };
     expect(carrierProblems('seeded', shipped, world)).toEqual([]);
     expect(carrierProblems('seeded', { ...shipped, phrases: ['a phrase that no skill holds'] }, world)).toEqual([
-      'seeded: rendered/skills/standard/execute-capsule/references/settlement.md does not hold "a phrase that no skill holds"',
+      'seeded: execute-capsule/references/settlement.md does not hold "a phrase that no skill holds"',
     ]);
-    expect(carrierProblems('seeded', { ...shipped, path: 'content/delivery/skills/execute-capsule/references/settlement.md' }, world)).toEqual([
-      'seeded: no package ships content/delivery/skills/execute-capsule/references/settlement.md',
+    const incomplete = new Map(world.shipped);
+    expect(incomplete.delete(shipped.path)).toBe(true);
+    expect(carrierProblems('seeded', shipped, { ...world, shipped: incomplete })).toEqual([
+      'seeded: the CLI does not embed execute-capsule/references/settlement.md',
     ]);
   });
 

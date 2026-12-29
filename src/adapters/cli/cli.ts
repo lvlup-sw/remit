@@ -197,21 +197,10 @@ export function buildCli(ctx: DispatchContext, options?: BuildCliOptions): Comma
 
   program
     .command('version')
-    .description('Print version and (optionally) verify plugin-root compatibility')
-    .option('--check-plugin-root <path>', 'Check plugin.json minBinaryVersion against the running binary')
-    .action(async (opts: { checkPluginRoot?: string }) => {
-      if (!opts.checkPluginRoot) {
-        process.stdout.write(`${packageVersion}\n`);
-        process.exitCode = CLI_EXIT_CODES.SUCCESS;
-        return;
-      }
-
-      const { handleVersionCheck } = await import('../../lifecycle/version.js');
-      const exitCode = await handleVersionCheck({
-        pluginRoot: opts.checkPluginRoot,
-        binaryVersion: packageVersion,
-      });
-      process.exitCode = exitCode;
+    .description('Print the CLI version')
+    .action(() => {
+      process.stdout.write(`${packageVersion}\n`);
+      process.exitCode = CLI_EXIT_CODES.SUCCESS;
     });
 
   const feedbackAction = cliActions.find((action) => action.name === 'feedback');

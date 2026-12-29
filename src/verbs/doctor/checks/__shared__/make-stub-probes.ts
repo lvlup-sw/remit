@@ -29,10 +29,6 @@ export function makeStubProbes(overrides: Partial<DoctorProbes> = {}): DoctorPro
     runtime: { nodeVersion: '' },
     stateDir: '',
     skills: { guardStatus: throwing('skills') },
-    plugin: {
-      installedVersion: throwing('plugin'),
-      runningVersion: throwing('plugin'),
-    },
     invariants: { resolve: throwing('invariants') },
     verificationToolchain: { resolve: throwing('verificationToolchain') },
   };

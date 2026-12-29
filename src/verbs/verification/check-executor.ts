@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { canonicalJson } from '../../contract/request-context.js';
 import { checkPlanDigest, verificationJson, verificationValueDigest, type CheckPlan } from '../../contract/verification/harness-verification.js';
 import { getDispatchContext } from '../../dispatch/dispatch-context.js';
-import { PLUGIN_MODE_ENV_KEYS, STORE_LOCATION_ENV_KEYS } from '../../utils/paths.js';
+import { STORE_LOCATION_ENV_KEYS } from '../../utils/paths.js';
 import type { EventStore } from '../../events/store.js';
 import { isPidAlive, isWindowsBatchFile, spawnCommand, windowsBatchLaunch } from '../../utils/process.js';
 import { processObservationalGitPath } from '../../utils/git-tree.js';
@@ -47,7 +47,7 @@ function isEnvKey(key: string, name: string, platform: NodeJS.Platform): boolean
 
 /**
  * Returns the environment of one probe test run: a copy of `parent` in which each store key points under `scratchDir`.
- * No plugin-mode key stays. A deleted store key is not enough, because the resolver then falls back to the home directory.
+ * A deleted store key is not enough, because the resolver then falls back to the home directory.
  * Thus a test that resolves its store through these keys does not write the live store that settle writes in the same call.
  * `HOME` and `XDG_STATE_HOME` stay, so a test that builds a store path from them can still reach the live store.
  *
@@ -59,7 +59,7 @@ export function probeTestEnvironment(
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const storeKeys = Object.entries(STORE_LOCATION_ENV_KEYS);
-  const removed = [...PLUGIN_MODE_ENV_KEYS, ...storeKeys.map(([, key]) => key)];
+  const removed = storeKeys.map(([, key]) => key);
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(parent)) {
     if (!removed.some((name) => isEnvKey(key, name, platform))) env[key] = value;
@@ -351,9 +351,9 @@ function stopGroup(pid: number | undefined): void {
   }
 }
 
-/** The environment keys that a setup leg cannot set: the program search path, the store keys and the plugin keys. */
+/** A setup leg cannot override the search path, its environment file or the store locations. */
 function reservedEnvKey(key: string): boolean {
-  const reserved = ['PATH', SETUP_ENV_FILE_KEY, ...PLUGIN_MODE_ENV_KEYS, ...Object.values(STORE_LOCATION_ENV_KEYS)];
+  const reserved = ['PATH', SETUP_ENV_FILE_KEY, ...Object.values(STORE_LOCATION_ENV_KEYS)];
   return reserved.some(name => name.toUpperCase() === key.toUpperCase());
 }
 

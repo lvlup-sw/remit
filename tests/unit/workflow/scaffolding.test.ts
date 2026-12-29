@@ -9,14 +9,18 @@ const packageJsonPath = resolve(__dirname, '../../../package.json');
 describe('Package scaffold', () => {
   describe('package.json', () => {
     /** The version pattern accepts a SemVer pre-release suffix, such as `2.9.0-rc.1`, and rejects build metadata. */
-    it('has required fields: name, version, type, main', () => {
+    it('keeps the CLI build private and declares no package entry points', () => {
       const raw = readFileSync(packageJsonPath, 'utf-8');
       const pkg = JSON.parse(raw);
 
       expect(pkg.name).toBe('@lvlup-sw/remit');
       expect(pkg.version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
       expect(pkg.type).toBe('module');
-      expect(pkg.main).toBe('dist/index.js');
+      expect(pkg.private).toBe(true);
+      expect(pkg.main).toBeUndefined();
+      expect(pkg.bin).toBeUndefined();
+      expect(pkg.files).toBeUndefined();
+      expect(pkg.publishConfig).toBeUndefined();
     });
 
     /** The build script is a pipeline, so the test asserts only that it still runs `tsc`. */

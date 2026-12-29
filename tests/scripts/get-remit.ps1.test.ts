@@ -94,7 +94,7 @@ describe('tools/release/get-remit.ps1', () => {
     expect(combined).toMatch(/\.sha512/);
   }, 60_000);
 
-  it('selects the publish channel and detected plugin targets in an unattended shell', async () => {
+  it('selects the publish channel in an unattended shell', async () => {
     if (!(await hasPwsh())) return;
     const script = [
       ". ./tools/release/get-remit.ps1 -LoadOnly",
@@ -108,10 +108,6 @@ describe('tools/release/get-remit.ps1', () => {
       "if ((Resolve-LatestVersion) -ne $candidate.tag_name) { throw 'Expected candidate' }",
       "$releases += $stable",
       "if ((Resolve-LatestVersion) -ne $stable.tag_name) { throw 'Expected stable' }",
-      "function codex {}; function claude {}",
-      "if ((Resolve-PluginTargets auto -Unattended) -ne 'codex,claude-code') { throw 'Expected detected hosts' }",
-      "if ((Resolve-PluginTargets codex -Unattended) -ne 'codex') { throw 'Expected selected host' }",
-      "if ((Resolve-PluginTargets none -Unattended) -ne 'none') { throw 'Expected CLI only' }",
     ].join('\n');
     const result = await spawnAsync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
       timeout: 30_000, cwd: REPO_ROOT,

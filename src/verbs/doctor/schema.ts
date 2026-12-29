@@ -14,7 +14,7 @@ export const CheckCategorySchema = z.enum([
   'storage',
   'vcs',
   'agent',
-  'plugin',
+  'skills',
   'env',
   'remote',
   'invariants',

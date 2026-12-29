@@ -279,11 +279,11 @@ describe('vitest.config', () => {
 
   /** A project that skips either rule appears by name. Its compliant twin does not. */
   it('VitestConfig_FileBoundaryRule_NamesASeededProjectAndPassesItsTwin', () => {
-    const hermetic = './tests/helpers/hermetic-install-identity.ts';
-    const seeded = { name: 'seeded', isolate: false, setupFiles: [hermetic] };
+    const yieldSetup = './tests/helpers/yield-between-tests.ts';
+    const seeded = { name: 'seeded', isolate: false, setupFiles: [yieldSetup] };
     const singleFork = { name: 'single', poolOptions: { forks: { singleFork: true } }, setupFiles: [FILE_BOUNDARY_RESET] };
-    const twin = { name: 'twin', isolate: false, setupFiles: [FILE_BOUNDARY_RESET, hermetic, CLOSE_SQLITE] };
-    const isolated = { name: 'isolated', setupFiles: [FILE_BOUNDARY_RESET, hermetic] };
+    const twin = { name: 'twin', isolate: false, setupFiles: [FILE_BOUNDARY_RESET, yieldSetup, CLOSE_SQLITE] };
+    const isolated = { name: 'isolated', setupFiles: [FILE_BOUNDARY_RESET, yieldSetup] };
 
     expect(fileBoundaryViolations([seeded, singleFork])).toEqual([
       `seeded: ${FILE_BOUNDARY_RESET} is not the first setup file`,

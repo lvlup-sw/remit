@@ -34,11 +34,6 @@ src/**/*.d.ts.map
 # the only declaration `prepare`/`tsc` uses for that import.
 !src/storage/__shims__/bun-sqlite.d.ts
 
-# Ignore node_modules in plugins
-plugins/*/servers/*/node_modules/
-plugins/*/servers/*/dist/
-plugins/*/servers/*/coverage/
-
 # Local settings
 *.local.json
 

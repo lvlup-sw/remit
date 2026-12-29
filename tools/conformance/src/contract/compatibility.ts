@@ -5,12 +5,11 @@
  *     plan across a major boundary is `incompatible`.
  *   - compatibility classes: classify a semver change and a contract change class.
  *
- * Version comparison uses `compareSemver` from `runtime/lib/plugin-compat.ts`. The module is pure.
  * The `contract-surface` authority digests the change classes and their severities, so a change to
  * them trips the authority freeze.
  */
 
-import { compareSemver } from '../../../../src/runtime/lib/plugin-compat.js';
+import { compareSemver } from './semver.js';
 import { assertNever, contractError, type ContractError } from '../../../../src/contract/error-families.js';
 
 /**

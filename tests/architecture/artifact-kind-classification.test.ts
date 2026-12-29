@@ -2,11 +2,10 @@
  * Every artifact kind is either authored or generated, and each declared
  * output path has a producer that writes it.
  *
- * A plugin manifest can point at an output directory that no producer emits.
  * A declared path that resolves to nothing looks the same as an empty
  * directory, so this suite requires the producer and the directory to exist.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -33,12 +32,6 @@ const ARTIFACT_KINDS: readonly ArtifactKind[] = [
     classification: 'authored',
     emittedTo: 'rendered/skills',
     producer: 'src/install/build-skills.ts',
-  },
-  {
-    name: 'plugin-skill-stubs',
-    classification: 'generated',
-    emittedTo: 'skills',
-    producer: 'tools/release/build-plugin-stubs.ts',
   },
   {
     name: 'commands',
@@ -133,37 +126,4 @@ describe('RenderedTree', () => {
     }
   });
 
-  /**
-   * Each path that `plugin.json` declares must exist and must sit under the
-   * output root of a producer. A file-level entry, such as an agent file,
-   * resolves through the root that holds it.
-   */
-  it('EveryPluginDeclaredPath_ResolvesAndIsProduced', () => {
-    const manifestPath = join(REPO_ROOT, '.claude-plugin/plugin.json');
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
-    const producedRoots = new Set(ARTIFACT_KINDS.map((k) => k.emittedTo));
-
-    const declared: string[] = [];
-    for (const key of ['commands', 'skills', 'agents', 'rules', 'hooks']) {
-      const value = manifest[key];
-      if (typeof value === 'string') declared.push(value);
-      else if (Array.isArray(value)) declared.push(...value.filter((v): v is string => typeof v === 'string'));
-    }
-    expect(declared.length).toBeGreaterThan(0);
-
-    for (const raw of declared) {
-      const rel = raw.replace(/^\.\//, '').replace(/\/$/, '');
-      expect(existsSync(join(REPO_ROOT, rel)), `plugin.json declares ${raw}, which does not exist`).toBe(
-        true,
-      );
-
-      const root = rel.startsWith('rendered/')
-        ? rel.split('/').slice(0, 2).join('/')
-        : rel.split('/')[0]!;
-      expect(
-        producedRoots.has(root),
-        `plugin.json declares ${raw} under ${root}/, which no producer emits`,
-      ).toBe(true);
-    }
-  });
 });

@@ -1,6 +1,6 @@
 # Remit product design
 
-Remit helps people who delegate work to coding agents check whether the implementation delivers the behavior they planned. Use this guide for the website, README, diagrams, plugin artwork and review surfaces.
+Remit helps people who delegate work to coding agents check whether the implementation delivers the behavior they planned. Use this guide for the website, README, diagrams and review surfaces.
 
 ## Identity
 

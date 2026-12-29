@@ -1,8 +1,6 @@
 /**
  * A typed, content-addressed record of the identity of a Remit install.
- * It has five dimensions: `binary`, `plugin`, `skill`, `schema`, and `cache`. A mixed or stale install differs on one or more of them.
- * Each digest normalizes line endings and path separators.
- * Thus the same content gives the same digest on Windows and on Linux, and the freshness check gives no false positive across platforms.
+ * Records the binary, embedded skills, storage schema and cache location.
  */
 
 import { createHash } from 'node:crypto';
@@ -52,21 +50,9 @@ export function digestTree(entries: ReadonlyArray<DigestEntry>): string {
   return `sha256:${hash.digest('hex')}`;
 }
 
-/**
- * The binary version that `collect-identity.ts` uses when it cannot read the version from `package.json`.
- * It marks an absent observation, not a version. Thus two copies of it must never compare as equal.
- * The `indeterminate` verdict in `freshness-check.ts` applies this rule.
- * The producer and the consumer both import it from here, so the two cannot use different values.
- */
-export const UNKNOWN_VERSION_SENTINEL = '0.0.0-unknown';
-
 export const BinaryIdentitySchema = z.object({
   version: z.string().min(1),
   digest: DigestSchema,
-});
-
-export const PluginIdentitySchema = z.object({
-  manifestDigest: DigestSchema,
 });
 
 export const SkillIdentitySchema = z.object({
@@ -82,9 +68,9 @@ export const CacheIdentitySchema = z.object({
   digest: DigestSchema,
 });
 
-export const InstallIdentitySchema = z.object({
+/** Preserve additional signed fields when verifying release manifests from earlier versions. */
+export const InstallIdentitySchema = z.looseObject({
   binary: BinaryIdentitySchema,
-  plugin: PluginIdentitySchema,
   skill: SkillIdentitySchema,
   schema: SchemaIdentitySchema,
   cache: CacheIdentitySchema,
@@ -98,8 +84,6 @@ export interface RawInstallInputs {
   readonly binaryVersion: string;
   /** Content-addressing entries for the distributed binary artifact(s). */
   readonly binaryEntries: ReadonlyArray<DigestEntry>;
-  /** Raw plugin manifest text (`.claude-plugin/plugin.json`). */
-  readonly pluginManifest: string;
   /** Rendered skill-tree entries (`skills/<runtime>/<name>/…`). */
   readonly skillEntries: ReadonlyArray<DigestEntry>;
   /** Event-store schema version this record refers to (`SCHEMA_VERSION`). */
@@ -119,9 +103,6 @@ export function buildInstallIdentity(raw: RawInstallInputs): InstallIdentity {
     binary: {
       version: raw.binaryVersion,
       digest: digestTree(raw.binaryEntries),
-    },
-    plugin: {
-      manifestDigest: digestText(raw.pluginManifest),
     },
     skill: {
       digest: digestTree(raw.skillEntries),

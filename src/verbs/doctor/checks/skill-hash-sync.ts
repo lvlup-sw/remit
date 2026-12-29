@@ -1,15 +1,15 @@
 /**
- * plugin-skill-hash-sync: reports drift between `content/` and the rendered
+ * skill-hash-sync: reports drift between `content/` and the rendered
  * skills. The probe detects the drift with an mtime heuristic. This check maps
  * the probe result to a CheckResult.
  */
 
 import type { CheckFn } from './__shared__/make-stub-probes.js';
 
-export const pluginSkillHashSync: CheckFn = async (probes, signal) => {
+export const skillHashSync: CheckFn = async (probes, signal) => {
   const start = Date.now();
   const status = await probes.skills.guardStatus(signal);
-  const base = { category: 'plugin' as const, name: 'plugin-skill-hash-sync' };
+  const base = { category: 'skills' as const, name: 'skill-hash-sync' };
 
   if (status.inSync) {
     return {

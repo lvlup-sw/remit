@@ -8,8 +8,7 @@
  * 3. The payload shape of the `diagnostic.executed` event.
  *
  * Several checks read the live host, so the test does not pin exact statuses.
- * Host inputs include git on PATH, the repo root, skills mtimes, the plugin
- * cache, and the store backend. It asserts `durationMs` and messages by type
+ * Host inputs include git on PATH, the repo root, skills mtimes, and the store backend. It asserts `durationMs` and messages by type
  * and presence only.
  * The test runs `handleDoctor` with the real `ALL_CHECKS` and `buildProbes`
  * against this worktree. The only double is the event store.
@@ -45,10 +44,8 @@ const PINNED_CHECKS: ReadonlyArray<{
   { category: 'vcs', name: 'delivery-outgoing' },
   { category: 'agent', name: 'agent-config-valid' },
   { category: 'agent', name: 'onramp-block-drift' },
-  { category: 'plugin', name: 'stale-skill-dirs' },
-  { category: 'plugin', name: 'plugin-skill-hash-sync' },
-  { category: 'plugin', name: 'plugin-version-match' },
-  { category: 'plugin', name: 'install-freshness' },
+  { category: 'skills', name: 'stale-skill-dirs' },
+  { category: 'skills', name: 'skill-hash-sync' },
   { category: 'invariants', name: 'invariants-catalog' },
   { category: 'verification', name: 'verification-toolchain' },
 ];
@@ -93,7 +90,7 @@ describe('doctor characterization (DR-9 baseline)', () => {
    * A `Pass` or `Skipped` result carries no `fix`, because a fix is only for an actionable state.
    * The event goes to a diagnostic stream, not a workflow stream. The test pins the stream id by presence, not by value.
    */
-  it('Doctor_SeventeenChecks_PinnedShape', async () => {
+  it('Doctor_FourteenChecks_PinnedShape', async () => {
     const { ctx, appendSpy } = fixtureContext();
 
     const result = await handleDoctor({ timeoutMs: 5000 }, ctx);
@@ -105,8 +102,8 @@ describe('doctor characterization (DR-9 baseline)', () => {
     const output: DoctorOutput = DoctorOutputSchema.parse(result.data);
     const { checks, summary } = output;
 
-    expect(ALL_CHECKS).toHaveLength(16);
-    expect(checks).toHaveLength(16);
+    expect(ALL_CHECKS).toHaveLength(14);
+    expect(checks).toHaveLength(14);
 
     const observedIdentity = checks.map((c) => ({
       category: c.category,
@@ -115,7 +112,7 @@ describe('doctor characterization (DR-9 baseline)', () => {
     expect(observedIdentity).toEqual(PINNED_CHECKS);
 
     const observedNames = new Set(checks.map((c) => c.name));
-    expect(observedNames.size).toBe(16);
+    expect(observedNames.size).toBe(14);
     for (const { name } of PINNED_CHECKS) {
       expect(observedNames.has(name)).toBe(true);
     }
@@ -172,7 +169,7 @@ describe('doctor characterization (DR-9 baseline)', () => {
     const payload = DiagnosticExecutedDataSchema.parse(event.data);
 
     expect(payload.checkCount).toBe(checks.length);
-    expect(payload.checkCount).toBe(16);
+    expect(payload.checkCount).toBe(14);
     expect(payload.summary).toEqual(summary);
     expect(payload.failedCheckNames).toEqual(
       checks.filter((c) => c.status === 'Fail').map((c) => c.name),

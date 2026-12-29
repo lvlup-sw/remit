@@ -4,8 +4,7 @@
  * The canonical copy of each skill is in `.agents/skills/`, which Codex reads. Claude Code reads
  * only `.claude/skills/`, so that directory holds a byte-identical mirror. A symlink is not used,
  * because a checkout without symlink support turns it into a plain file. Each vendored skill is
- * internal. The root `skills/` tree comes from the plugin stub generator and belongs to the
- * public plugin instead of the repository-only configuration.
+ * internal.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
