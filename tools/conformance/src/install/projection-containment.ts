@@ -1,7 +1,7 @@
 /**
  * Prove that each generated projection is present and selected in the shipped
  * artifact. A projection comes from an authored source. The kinds are skills,
- * command aliases, agents, onboarding binding, the plugin manifest, `AGENTS.md`, and the
+ * command aliases, agents, onboarding binding, `AGENTS.md`, and the
  * runtime capability maps.
  *
  * Present means that the packaged copy has the expected content digest from
@@ -11,7 +11,7 @@
  * The verifier core is pure over its inputs, and {@link enumerateProjections}
  * reads the repo tree. A real proof needs two independent reads.
  * {@link verifyPackedContainment} reads the required inventory from the source
- * tree and the packaged layer from an unpacked `npm pack` tarball.
+ * tree and the packaged layer from the materialized CLI library.
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -27,7 +27,6 @@ export type ProjectionKind =
   | 'alias'
   | 'agent'
   | 'binding'
-  | 'manifest'
   | 'instruction'
   | 'runtime';
 
@@ -37,7 +36,6 @@ export const PROJECTION_KINDS: readonly ProjectionKind[] = [
   'alias',
   'agent',
   'binding',
-  'manifest',
   'instruction',
   'runtime',
 ] as const;
@@ -239,17 +237,6 @@ export function assertContainment(inputs: ContainmentInputs): ContainmentResult 
 }
 
 /**
- * How a projection kind reaches the shipped artifact:
- * - `npm-files`: the root must appear in the `files[]` list of `package.json`.
- * - `embedded-binary`: the projection is compiled into the single-file binary
- *   at `dist/bin`. Codegen writes `content/harness/runtimes/*.yaml` into
- *   `src/install/runtimes/embedded.ts`, and `runtimes:guard` keeps them equal.
- */
-export type ShippedVia =
-  | { readonly via: 'npm-files'; readonly entry: string }
-  | { readonly via: 'embedded-binary'; readonly entry: string; readonly note: string };
-
-/**
  * Where the files of a projection kind live, which of them are projections, and
  * how they reach the shipped artifact. The inventory comes from a scan of these
  * roots, so the scan finds a new skill, alias or agent automatically.
@@ -261,7 +248,6 @@ export interface ProjectionRootSpec {
   readonly rootKind: 'dir' | 'file';
   /** For a `dir` root: which repo-relative paths under it are projections. */
   readonly include?: (relPath: string) => boolean;
-  readonly shipped: ShippedVia;
 }
 
 /** True when any path segment is a `__…__` transient probe/fixture dir. */
@@ -288,7 +274,6 @@ export const PROJECTION_ROOT_SPECS: readonly ProjectionRootSpec[] = [
       if (hasDunderSegment(rel)) return false;
       return parts.length >= 5 && rel.endsWith('.md');
     },
-    shipped: { via: 'npm-files', entry: 'rendered' },
   },
   /** Command alias Markdown under `rendered/command-aliases/`. */
   {
@@ -296,36 +281,25 @@ export const PROJECTION_ROOT_SPECS: readonly ProjectionRootSpec[] = [
     root: 'rendered/command-aliases',
     rootKind: 'dir',
     include: (rel) => rel.startsWith('rendered/command-aliases/') && rel.endsWith('.md'),
-    shipped: { via: 'npm-files', entry: 'rendered' },
   },
-  /** Agent definitions under `rendered/agents/`, which `plugin.json` lists. */
+  /** Agent definitions under `rendered/agents/`. */
   {
     kind: 'agent',
     root: 'rendered/agents',
     rootKind: 'dir',
     include: (rel) => rel.startsWith('rendered/agents/') && rel.endsWith('.md'),
-    shipped: { via: 'npm-files', entry: 'rendered' },
   },
   /** Onboarding orientation used by the stand-alone CLI. */
   {
     kind: 'binding',
     root: 'binding/standard/block.md',
     rootKind: 'file',
-    shipped: { via: 'npm-files', entry: 'binding' },
-  },
-  /** The plugin manifest that Claude reads at runtime. */
-  {
-    kind: 'manifest',
-    root: '.claude-plugin/plugin.json',
-    rootKind: 'file',
-    shipped: { via: 'npm-files', entry: '.claude-plugin' },
   },
   /** The always-loaded instruction file, which carries the runtime-neutral binding block. */
   {
     kind: 'instruction',
     root: 'AGENTS.md',
     rootKind: 'file',
-    shipped: { via: 'npm-files', entry: 'AGENTS.md' },
   },
   /** Runtime capability maps, compiled into the binary through the generated `embedded.ts`. */
   {
@@ -333,13 +307,6 @@ export const PROJECTION_ROOT_SPECS: readonly ProjectionRootSpec[] = [
     root: 'content/harness/runtimes',
     rootKind: 'dir',
     include: (rel) => rel.startsWith('content/harness/runtimes/') && rel.endsWith('.yaml'),
-    shipped: {
-      via: 'embedded-binary',
-      entry: 'dist/bin',
-      note:
-        'content/harness/runtimes/*.yaml are codegen\'d into src/runtimes/embedded.ts and compiled into the ' +
-        'single-file binary (dist/bin); runtimes:guard enforces embedded-vs-YAML parity',
-    },
   },
 ] as const;
 
@@ -468,7 +435,7 @@ export function enumerateProjections(
  * Warning: this layer comes from the same read as the required inventory, so an
  * unchanged copy always passes. Use it only as a base for seeded mutation in
  * unit tests. For a real proof, use {@link verifyPackedContainment}, which reads
- * the bytes of an actual `npm pack`.
+ * the bytes of the CLI library.
  */
 export function packagedLayerFromContents(
   contents: ReadonlyMap<string, string>,
@@ -477,15 +444,11 @@ export function packagedLayerFromContents(
   return { name, packaged: true, files: new Map(contents) };
 }
 
-/**
- * Return the subset of `specs` that ships as files in the npm tarball. The
- * `embedded-binary` kinds are compiled into the binary, so the packed proof
- * cannot see them. {@link checkShippedCoverage} checks their carrier.
- */
-export function npmFilesSpecs(
+/** The shared Markdown library is embedded in the native CLI. */
+export function skillSpecs(
   specs: readonly ProjectionRootSpec[] = PROJECTION_ROOT_SPECS,
 ): readonly ProjectionRootSpec[] {
-  return specs.filter((s) => s.shipped.via === 'npm-files');
+  return specs.filter((spec) => spec.kind === 'skill');
 }
 
 /**
@@ -509,9 +472,9 @@ export function classifyProjectionPath(
   return undefined;
 }
 
-/** A packaged layer read out of the bytes of an UNPACKED npm tarball. */
+/** A packaged layer read out of the bytes of the CLI library. */
 export interface PackedProjectionLayer {
-  /** The packaged layer — its `files` map holds the tarball's own bytes. */
+  /** The packaged layer — its `files` map holds the library's own bytes. */
   readonly layer: ProjectionLayer;
   /** Sorted POSIX repo-relative projection paths the packed bytes carry. */
   readonly paths: readonly string[];
@@ -521,7 +484,7 @@ export interface PackedProjectionLayer {
 
 /**
  * Read the packaged {@link ProjectionLayer} from `packageDir`, the `package/`
- * directory of an unpacked `npm pack` tarball. The paths and the bytes come
+ * directory of the materialized CLI library. The paths and the bytes come
  * from the archive only, so this side can disagree with the source tree.
  *
  * @throws When the directory is absent or carries no projection file, because
@@ -529,7 +492,7 @@ export interface PackedProjectionLayer {
  */
 export function readPackedProjectionLayer(
   packageDir: string,
-  specs: readonly ProjectionRootSpec[] = npmFilesSpecs(),
+  specs: readonly ProjectionRootSpec[] = skillSpecs(),
   fs: RepoReadFs = DEFAULT_REPO_FS,
   name = 'packed',
 ): PackedProjectionLayer {
@@ -572,11 +535,11 @@ export interface PackedContainmentInputs {
    */
   readonly repoRoot: string;
   /**
-   * The `package/` directory of an unpacked `npm pack` tarball — the bytes that
+   * The `package/` directory of the materialized CLI library — the bytes that
    * actually shipped. Never derived from `repoRoot` by this function.
    */
   readonly packageDir: string;
-  /** Defaults to the `npm-files` subset of {@link PROJECTION_ROOT_SPECS}. */
+  /** Defaults to the embedded skill subset of {@link PROJECTION_ROOT_SPECS}. */
   readonly specs?: readonly ProjectionRootSpec[];
   readonly fs?: RepoReadFs;
 }
@@ -584,13 +547,13 @@ export interface PackedContainmentInputs {
 /** Outcome of {@link verifyPackedContainment} — discriminated on `ok`. */
 export interface PackedContainmentResult {
   readonly ok: boolean;
-  /** How many source-authority projections were required of the tarball. */
+  /** How many source-authority projections were required of the library. */
   readonly checked: number;
-  /** How many projection files the tarball actually carried. */
+  /** How many projection files the library actually carried. */
   readonly packedCount: number;
   readonly violations: readonly ContainmentViolation[];
   /**
-   * Projection paths the tarball carries that the source authority does NOT
+   * Projection paths the library carries that the source authority does NOT
    * require — a projection smuggled into the artifact from outside the
    * authored tree. Containment fails in this direction too.
    */
@@ -600,14 +563,14 @@ export interface PackedContainmentResult {
 /**
  * Compare the required inventory from the source tree at `repoRoot` with the
  * packaged layer from the bytes at `packageDir`, by content digest. A file
- * deleted from the tarball reports `missing`, and changed bytes report
+ * deleted from the library reports `missing`, and changed bytes report
  * `content-mismatch`. A packed projection that the source does not require goes
  * in `unexpected` and also fails the check.
  */
 export function verifyPackedContainment(
   inputs: PackedContainmentInputs,
 ): PackedContainmentResult {
-  const specs = npmFilesSpecs(inputs.specs ?? PROJECTION_ROOT_SPECS);
+  const specs = skillSpecs(inputs.specs ?? PROJECTION_ROOT_SPECS);
   const fs = inputs.fs ?? DEFAULT_REPO_FS;
 
   const { projections } = enumerateProjections(inputs.repoRoot, specs, fs);
@@ -639,7 +602,7 @@ export class PackedContainmentError extends Error {
         [
           ...result.violations.map((v) => `  • [${v.kind}] ${v.projection} ${v.id}\n      ${v.detail}`),
           ...result.unexpected.map(
-            (p) => `  • [unexpected] '${p}' is in the tarball but not required by the source tree`,
+            (p) => `  • [unexpected] '${p}' is in the library but not required by the source tree`,
           ),
         ].join('\n'),
     );
@@ -656,73 +619,4 @@ export function assertPackedContainment(
   const result = verifyPackedContainment(inputs);
   if (!result.ok) throw new PackedContainmentError(result);
   return result;
-}
-
-/** A projection kind whose shipped-root entry is absent from `package.json` files[]. */
-export interface ShippedCoverageViolation {
-  readonly kind: ProjectionKind;
-  readonly entry: string;
-  readonly detail: string;
-}
-
-/** Outcome of {@link checkShippedCoverage} — discriminated on `ok`. */
-export interface ShippedCoverageResult {
-  readonly ok: boolean;
-  readonly violations: readonly ShippedCoverageViolation[];
-}
-
-/**
- * Check that the `files[]` list of `package.json` holds the shipped entry of
- * each projection kind. For an `embedded-binary` kind, the entry is the binary.
- * A missing entry means that the projections exist in source but not in the
- * shipped artifact. Matching is exact, and entries that start with `!` are
- * ignored.
- */
-export function checkShippedCoverage(
-  shippedFiles: readonly string[],
-  specs: readonly ProjectionRootSpec[] = PROJECTION_ROOT_SPECS,
-): ShippedCoverageResult {
-  const positive = new Set(shippedFiles.filter((e) => !e.startsWith('!')));
-  const violations: ShippedCoverageViolation[] = [];
-  const seen = new Set<string>();
-
-  for (const spec of specs) {
-    const entry = spec.shipped.entry;
-    const key = `${spec.kind}:${entry}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (!positive.has(entry)) {
-      violations.push({
-        kind: spec.kind,
-        entry,
-        detail:
-          `${spec.kind} projections ship via package.json files[] entry '${entry}' ` +
-          `(${spec.shipped.via}) but that entry is absent from files[] — the ${spec.kind} ` +
-          `projections will not be present in the shipped/installed artifact`,
-      });
-    }
-  }
-
-  return { ok: violations.length === 0, violations };
-}
-
-/** Thrown by {@link assertShippedCoverage} when a projection root is not shipped. */
-export class ShippedCoverageError extends Error {
-  override readonly name = 'ShippedCoverageError';
-  readonly code = 'PROJECTION_NOT_SHIPPED';
-  constructor(public readonly violations: readonly ShippedCoverageViolation[]) {
-    super(
-      `Projection roots missing from package.json files[] — ${violations.length} kind(s):\n` +
-        violations.map((v) => `  • ${v.kind} (entry '${v.entry}') — ${v.detail}`).join('\n'),
-    );
-  }
-}
-
-/** Verify shipped coverage and THROW {@link ShippedCoverageError} on any gap. */
-export function assertShippedCoverage(
-  shippedFiles: readonly string[],
-  specs: readonly ProjectionRootSpec[] = PROJECTION_ROOT_SPECS,
-): void {
-  const result = checkShippedCoverage(shippedFiles, specs);
-  if (!result.ok) throw new ShippedCoverageError(result.violations);
 }

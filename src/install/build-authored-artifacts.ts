@@ -1,7 +1,7 @@
 /**
  * Flat copy-emit for the authored artifact kinds that have no placeholders.
  * Commands and rules come from capability domains, like skills, but have no per-runtime variance.
- * A harness finds a command by its bare name in one directory, and `plugin.json` declares one flat path per kind.
+ * A harness finds a command by its bare name in one directory.
  * Thus the output name comes from the kind and the filename, not from the domain.
  * Each run removes stale output files, so a deleted source leaves no live file.
  */

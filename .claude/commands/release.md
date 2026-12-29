@@ -1,5 +1,5 @@
 ---
-description: Prepare and publish a Remit release and update both plugin catalogs
+description: Prepare and publish a signed Remit CLI release
 ---
 
 # Release Remit
@@ -11,16 +11,13 @@ The release owner selects the version and owns cutover and rollback. Follow the 
 Start from a clean checkout of the release branch. If the candidate already has the requested version, keep it. Otherwise run `npm version <version> --no-git-tag-version` and update `PREVIEW_VERSION` in `tests/unit/install/packaging-consistency.test.ts` to match.
 
 ```bash
-npm run version:sync
-npm run version:check
 npm ci
 npm run typecheck
 npm run test:run
 npm run build
-bash tests/scripts/sync-versions.test.sh
 ```
 
-Review the version changes in both host manifests, the root manifests, the `plugin/` package directory, both public plugin catalogs and the lockfile. Merge the tested candidate through the normal review process. Record its commit and the signed fresh-install and upgrade results before cutover.
+Review the version in `package.json` and the lockfile. Merge the tested candidate through the normal review process. Record its commit and the signed fresh-install and upgrade results before cutover.
 
 ## Publish the tested commit
 
@@ -32,30 +29,4 @@ git tag -a "v${VERSION}" -m "v${VERSION}"
 git push origin "v${VERSION}"
 ```
 
-Follow the tag's [Release workflow](../../.github/workflows/release.yml). It signs the native assets, runs the native proof, publishes both CLI packages and attaches the assets to the GitHub release. For a prerelease, check the `rc` dist-tag for both packages on the public npm registry.
-
-## Update the plugin catalogs
-
-Codex and Claude install `remit@lvlup-sw` from the `plugin/` directory at the release Git tag. Each catalog names it with a `git-subdir` source, so an install does not clone the repository or install its packages. Verify that the published tag resolves to the tested commit. Preserve the existing `remit@lvlup-sw` catalog entry through v3.x.
-
-The public catalogs are `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` in this repository. `npm run version:sync` pins them to `v${VERSION}` in the release commit, so they go live on `main` with the tag. `remit plugin install` adds this catalog for users who do not have an `lvlup-sw` catalog.
-
-Organization members can keep the private `lvlup-sw/.github` catalog under the same name. Update it after the tag resolves. Use an up-to-date clone of `lvlup-sw/.github` at `~/.claude/plugins/marketplaces/lvlup-sw`. Run the sync from the release checkout. The first command commits both catalog changes locally for review.
-
-```bash
-bash tools/release/sync-marketplace.sh --no-push
-bash tools/release/sync-marketplace.sh --check
-```
-
-Publish that catalog commit through the organization's normal review process. Verify the release ref in the public and organization descriptors.
-
-```bash
-for repo in lvlup-sw/remit lvlup-sw/.github; do
-  for catalog in .claude-plugin/marketplace.json .agents/plugins/marketplace.json; do
-    gh api "repos/$repo/contents/$catalog" --jq .content |
-      base64 -d | jq -e --arg ref "v${VERSION}" '.plugins[] | select(.name == "remit") | .source.ref == $ref' || exit 1
-  done
-done
-```
-
-Install from the published catalog in clean Codex and Claude Code homes, then verify the local Code registration in Claude Desktop. Record the package versions, tag, release URL, catalog commit and upgrade results in the cutover ledger.
+Follow the tag's [Release workflow](../../.github/workflows/release.yml). It signs the native assets, runs the native proof and attaches the verified files to the GitHub release. Record the tag, release URL and upgrade results in the cutover ledger.

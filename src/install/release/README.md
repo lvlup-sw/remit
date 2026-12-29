@@ -10,7 +10,7 @@ It **consumes** existing infrastructure rather than duplicating it:
 | Concern | Reused from | Used here for |
 | --- | --- | --- |
 | Contract identity | `tools/release/registry-identity.ts` | Canonical digest of the public verb registry and shared error, exit and context rules. |
-| Install identity | **P05-04** `install/install-identity.ts` (`digestTree`, `buildInstallIdentity`, `InstallIdentitySchema`) | The `install` record embedded in the manifest is exactly what P05-04's freshness gate consumes — one identity format, not two. |
+| Install identity | **P05-04** `install/install-identity.ts` (`digestTree`, `buildInstallIdentity`, `InstallIdentitySchema`) | The signed record identifies the native binaries, embedded skills and storage schema. |
 | Signing | **P03-08** `extensions/trust-root.ts` (`signDetached`, `TrustRootSet.verify`, `SIGNATURE_ALGORITHM`) + `canonical.ts` (`canonicalBytes`) | Ed25519 over deterministic canonical JSON. No hand-rolled crypto. |
 
 ## Files
@@ -41,7 +41,7 @@ independent builds from identical source produce byte-identical text:
       "approvedBy": "registry/v1",          // contract digest derivation
       "authorityCount": 9                    // number of public verbs in this example
     },
-    "install": { /* P05-04 InstallIdentity — consumed verbatim by freshness-check */ },
+    "install": { /* P05-04 InstallIdentity */ },
     "assets": [
       {
         "name": "remit-linux-x64",       // release filename an installer downloads

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Remit verifies a coding agent’s implementation against a design. The local CLI prepares a versioned capsule and settles claims against Git evidence. The plugin connects the CLI to the coding app. Preserve the Remit command and persisted identifiers for existing workflows.
+Remit verifies a coding agent’s implementation against a design. The local CLI prepares a versioned capsule and settles claims against Git evidence. Preserve the Remit command and persisted identifiers for existing workflows.
 
 For changes to product visuals, use the root DESIGN.md in the source checkout and apply its review checklist.
 

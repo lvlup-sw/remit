@@ -757,7 +757,6 @@ describe('DR-13 live tree — the widened census is green and load-bearing', () 
       .sort();
     expect(processRules.map((r) => r.match).sort()).toEqual(live);
     expect(live).toEqual([
-      'install/host-plugins.ts',
       'install/runtimes/detect.ts',
       'install/skills-guard.ts',
       'install/testgen-component.ts',

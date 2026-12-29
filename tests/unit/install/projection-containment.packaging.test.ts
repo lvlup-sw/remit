@@ -1,29 +1,23 @@
 /**
- * Containment checks over the committed repository tree, and the proof that
- * `package.json` ships each projection root.
+ * Containment checks over the committed repository tree.
  *
  *   1. Each projection kind has at least one projection.
  *   2. The tree passes containment for presence and selection.
  *   3. For each kind, a seeded removal or replacement of a real projection fails.
  *      A seeded stale duplicate fails only when it is ahead of the packaged layer.
- *   4. `package.json` `files[]` declares each projection root, or its embedded-binary carrier.
  *
  * The packaged layer is an in-memory copy of the committed generated trees, not the
- * bytes of a real tarball. It comes from the same read as the required inventory,
+ * bytes of the executable. It comes from the same read as the required inventory,
  * so an unchanged copy always passes. `tests/core/packaged/containment.test.ts`
- * proves containment against the bytes of a real `npm pack`.
+ * proves containment against the CLI skill library.
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync } from 'node:fs';
 import {
   PROJECTION_KINDS,
-  PROJECTION_ROOT_SPECS,
   assertContainment,
-  checkShippedCoverage,
   enumerateProjections,
   packagedLayerFromContents,
   verifyContainment,
@@ -53,7 +47,7 @@ describe('generated projection containment — real tree', () => {
       expect(byKind(kind).length, `no ${kind} projections enumerated`).toBeGreaterThan(0);
     }
     expect(Object.fromEntries(PROJECTION_KINDS.map(kind => [kind, byKind(kind).length]))).toEqual({
-      skill: 20, alias: 1, agent: 4, binding: 1, manifest: 1, instruction: 1, runtime: 6,
+      skill: 20, alias: 1, agent: 4, binding: 1, instruction: 1, runtime: 6,
     });
     expect(new Set(projections.map((p) => p.id)).size).toBe(projections.length);
   });
@@ -138,47 +132,5 @@ describe.each(PROJECTION_KINDS)('exit-proof against real %s projections', (kind)
 
     const high = verifyContainment({ required: projections, layers: [stale, packaged] });
     expect(high.violations.some((v) => v.kind === 'not-selected' && v.id === sample.id)).toBe(true);
-  });
-});
-
-/** These cases read the real `package.json` and make sure that `files[]` ships each projection root. */
-describe('projection roots are actually shipped (package.json files[])', () => {
-  const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
-    files?: unknown;
-  };
-  const files: string[] = Array.isArray(pkg.files) ? pkg.files.filter((e): e is string => typeof e === 'string') : [];
-
-  it('package.json declares a files[] allow-list', () => {
-    expect(files.length).toBeGreaterThan(0);
-  });
-
-  it('every projection kind root is declared in files[] (or its embedded carrier)', () => {
-    const res = checkShippedCoverage(files);
-    expect(res.ok, `unshipped projection roots: ${res.violations.map((v) => `${v.kind}:${v.entry}`).join(', ')}`).toBe(
-      true,
-    );
-  });
-
-  /**
-   * `findCommandAliasesSourceDir` resolves `rendered/command-aliases` at install time,
-   * so `files[]` must hold the `rendered` root. Without that root, the alias install
-   * copies nothing and reports no error.
-   */
-  it('the command-aliases projection root ships (regression for the P05-03 packaging gap)', () => {
-    expect(files).toContain('rendered');
-  });
-
-  it('each npm-files projection root resolves to a real path on disk', () => {
-    for (const spec of PROJECTION_ROOT_SPECS) {
-      if (spec.shipped.via !== 'npm-files') continue;
-      expect(existsSync(join(repoRoot, spec.root)), `projection root missing on disk: ${spec.root}`).toBe(true);
-    }
-  });
-
-  /** The generated `embedded.ts` table carries the runtime projection, and `runtimes:guard` keeps it equal to the YAML sources. */
-  it('the runtime projection is carried by the codegen-embedded table (embedded-binary delivery)', () => {
-    const runtimeSpec = PROJECTION_ROOT_SPECS.find((s) => s.kind === 'runtime');
-    expect(runtimeSpec?.shipped.via).toBe('embedded-binary');
-    expect(existsSync(join(repoRoot, 'src', 'install', 'runtimes', 'embedded.ts'))).toBe(true);
   });
 });

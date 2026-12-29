@@ -1023,7 +1023,6 @@ The vocabulary-lint scanner (`tools/conformance/src/censuses/vocabulary-lint.ts`
 
 ## Consumers
 
-- `/remit:ideate` — surfaces relevant invariants as Constraints during Phase 0 (before Phase 1), before the clarifying questions.
 - `check_invariant_conformance` gate (`src/verbs/gates/check-invariant-conformance.ts`) — audits design proposals against INV-1..INV-15 (substrate runtime invariants). The audit prompt is catalog-generated (`src/workflow/policy/audit-prompt.ts`). This gate replaced the retired `design-invariants` skill (T-23).
 - `vocabulary-lint` — flags references to invariant IDs not registered here.
 - Future: `#1275` MCP Resources — expose this catalog as `resources/remit-invariants` once Resources land.

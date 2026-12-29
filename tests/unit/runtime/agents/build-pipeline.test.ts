@@ -117,16 +117,9 @@ describe('build pipeline wiring (Task 6)', () => {
   describe('BuildPipeline_GenerateAgentsScript_RunsWithoutError', () => {
     let sandbox: string;
 
-    /** The generator throws when `.claude-plugin/plugin.json` is missing, so the sandbox gets a minimal manifest. */
     beforeAll(() => {
       sandbox = fs.mkdtempSync(
         path.join(os.tmpdir(), 'remit-build-pipeline-'),
-      );
-      fs.mkdirSync(path.join(sandbox, '.claude-plugin'), { recursive: true });
-      fs.writeFileSync(
-        path.join(sandbox, '.claude-plugin', 'plugin.json'),
-        JSON.stringify({ name: 'remit', agents: [] }, null, 2) + '\n',
-        'utf-8',
       );
     });
 

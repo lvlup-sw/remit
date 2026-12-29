@@ -58,9 +58,6 @@ export const SOURCE_TREE_ROOTS = [
   'content/harness/binding',
   'content/_shared',
   'rendered/skills',
-  'plugin.json',
-  '.claude-plugin/plugin.json',
-  'skills',
   'package.json',
   'package-lock.json',
 ] as const;
@@ -85,9 +82,6 @@ export const MAX_REPORTED_MODIFIED_PATHS = 16;
 
 /** Pathspec for the rendered skill tree, the `skill` dimension of the install identity. */
 export const SKILL_TREE_ROOTS = ['rendered/skills'] as const;
-
-/** Path of the plugin manifest, digested into the `plugin` dimension of the install identity. */
-export const PLUGIN_MANIFEST_PATH = '.claude-plugin/plugin.json';
 
 /**
  * The module that declares `SCHEMA_VERSION`. A regex reads it, because the backend imports
@@ -426,7 +420,7 @@ export function collectReleaseAssets(assetsDir: string): ReleaseAsset[] {
  * The install-identity record in the manifest. The `binary` dimension addresses the raw-byte
  * digests of the assets, not their bytes, because `digestTree` normalizes line endings and that
  * corrupts an executable. The install cache does not exist at build time. So the cache fields carry
- * an explicit placeholder, and the freshness gate fills them at install time.
+ * an explicit placeholder.
  */
 export function collectInstallIdentity(
   repoRoot: string,
@@ -436,7 +430,6 @@ export function collectInstallIdentity(
   return buildInstallIdentity({
     binaryVersion: readPackageVersion(repoRoot),
     binaryEntries: assets.map((a) => ({ path: a.name, content: a.digest })),
-    pluginManifest: readFileSync(join(repoRoot, PLUGIN_MANIFEST_PATH), 'utf8'),
     skillEntries: collectTreeEntries(repoRoot, commit, SKILL_TREE_ROOTS),
     schemaVersion: readSchemaVersion(repoRoot),
     cacheLocation: '(unresolved-at-build-time)',

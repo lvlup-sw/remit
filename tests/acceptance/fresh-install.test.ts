@@ -1,13 +1,5 @@
-/**
- * An end-to-end install from a clean clone. `plugin.json` points at the `rendered/` tree, and only
- * an install proves that the tree ships.
- *
- * Other checks read the working tree, where an untracked or ignored file satisfies `existsSync`.
- * A consumer gets neither. Thus the subject is a materialization of the tracked files of HEAD.
- * The three tests catch a wrong flatten, a wrong path in `plugin.json` and a hook that registers
- * twice. Each of those leaves a tree that looks correct on disk.
- */
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+/** Verify the local skill copy from a clean checkout. */
+import { existsSync, mkdtempSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,19 +32,6 @@ async function materializeCleanClone(dest: string): Promise<void> {
   await execFileAsync('tar', ['-x', '-C', dest], { input: archive.stdout });
 }
 
-const readJson = (root: string, rel: string): Record<string, unknown> =>
-  JSON.parse(readFileSync(join(root, rel), 'utf8')) as Record<string, unknown>;
-
-/** Files anywhere beneath `dir`, so a directory holding only empty children reads as empty. */
-function fileCount(dir: string): number {
-  let count = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) count += fileCount(join(dir, entry.name));
-    else count += 1;
-  }
-  return count;
-}
-
 beforeAll(async () => {
   scratch = mkdtempSync(join(tmpdir(), 'remit-fresh-install-'));
   clone = join(scratch, 'clone');
@@ -66,40 +45,7 @@ afterAll(() => {
 
 describe('FreshInstall', () => {
   /**
-   * The test checks the denominator first, because an empty clone enters no loop and passes.
-   * A declared directory must also hold files. A gitignored payload leaves a directory that is
-   * present but empty: a tracked sibling keeps the parent directory, and the payload is absent.
-   */
-  it('FromCleanClone_ResolvesSkillsCommandsAndAgents', () => {
-    expect(existsSync(join(clone, 'package.json')), 'clone did not materialize').toBe(true);
-
-    const plugin = readJson(clone, '.claude-plugin/plugin.json');
-    const declared: string[] = [];
-    for (const key of ['commands', 'skills', 'agents', 'rules', 'hooks']) {
-      const value = plugin[key];
-      if (typeof value === 'string') declared.push(value);
-      else if (Array.isArray(value)) {
-        declared.push(...value.filter((v): v is string => typeof v === 'string'));
-      }
-    }
-    expect(declared.length, 'plugin.json declares nothing to resolve').toBeGreaterThan(0);
-
-    for (const raw of declared) {
-      const rel = raw.replace(/^\.\//, '').replace(/\/$/, '');
-      const abs = join(clone, rel);
-      expect(existsSync(abs), `plugin.json declares ${raw}, absent from a clean clone`).toBe(true);
-      if (statSync(abs).isDirectory()) {
-        expect(fileCount(abs), `plugin.json declares ${raw}, which ships no files`).toBeGreaterThan(
-          0,
-        );
-      }
-    }
-  });
-
-  /**
-   * The install runs against the clone, into a throwaway HOME, as a consumer install does. It
-   * writes nothing outside the scratch directory. `registerMcp` is a stub, because the real one
-   * writes `~/.claude.json`.
+   * The install runs against the clone with a throwaway home directory.
    *
    * The harness reads `~/.claude/skills/<name>/SKILL.md`: flat, one directory for each skill. The
    * per-runtime nesting of the source tree must not survive the install. Each skill authored for
@@ -160,19 +106,4 @@ describe('FreshInstall', () => {
     ).toEqual([]);
   }, 120_000);
 
-  /**
-   * The harness loads `hooks/hooks.json` from the well-known plugin root. A second declaration in
-   * `plugin.json` registers each hook twice, and each hook then fires twice with no failure and no
-   * log line. The census counts two sites: the auto-loaded path and an explicit `plugin.json`
-   * declaration of any shape.
-   *
-   * The census is a guard, so the test proves that it can fail. The same function over a plugin
-   * that also declares hooks must report the double registration.
-   */
-  it('Plugin_HasNoAutomaticHooksOrServers', () => {
-    const plugin = readJson(clone, '.claude-plugin/plugin.json');
-    expect(plugin).not.toHaveProperty('hooks');
-    expect(plugin).not.toHaveProperty('mcpServers');
-    expect(existsSync(join(clone, 'hooks', 'hooks.json'))).toBe(false);
-  });
 });

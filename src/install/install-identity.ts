@@ -1,8 +1,6 @@
 /**
  * A typed, content-addressed record of the identity of a Remit install.
- * It has five dimensions: `binary`, `plugin`, `skill`, `schema`, and `cache`. A mixed or stale install differs on one or more of them.
- * Each digest normalizes line endings and path separators.
- * Thus the same content gives the same digest on Windows and on Linux, and the freshness check gives no false positive across platforms.
+ * Records the binary, embedded skills, storage schema and cache location.
  */
 
 import { createHash } from 'node:crypto';
@@ -57,10 +55,6 @@ export const BinaryIdentitySchema = z.object({
   digest: DigestSchema,
 });
 
-export const PluginIdentitySchema = z.object({
-  manifestDigest: DigestSchema,
-});
-
 export const SkillIdentitySchema = z.object({
   digest: DigestSchema,
 });
@@ -74,9 +68,9 @@ export const CacheIdentitySchema = z.object({
   digest: DigestSchema,
 });
 
-export const InstallIdentitySchema = z.object({
+/** Preserve additional signed fields when verifying release manifests from earlier versions. */
+export const InstallIdentitySchema = z.looseObject({
   binary: BinaryIdentitySchema,
-  plugin: PluginIdentitySchema,
   skill: SkillIdentitySchema,
   schema: SchemaIdentitySchema,
   cache: CacheIdentitySchema,
@@ -90,8 +84,6 @@ export interface RawInstallInputs {
   readonly binaryVersion: string;
   /** Content-addressing entries for the distributed binary artifact(s). */
   readonly binaryEntries: ReadonlyArray<DigestEntry>;
-  /** Raw plugin manifest text (`.claude-plugin/plugin.json`). */
-  readonly pluginManifest: string;
   /** Rendered skill-tree entries (`skills/<runtime>/<name>/…`). */
   readonly skillEntries: ReadonlyArray<DigestEntry>;
   /** Event-store schema version this record refers to (`SCHEMA_VERSION`). */
@@ -111,9 +103,6 @@ export function buildInstallIdentity(raw: RawInstallInputs): InstallIdentity {
     binary: {
       version: raw.binaryVersion,
       digest: digestTree(raw.binaryEntries),
-    },
-    plugin: {
-      manifestDigest: digestText(raw.pluginManifest),
     },
     skill: {
       digest: digestTree(raw.skillEntries),

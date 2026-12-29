@@ -150,8 +150,8 @@ export const ACCEPTED_GAPS: readonly AcceptedGap[] = Object.freeze([
     suppresses: ['oracle-sources-missing'],
     owner: 'workflow-platform',
     expires: '2027-02-28',
-    why: 'The packaging file builds the required inventory and the "packaged layer" from the same `contents` map, so that comparison cannot disagree with itself (its header says an unchanged copy always passes). The unit file compares synthetic in-memory layers. Containment against packaged bytes now holds in `tests/core/packaged/containment.test.ts`, which reads a real `npm pack` and is annotated. Registered individually, not folded into the bulk legacy debt, because DR-30 forbids these three being silently exempt.',
-    closedBy: 'DR-21 holds in tests/core/packaged. Re-scope the unit files: remove the self-comparisons, keep the seeded-mutation kills and the `files[]` check, and declare `package.json` `files[]` and the committed tree as the two sources.',
+    why: 'The packaging file builds the required inventory and the "packaged layer" from the same `contents` map, so that comparison cannot disagree with itself (its header says an unchanged copy always passes). The unit file compares synthetic in-memory layers. Containment against packaged bytes now holds in `tests/core/packaged/containment.test.ts`, which reads the embedded skill library and is annotated. Registered individually, not folded into the bulk legacy debt, because DR-30 forbids these three being silently exempt.',
+    closedBy: 'DR-21 holds in tests/core/packaged. Keep the seeded mutations in the unit files and compare the rendered tree with the CLI library in the packaged test.',
   },
   {
     id: 'class-b/contract-drift-guard',

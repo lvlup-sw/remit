@@ -11,10 +11,8 @@ review, and behaves like nothing at all in production.
 
 ## Why it is committed at all
 
-Because the package ships it. `package.json`'s `files[]` names `rendered`, and
-the plugin manifest copies `rendered/commands` and `rendered/skills` into a
-user's install. Generating at publish time instead would mean the shipped
-artifact is never the reviewed one.
+The CLI build embeds the reviewed skill files in the executable. Committing
+the generated tree lets reviewers inspect what `remit skills get` will return.
 
 ## Layout
 

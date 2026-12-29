@@ -1,6 +1,6 @@
 /**
  * Signed, source-linked release manifest. An installer reads it to verify a download.
- * It lists each published asset with a raw-byte digest. It also holds the source identity, the contract identity, and the {@link InstallIdentity} record of the freshness gate.
+ * It lists each published asset with a raw-byte digest. It also holds the source identity, the contract identity, and the {@link InstallIdentity} record.
  *
  * An Ed25519 signature over the canonical JSON proves who published the manifest.
  * The embedded identities show what the build used. `installer-verify.ts` checks both, so a valid signature over the wrong source fails.
@@ -57,7 +57,7 @@ export const ReleaseManifestSchema = z
     version: z.string().min(1),
     source: SourceIdentitySchema,
     contract: ContractIdentitySchema,
-    /** The install-identity record that the freshness gate reads. */
+    /** The install-identity record for the signed CLI. */
     install: InstallIdentitySchema,
     /** Every published asset. The schema requires at least one, because an empty manifest verifies nothing. */
     assets: z.array(ReleaseAssetSchema).min(1),

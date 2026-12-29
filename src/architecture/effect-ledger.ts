@@ -772,13 +772,6 @@ function registerLedger(): readonly EffectOwnershipRule[] {
     ),
     rule(
       'process',
-      'install/host-plugins.ts',
-      `${INSTALL_PROBE_OWNER_PREFIX}host-plugin-install`,
-      'idempotent: the host CLI checks user-scoped registration before installing the verified marketplace plugin',
-      'retry: completed hosts keep their registration when another host needs a retry',
-    ),
-    rule(
-      'process',
       'install/runtimes/detect.ts',
       `${INSTALL_PROBE_OWNER_PREFIX}runtime-detection`,
       'idempotent: which <command> is a read',

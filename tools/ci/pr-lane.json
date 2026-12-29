@@ -29,7 +29,6 @@
       { "id": "single-workflow-fold", "run": "node tools/audit/gates/check-single-workflow-fold.mjs" },
       { "id": "event-store-composition-root", "run": "node tools/audit/gates/check-event-store-composition-root.mjs" },
       { "id": "windows-portability", "run": "node tools/audit/gates/check-windows-portability.mjs" },
-      { "id": "validate-plugin", "run": "bash tools/audit/gates/validate-plugin.sh" },
       { "id": "validate-manifest-list", "run": "node tools/audit/gates/run-validate.mjs --list" },
       { "id": "lint-invariants", "run": "npm run -s lint:invariants" },
       { "id": "lint-envelopes", "run": "npm run -s lint:envelopes" },
@@ -64,10 +63,7 @@
       { "id": "begin-immediate-substrate-self-test", "run": "bash tests/scripts/check-begin-immediate-substrate.test.sh", "paths": ["tools/audit/gates/check-begin-immediate-substrate.sh"] },
       { "id": "windows-portability-self-test", "run": "bash tests/scripts/check-windows-portability.test.sh", "paths": ["tools/audit/gates/check-windows-portability.mjs"] },
       { "id": "coverage-ratchet-self-test", "run": "bash tests/scripts/check-coverage-ratchet.test.sh", "paths": ["tools/audit/gates/check-coverage-ratchet.mjs"] },
-      { "id": "validate-plugin-self-test", "run": "bash tests/scripts/validate-plugin.test.sh", "paths": ["tools/audit/gates/validate-plugin.sh"] },
       { "id": "npm-ci-retry-self-test", "run": "bash tests/scripts/npm-ci-retry.test.sh", "paths": ["tools/release/npm-ci-retry.sh"] },
-      { "id": "sync-versions-self-test", "run": "bash tests/scripts/sync-versions.test.sh", "paths": ["tools/release/sync-versions.sh"] },
-      { "id": "sync-marketplace-self-test", "run": "bash tests/scripts/sync-marketplace.test.sh", "paths": ["tools/release/sync-marketplace.sh"] },
       { "id": "lint-envelopes-self-test", "run": "bash tests/scripts/lint-envelopes.test.sh", "paths": ["tools/audit/gates/lint-envelopes.mjs", "tools/eslint-rules/**", "eslint.config.js"] },
       { "id": "lint-comments-self-test", "run": "bash tests/scripts/lint-comments.test.sh", "paths": ["tools/audit/gates/lint-comments.mjs", "tools/audit/comment-quality/**", "tools/eslint-rules/**", ".remit/comment-policy.json", "eslint.config.js"] },
       { "id": "eslint-windows-self-test", "run": "bash tests/scripts/check-eslint-windows.test.sh", "paths": ["eslint.config.js", "tools/eslint-rules/**"] },
@@ -92,9 +88,6 @@
       "tools/release/pin-trust-root.mjs",
       "tools/audit/test-fixtures/release-fixture.ts",
       "tests/scripts/installer-verify.test.ts",
-      ".claude-plugin/**",
-      ".codex-plugin/**",
-      "plugin.json",
       "AGENTS.md"
     ],
     "forcedCore": [
@@ -112,9 +105,7 @@
     "coreTestGlobs": ["src/**/*.test.ts", "tests/core/**/*.test.ts", "tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts", "tools/test-helpers/**/*.test.ts"],
     "repoReaderPattern": "\\bREPO_ROOT\\b|git ls-files|'ls-files'",
     "processFloor": 23,
-    "networkOnly": {
-      "tests/scripts/npm-publish-target.test.ts": "npm publish --dry-run asks registry.npmjs.org for the package, and the lane runs with no network. CI Diagnostics and the tag workflow run it."
-    }
+    "networkOnly": {}
   },
   "diagnosticsOnly": {
     "ci-gate: Require every gated job to succeed": "The diagnostic workflow reports its own verdict. Buildkite owns the required PR status.",
@@ -155,8 +146,6 @@
     "grep-gates: node tools/audit/gates/check-windows-portability.mjs": "static:windows-portability",
     "grep-gates: bash tests/scripts/check-windows-portability.test.sh": "selftest:windows-portability-self-test",
     "grep-gates: bash tests/scripts/check-coverage-ratchet.test.sh": "selftest:coverage-ratchet-self-test",
-    "grep-gates: bash tools/audit/gates/validate-plugin.sh": "static:validate-plugin",
-    "grep-gates: bash tests/scripts/validate-plugin.test.sh": "selftest:validate-plugin-self-test",
     "grep-gates: node tools/audit/gates/run-validate.mjs --list": "static:validate-manifest-list",
     "grep-gates: bash tests/scripts/npm-ci-retry.test.sh": "selftest:npm-ci-retry-self-test",
     "grep-gates: bash tools/release/npm-ci-retry.sh": "install",

@@ -156,7 +156,7 @@ stage_release_fixture() {
     banner="$banner"',"contract":{"digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","approvedBy":"P03-02","authorityCount":7}};'
 
     {
-        printf '%s\n' '#!/bin/sh' 'if [ -n "${PLUGIN_LOG:-}" ]; then printf "%s\n" "$*" >> "$PLUGIN_LOG"; fi'
+        printf '%s\n' '#!/bin/sh' 'if [ -n "${COMMAND_LOG:-}" ]; then printf "%s\n" "$*" >> "$COMMAND_LOG"; fi'
         printf 'echo "remit dummy %s"\nexit 0\n' "$version"
         printf '%s\n' "$banner"
     } > "$fixtures/$asset"
@@ -823,22 +823,15 @@ for version in 3.0.0-rc.2 3.0.0; do
     else
         printf '[%s,{"tag_name":"v2.15.0","prerelease":false,"assets":[]}]' "$candidate" > "$FIXTURES/latest.json"
     fi
-    for choice in auto codex none; do
-        : > "$TMPDIR_ROOT/plugin.log"
-        HOME="$TEST_HOME" REMIT_INSTALL_DIR="$TEST_INSTALL" PLUGIN_LOG="$TMPDIR_ROOT/plugin.log" \
-            REMIT_RELEASE_VERIFIER="$VERIFIER_ENV_VERIFIER" REMIT_TRUST_ROOT_PEM_FILE="$VERIFIER_ENV_PEM" \
-            REMIT_PLUGIN_TARGETS="$choice" PATH="$FAKE_BIN:$PATH" bash "$SCRIPT_UNDER_TEST" > "$TMPDIR_ROOT/install.log"
-        case "$choice" in
-            auto) expected='plugin install --targets codex,claude-code' ;;
-            codex) expected='plugin install --targets codex' ;;
-            none) expected='' ;;
-        esac
-        if [[ $(cat "$TMPDIR_ROOT/plugin.log") == "$expected" ]]; then
-            pass "GetRemit_SelectReleaseAndPluginTargets_$version-$choice"
-        else
-            fail "GetRemit_SelectReleaseAndPluginTargets_$version-$choice"
-        fi
-    done
+    : > "$TMPDIR_ROOT/commands.log"
+    HOME="$TEST_HOME" REMIT_INSTALL_DIR="$TEST_INSTALL" COMMAND_LOG="$TMPDIR_ROOT/commands.log" \
+        REMIT_RELEASE_VERIFIER="$VERIFIER_ENV_VERIFIER" REMIT_TRUST_ROOT_PEM_FILE="$VERIFIER_ENV_PEM" \
+        PATH="$FAKE_BIN:$PATH" bash "$SCRIPT_UNDER_TEST" > "$TMPDIR_ROOT/install.log"
+    if [[ ! -s "$TMPDIR_ROOT/commands.log" ]] && cmp -s "$FIXTURES/remit-linux-x64" "$TEST_INSTALL/remit"; then
+        pass "GetRemit_InstallOnlySelectedBinary_$version"
+    else
+        fail "GetRemit_InstallOnlySelectedBinary_$version"
+    fi
 done
 teardown
 

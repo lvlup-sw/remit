@@ -13,9 +13,6 @@
 #   bash tools/release/get-remit.sh [options]
 #
 # OPTIONS
-#   --targets <targets>    Register the verified CLI in auto-detected hosts (auto),
-#                          no hosts (none), or a comma-separated host list.
-#   --cli-only             Install the CLI without registering plugins.
 #   --dry-run              Print the install plan without executing.
 #   --version <tag>        Pin to a specific release tag (e.g. v2.9.0-rc1).
 #                          Default: latest GitHub release.
@@ -43,9 +40,8 @@
 #                          https://github.com/lvlup-sw/remit/releases).
 #                          For internal mirrors and the acceptance suite.
 #   REMIT_RELEASE_VERIFIER
-#                          Path to the shipped release verifier
-#                          (dist/release-verify.js, or the
-#                          `remit-release-verify` bin). Overrides discovery.
+#                          Path to a local release verifier, such as
+#                          dist/release-verify.js. Overrides discovery.
 #                          The installer never looks up a verifier on PATH.
 #                          Outside a checkout, it runs the verifier it
 #                          carries. That needs Node.js 20 or later on PATH;
@@ -208,7 +204,7 @@ identity_contract_digest() {
 }
 
 # resolve_release_verifier <workdir> → prints a path to a verifier, or fails.
-# Discovery order: explicit override, the package's own dist/ (only when bash
+# Discovery order: explicit override, the source checkout's dist/ (only when bash
 # runs this script from a file and $0 names that same file, so a piped install
 # never trusts a file in the working directory), and last the built-in verifier
 # written into <workdir>, which needs `node`. A program named
@@ -401,7 +397,7 @@ resolve_trust_root_pem() {
 #                      <commit#treeDigest> <contractDigest> <name> <asset>
 # Delegates the four-way, fail-closed verdict to the shipped verifier and
 # returns its exit code (0 = verified). `.js` and `.cjs` run under node;
-# anything else is executed directly (the npm bin shim).
+# anything else is executed directly (an explicitly supplied executable).
 run_release_verifier() {
     _verifier="$1"; _manifest="$2"; _key_id="$3"; _pubkey="$4"
     _expect_source="$5"; _expect_contract="$6"; _asset_name="$7"; _asset_path="$8"
@@ -441,7 +437,7 @@ verify_release_or_die() {
         die "release REJECTED [manifest-missing]: no signed ${RELEASE_MANIFEST_FILENAME} was published for ${_vr_tag} — refusing to install an unverifiable release"
     fi
 
-    _vr_verifier="$(resolve_release_verifier "$_vr_work")" || die "release REJECTED [verifier-unavailable]: no release verifier is available. The built-in verifier needs Node.js: install Node.js 20 or later (https://nodejs.org/) and re-run, or set REMIT_RELEASE_VERIFIER to dist/release-verify.js or the remit-release-verify bin — refusing to install (fail-closed)"
+    _vr_verifier="$(resolve_release_verifier "$_vr_work")" || die "release REJECTED [verifier-unavailable]: no release verifier is available. The built-in verifier needs Node.js: install Node.js 20 or later (https://nodejs.org/) and re-run, or set REMIT_RELEASE_VERIFIER to dist/release-verify.js — refusing to install (fail-closed)"
     log "release verifier: ${_vr_verifier}"
     _vr_pem="$(resolve_trust_root_pem "$_vr_work")" || die "release REJECTED [trust-root-unavailable]: no publisher trust root to verify the manifest signature against"
     _vr_key_id="${REMIT_TRUST_ROOT_KEY_ID:-$PINNED_TRUST_ROOT_KEY_ID}"
@@ -522,7 +518,6 @@ fi
 # Option parsing
 # ------------------------------------------------------------------
 DRY_RUN=0
-PLUGIN_TARGETS="${REMIT_PLUGIN_TARGETS:-auto}"
 VERSION=""
 TIER="release"
 GITHUB_ACTIONS_MODE=0
@@ -534,9 +529,6 @@ print_help() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --cli-only)        PLUGIN_TARGETS=none; shift ;;
-        --targets)         [ "$#" -ge 2 ] || die "--targets requires a value"; PLUGIN_TARGETS="$2"; shift 2 ;;
-        --targets=*)       PLUGIN_TARGETS="${1#--targets=}"; shift ;;
         --dry-run)        DRY_RUN=1; shift ;;
         --version)        VERSION="${2:-}"; shift 2 ;;
         --version=*)      VERSION="${1#--version=}"; shift ;;
@@ -707,7 +699,6 @@ remit install plan
   Manifest URL: ${MANIFEST_URL}
   Install dir:  ${INSTALL_DIR}
   Binary path:  ${BINARY_PATH}
-  Plugin targets: ${PLUGIN_TARGETS}
   PATH update:  $(if [ "$GITHUB_ACTIONS_MODE" -eq 1 ]; then echo "GITHUB_PATH (\$GITHUB_PATH)"; else echo "user shell rc files (.bashrc, .zshrc, fish config)"; fi)
 EOF
 }
@@ -828,21 +819,4 @@ else
     configure_path_user_rc
 fi
 
-if [ "$PLUGIN_TARGETS" = auto ]; then
-    detected=()
-    command -v codex >/dev/null 2>&1 && detected+=(codex)
-    command -v claude >/dev/null 2>&1 && detected+=(claude-code)
-    PLUGIN_TARGETS=none
-    if [ "${#detected[@]}" -gt 0 ]; then
-        PLUGIN_TARGETS="$(IFS=,; printf '%s' "${detected[*]}")"
-        if [ "$GITHUB_ACTIONS_MODE" -eq 0 ] && [ -t 2 ] && { : </dev/tty; } 2>/dev/null; then
-            printf 'Install the Remit plugin for %s? Enter targets, none, or press Return for all: ' "$PLUGIN_TARGETS" >/dev/tty
-            IFS= read -r selected </dev/tty || selected=none
-            PLUGIN_TARGETS="${selected:-$PLUGIN_TARGETS}"
-        fi
-    fi
-fi
-if [ "$PLUGIN_TARGETS" != none ]; then
-    "$BINARY_PATH" plugin install --targets "$PLUGIN_TARGETS" || die "CLI installed. Plugin registration failed; retry with remit plugin install --targets $PLUGIN_TARGETS"
-fi
 log "done — run 'remit doctor' to verify"

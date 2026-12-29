@@ -37,21 +37,11 @@ const REPO_ROOT = resolve(HERE, '../..');
 const SH_INSTALLER = join(REPO_ROOT, 'tools', 'release', 'get-remit.sh');
 const PS1_INSTALLER = join(REPO_ROOT, 'tools', 'release', 'get-remit.ps1');
 
-/** The repo-relative path that package.json builds the verifier to and ships. */
-const SHIPPED_VERIFIER_PATH = 'dist/release-verify.js';
+/** The repo-relative path that package.json builds the verifier to. */
+const BUILT_VERIFIER_PATH = 'dist/release-verify.js';
 
-/**
- * The package as `npm pack` sees it: `package.json`, the shipped roots of `files[]`, and the built verifier.
- * It is a sandbox copy, so the build and the pack never write to the live checkout.
- */
 let packageCopy: RepoSandbox | undefined;
-let SHIPPED_VERIFIER = '';
-
-/** Returns the root of the package copy. It throws when the copy is absent, so a pack never runs in the live tree. */
-function packageCopyRoot(): string {
-  if (packageCopy === undefined) throw new Error('the package copy was not built');
-  return packageCopy.root;
-}
+let BUILT_VERIFIER = '';
 
 const LINUX_ASSET = 'remit-linux-x64';
 const WINDOWS_ASSET = 'remit-windows-x64.exe';
@@ -216,7 +206,6 @@ interface InstallerRun {
   /** Runs this copy of the installer instead of the shipped one. */
   readonly script?: string;
   readonly allowModifiedSource?: boolean;
-  readonly cliOnly?: boolean;
   /** The tag that the installer requests. The default is the tag of the fixture. */
   readonly requestTag?: string;
   /**
@@ -288,7 +277,6 @@ function runShInstaller(run: InstallerRun): Promise<RunResult> {
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    REMIT_PLUGIN_TARGETS: 'none',
     REMIT_SCRIPT: toShellPath(run.script ?? SH_INSTALLER),
     REMIT_RELEASE_BASE_URL: run.baseUrl,
     REMIT_LATEST_VERSION: run.requestTag ?? run.fixture.tag,
@@ -305,7 +293,6 @@ function runShInstaller(run: InstallerRun): Promise<RunResult> {
 
   const args = [toShellPath(prelude)];
   if (run.allowModifiedSource === true) args.push('--allow-modified-source');
-  if (run.cliOnly === true) args.push('--cli-only');
 
   return runAsync(BASH, args, env).finally(() => {
     rmrf(preludeDir);
@@ -317,7 +304,6 @@ function runPs1Installer(run: InstallerRun): Promise<RunResult> {
   if (PWSH === undefined) throw new Error('pwsh unavailable');
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    REMIT_PLUGIN_TARGETS: 'none',
     REMIT_RELEASE_BASE_URL: run.baseUrl,
     REMIT_LATEST_VERSION: run.requestTag ?? run.fixture.tag,
     REMIT_INSTALL_DIR: run.installDir,
@@ -343,7 +329,6 @@ function runPs1Installer(run: InstallerRun): Promise<RunResult> {
 
   const args = ['-NoProfile', '-NonInteractive', '-File', run.script ?? PS1_INSTALLER];
   if (run.allowModifiedSource === true) args.push('-AllowModifiedSource');
-  if (run.cliOnly === true) args.push('-CliOnly');
 
   return runAsync(PWSH, args, env);
 }
@@ -427,7 +412,6 @@ beforeAll(async () => {
 
   const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
     scripts: Record<string, string>;
-    files?: string[];
   };
   const script = pkg.scripts['build:release-verifier'];
   if (script === undefined) throw new Error('package.json lost the build:release-verifier script');
@@ -435,13 +419,12 @@ beforeAll(async () => {
   expect(argv[0]).toBe('bun');
   const outfileFlag = argv.indexOf('--outfile');
   expect(argv[outfileFlag + 1], 'build:release-verifier must write the shipped verifier path').toBe(
-    SHIPPED_VERIFIER_PATH,
+    BUILT_VERIFIER_PATH,
   );
 
-  const shippedRoots = (pkg.files ?? []).filter((entry) => !entry.startsWith('dist/') && existsSync(join(REPO_ROOT, entry)));
-  packageCopy = await makeRepoSandbox({ prefix: 'installer-verify-package', copy: ['package.json', ...shippedRoots] });
-  SHIPPED_VERIFIER = packageCopy.path(SHIPPED_VERIFIER_PATH);
-  const buildArgs = argv.slice(1).map((arg, index) => (index === outfileFlag ? SHIPPED_VERIFIER : arg));
+  packageCopy = await makeRepoSandbox({ prefix: 'installer-verify', copy: ['package.json'] });
+  BUILT_VERIFIER = packageCopy.path(BUILT_VERIFIER_PATH);
+  const buildArgs = argv.slice(1).map((arg, index) => (index === outfileFlag ? BUILT_VERIFIER : arg));
   const build = await spawnAsync(resolveBunExecutable(), buildArgs, {
     cwd: REPO_ROOT,
     timeout: 180_000,
@@ -451,9 +434,9 @@ beforeAll(async () => {
       `build:release-verifier failed (${String(build.status)}):\n${build.stdout}\n${build.stderr}`,
     );
   }
-  if (!existsSync(SHIPPED_VERIFIER)) {
+  if (!existsSync(BUILT_VERIFIER)) {
     throw new Error(
-      `build:release-verifier ran but did not produce ${SHIPPED_VERIFIER} — the shipped verifier path is not what package.json builds`,
+      `build:release-verifier ran but did not produce ${BUILT_VERIFIER} — the shipped verifier path is not what package.json builds`,
     );
   }
 }, 300_000);
@@ -514,62 +497,15 @@ describe('DR-20 — the installers consume the signed release manifest', () => {
    * The `build` script must include the verifier build.
    * The built verifier is a real CLI: with no arguments, it exits 3 (usage error).
    */
-  it('the verifier is shipped: package.json exposes it as a bin and includes it in files[]', async () => {
-    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
-      bin?: Record<string, string>;
-      files?: string[];
-      scripts: Record<string, string>;
-    };
-    expect(pkg.bin?.['remit-release-verify']).toBe('dist/release-verify.js');
-    expect(pkg.files).toContain('dist/release-verify.js');
-    expect(pkg.scripts['build']).toContain('build:release-verifier');
-    expect(existsSync(SHIPPED_VERIFIER)).toBe(true);
+  it('builds the standalone release verifier for local checks', async () => {
+    expect(existsSync(BUILT_VERIFIER)).toBe(true);
 
-    const probe = await spawnAsync(process.execPath, [SHIPPED_VERIFIER], {
+    const probe = await spawnAsync(process.execPath, [BUILT_VERIFIER], {
       timeout: 60_000,
     });
     expect(probe.status).toBe(3);
     expect(`${probe.stdout}${probe.stderr}`).toContain('--manifest is required');
   }, 120_000);
-
-  /**
-   * `files[]` holds no negation for fixtures or tests, so this check of the tarball is the only defense.
-   * A shipped root that carries test-only paths fails here by name.
-   * Each packed path must sit under a root of `files[]`, and no path that `files[]` negates can ship.
-   * The floor on the file count stops a vacuous pass on an empty or unparsed pack. It is not an exact count, so a new file under a shipped root passes.
-   * On Windows, the spawn uses a shell, because Node refuses to spawn a `.cmd` shim without one (CVE-2024-27980).
-   */
-  it('npm pack ships dist/release-verify.js and not the test fixtures', async () => {
-    const isWin = process.platform === 'win32';
-    const packed = await spawnAsync(
-      isWin ? 'npm.cmd' : 'npm',
-      ['pack', '--dry-run', '--json', '--ignore-scripts'],
-      { cwd: packageCopyRoot(), timeout: 300_000, shell: isWin },
-    );
-    expect(packed.status, `${String(packed.error)}\n${packed.stderr}`).toBe(0);
-    const files = (
-      JSON.parse(packed.stdout) as ReadonlyArray<{ files: ReadonlyArray<{ path: string }> }>
-    )[0]?.files.map((f) => f.path.replace(/\\/g, '/'));
-    expect(files).toBeDefined();
-    for (const required of ['package.json', 'dist/release-verify.js', 'plugin.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', 'AGENTS.md']) {
-      expect(files).toContain(required);
-    }
-    expect(files!.length).toBeGreaterThan(20);
-
-    const entries = (JSON.parse(readFileSync(join(packageCopyRoot(), 'package.json'), 'utf8')) as { files?: string[] }).files ?? [];
-    const roots = entries.filter((entry) => !entry.startsWith('!'));
-    const negated = entries.filter((entry) => entry.startsWith('!')).map((entry) => entry.slice(1));
-    const outside = files!.filter(
-      (f) => f !== 'package.json' && !roots.some((root) => f === root || f.startsWith(`${root}/`)),
-    );
-    expect(outside, `packed paths outside every files[] root: ${outside.join(', ')}`).toEqual([]);
-    const negatedShipped = files!.filter((f) => negated.includes(f));
-    expect(negatedShipped, `packed paths that files[] negates: ${negatedShipped.join(', ')}`).toEqual([]);
-    const leaked = files!.filter(
-      (f) => /(^|\/)(test-fixtures|trigger-tests)\//.test(f) || /\.test\.(ts|sh|ps1)$/.test(f),
-    );
-    expect(leaked, `test-only paths in the tarball: ${leaked.join(', ')}`).toEqual([]);
-  }, 360_000);
 
   describe('the built-in verifier both installers carry', () => {
     const shCopy = (): string =>
@@ -609,12 +545,12 @@ describe('DR-20 — the installers consume the signed release manifest', () => {
           '--expect-contract', fixture.contractDigest,
           '--asset', `${LINUX_ASSET}=${join(fixture.releaseDir, LINUX_ASSET)}`,
         ];
-        const shipped = await verdictOf(SHIPPED_VERIFIER, args);
+        const shipped = await verdictOf(BUILT_VERIFIER, args);
         const carried = await verdictOf(builtIn, args);
         expect(shipped.verdict, `shipped verifier on '${name}'`).toBe(expected);
         expect(carried, `built-in verifier on '${name}'`).toEqual(shipped);
       }
-      expect(await verdictOf(builtIn, [])).toEqual(await verdictOf(SHIPPED_VERIFIER, []));
+      expect(await verdictOf(builtIn, [])).toEqual(await verdictOf(BUILT_VERIFIER, []));
     }, 180_000);
   });
 

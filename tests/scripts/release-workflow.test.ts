@@ -198,7 +198,7 @@ describe('Release workflow (task 2.7)', () => {
     expect(jobs?.['stage-signed-release']?.needs).toContain('candidate-coverage');
     expect(jobs?.['signed-native-proof']?.needs).toBe('stage-signed-release');
     expect(jobs?.['publish-release']?.needs).toBe('signed-native-proof');
-    expect(jobs?.['release']?.needs).toBe('signed-native-proof');
+    expect(jobs?.['stage-signed-release']?.needs).toContain('validate-cli');
   });
 
   it('ReleaseWorkflow_SigningDownloadsOnlyBinaryMatrixArtifacts', () => {
@@ -216,29 +216,15 @@ describe('Release workflow (task 2.7)', () => {
     ]);
   });
 
-  /** npm packages the binaries from the signed candidate that passed native proof. */
-  it('ReleaseWorkflow_NpmPublish_ShipsTheProvenBinaries', () => {
-    const steps = loadReleaseWorkflow().jobs?.['release']?.steps ?? [];
-    const checkouts = steps.filter((s) => (s.uses ?? '').startsWith('actions/checkout@'));
-    const downloadIndex = steps.findIndex((step) => step.with?.['name'] === 'signed-release-candidate');
-    const copyIndex = steps.findIndex((step) => step.name === 'Carry the exact proven binaries in the npm package');
-    const publishIndex = steps.findIndex((s) => (s.run ?? '').includes('npm publish'));
-    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')) as {
-      files?: string[];
-      scripts?: Record<string, string>;
-    };
-
-    expect(checkouts).toHaveLength(1);
-    expect(checkouts[0]?.with?.['ref']).toBeUndefined();
-    expect(downloadIndex).toBeGreaterThanOrEqual(0);
-    expect(copyIndex).toBeGreaterThan(downloadIndex);
-    expect(publishIndex).toBeGreaterThan(copyIndex);
-    expect(steps[copyIndex]?.run).toContain('-name "remit-*"');
-    expect(loadReleaseWorkflow().jobs?.['release']?.strategy?.matrix).toBeUndefined();
-    expect(steps[copyIndex]?.run).not.toContain('testgen-');
-    expect(pkg.scripts?.['build']).toContain('npm run build:binary');
-    expect(pkg.scripts?.['build:binary']).toContain('tools/release/build-binary.ts');
-    expect(pkg.files).toContain('dist/bin');
+  it('ReleaseWorkflow_PublishesOnlyVerifiedNativeAssets', () => {
+    const jobs = loadReleaseWorkflow().jobs ?? {};
+    const steps = Object.values(jobs).flatMap((job) => job.steps ?? []);
+    expect(steps.some((step) => step.run?.includes('npm publish'))).toBe(false);
+    expect(jobs['publish-release']?.steps?.some((step) =>
+      step.with?.['name'] === 'signed-release-candidate')).toBe(true);
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+    expect(pkg.private).toBe(true);
+    expect(pkg).not.toHaveProperty('bin');
   });
 
   it('ReleaseWorkflow_NativeProof_CoversEveryReleaseTarget', () => {

@@ -181,7 +181,7 @@ describe('run-validate — declared count comes from data (task 064, DR-24)', ()
     expect(run(four).executed).toBe(4);
   });
 
-  /** The shipped manifest must keep the `plugin-packaging` step. */
+  /** The shipped manifest must keep the `prose-lint` step. */
   it('RunValidate_ShippedManifest_ParsesAndDeclaresAtLeastOneStep', () => {
     const raw: unknown = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, DEFAULT_MANIFEST_PATH), 'utf8'),
@@ -189,7 +189,7 @@ describe('run-validate — declared count comes from data (task 064, DR-24)', ()
     const parsed = parseManifest(raw) as { steps?: Step[]; error?: string };
     expect(parsed.error).toBeUndefined();
     expect(parsed.steps!.length).toBeGreaterThan(0);
-    expect(parsed.steps!.map((s) => s.id)).toContain('plugin-packaging');
+    expect(parsed.steps!.map((s) => s.id)).toContain('prose-lint');
     for (const s of parsed.steps!) {
       expect(typeof s.command).toBe('string');
       expect(renderCommand(s).length).toBeGreaterThan(0);
@@ -419,7 +419,7 @@ describe('run-validate — CLI (task 064, DR-24)', () => {
   it('RunValidateCli_List_EnumeratesTheShippedSteps', async () => {
     const { status, stdout } = await runCli(['--list']);
     expect(status).toBe(0);
-    expect(stdout).toContain('plugin-packaging');
+    expect(stdout).toContain('prose-lint');
     expect(stdout).toContain('declared step(s)');
   }, 20000);
 

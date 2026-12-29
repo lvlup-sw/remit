@@ -21,12 +21,10 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
  * Top-level directories that are not repository structure and need no README.
  * `node_modules`, `dist` and `coverage` are gitignored output that the root
  * contract declares as untracked. An external contract fixes the paths of
- * `binding/`, `hooks/` and the Agent Plugins discovery directory `skills/`.
- * `plugin/` is the generated plugin package that the catalogs install. A README
- * there ships to users and fails the stale-file check of its generator.
+ * `binding/` and `hooks/`.
  * `structuralDirectories` also skips dot-directories.
  */
-const NOT_STRUCTURE = new Set(['node_modules', 'dist', 'coverage', 'binding', 'hooks', 'skills', 'plugin']);
+const NOT_STRUCTURE = new Set(['node_modules', 'dist', 'coverage', 'binding', 'hooks']);
 
 function structuralDirectories(): string[] {
   return fs

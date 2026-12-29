@@ -1,7 +1,6 @@
 /**
  * The composition root for per-runtime agent generation. `generateAgents` lowers each `AgentSpec` through
- * each `RuntimeAdapter`, writes the agent files, and keeps the `agents` list of the Claude `plugin.json` in
- * sync. The other runtimes have no manifest.
+ * each runtime adapter and writes the resulting files.
  *
  * - Validation runs before any file write, so a mismatch never writes half of the files.
  * - Validation collects each failure across all spec and runtime pairs into `GenerateAgentsError.failures`.
@@ -36,7 +35,6 @@ import {
   type Runtime,
   type RuntimeAdapter,
 } from './adapters/types.js';
-import { readPluginManifest, writePluginManifest } from './plugin-manifest.js';
 
 /**
  * Canonical adapter registry. Iteration follows `RUNTIMES` order so
@@ -63,15 +61,11 @@ export interface GenerateAgentsOptions {
   specs?: readonly AgentSpec[];
   /** Runtime adapters to fan out across. Defaults to all five tier-1 adapters. */
   adapters?: readonly RuntimeAdapter[];
-  /** Path to the Claude plugin manifest. Defaults to `<outputRoot>/.claude-plugin/plugin.json`. */
-  pluginJsonPath?: string;
 }
 
 export interface GenerateAgentsResult {
   /** Absolute paths of every per-runtime agent file written. */
   filesWritten: string[];
-  /** True when the Claude plugin manifest was rewritten. */
-  pluginJsonUpdated: boolean;
 }
 
 /**
@@ -191,61 +185,13 @@ function validateAllPairs(
   return failures;
 }
 
-/**
- * Checks that the Claude plugin manifest exists and parses before any artifact write, so a bad manifest
- * aborts the run with no partial tree. A missing file throws `GenerateAgentsError`. `readPluginManifest`
- * throws a plain `Error` for a syntax or schema fault.
- */
-function preflightPluginJson(pluginJsonPath: string): void {
-  if (!fs.existsSync(pluginJsonPath)) {
-    throw new GenerateAgentsError([
-      {
-        runtime: 'claude',
-        specId: '<all>',
-        capability: '<n/a>',
-        reason: `plugin manifest not found at ${pluginJsonPath}`,
-        fixHint:
-          'Create `.claude-plugin/plugin.json` with at minimum `{ "name": "remit", "agents": [] }`, or pass an explicit pluginJsonPath option.',
-      },
-    ]);
-  }
-  readPluginManifest(pluginJsonPath);
-}
-
-/**
- * Sets the `agents` field of `plugin.json` to the Claude agent paths. Only Claude has a plugin manifest.
- * Other runtimes find agents by directory convention, such as `.codex/agents/` and `.opencode/agents/`.
- * It reads the manifest again in case it changed after the preflight. `writePluginManifest` writes
- * atomically, so a concurrent reader never sees a partial file.
- */
-function updatePluginJson(
-  pluginJsonPath: string,
-  specs: readonly AgentSpec[],
-): void {
-  const manifest = readPluginManifest(pluginJsonPath);
-  manifest.agents = specs.map((s) => `./rendered/agents/${s.id}.md`);
-  writePluginManifest(pluginJsonPath, manifest);
-}
-
-/**
- * Lowers each spec through each adapter, writes the files, and refreshes the Claude plugin manifest. It
- * throws `GenerateAgentsError` when a tier-1 runtime has no adapter or when any pair fails validation. It
- * checks the manifest before the first write.
- *
- * Each adapter path must resolve inside `outputRoot`, so an adapter cannot write outside it. If the manifest
- * write fails, it removes the files that this run created and keeps the files that existed before. Then it
- * throws an error with the original cause and the rollback count.
- */
+/** Validate all spec and runtime pairs before writing any files under the output root. */
 export function generateAgents(
   options: GenerateAgentsOptions = {},
 ): GenerateAgentsResult {
   const outputRoot = options.outputRoot ?? process.cwd();
   const specs = options.specs ?? DEFAULT_SPECS;
   const adapters = canonicaliseAdapters(options.adapters ?? DEFAULT_ADAPTERS);
-  const pluginJsonPath =
-    options.pluginJsonPath ??
-    path.join(outputRoot, '.claude-plugin', 'plugin.json');
-
   const missing = missingTier1Runtimes(adapters);
   if (missing.length > 0) {
     const failures: GenerateAgentsFailure[] = missing.map((runtime) => ({
@@ -263,11 +209,8 @@ export function generateAgents(
     throw new GenerateAgentsError(failures);
   }
 
-  preflightPluginJson(pluginJsonPath);
-
   const resolvedRoot = path.resolve(outputRoot);
   const filesWritten: string[] = [];
-  const newlyCreatedArtifacts: string[] = [];
   for (const adapter of adapters) {
     for (const spec of specs) {
       const lowered = adapter.lowerSpec(spec);
@@ -288,8 +231,6 @@ export function generateAgents(
           }' spec '${spec.id}': ${(err as Error).message}`,
         );
       }
-      const preExisted =
-        fs.statSync(absPath, { throwIfNoEntry: false }) !== undefined;
       try {
         fs.writeFileSync(absPath, lowered.contents, 'utf-8');
       } catch (err) {
@@ -300,37 +241,10 @@ export function generateAgents(
         );
       }
       filesWritten.push(absPath);
-      if (!preExisted) {
-        newlyCreatedArtifacts.push(absPath);
-      }
     }
   }
 
-  try {
-    updatePluginJson(pluginJsonPath, specs);
-  } catch (e) {
-    rollbackArtifacts(newlyCreatedArtifacts);
-    throw new Error(
-      `generate-agents: manifest write failed; rolled back ${newlyCreatedArtifacts.length} new artifacts. Original error: ${
-        (e as Error).message
-      }`,
-    );
-  }
-
-  return {
-    filesWritten,
-    pluginJsonUpdated: true,
-  };
-}
-
-/** Removes each path in `paths` and ignores each per-file error, so a partial cleanup never hides the original failure. */
-function rollbackArtifacts(paths: readonly string[]): void {
-  for (const p of paths) {
-    try {
-      fs.unlinkSync(p);
-    } catch {
-    }
-  }
+  return { filesWritten };
 }
 
 export { IMPLEMENTER, FIXER, REVIEWER, SCAFFOLDER };
@@ -354,9 +268,6 @@ if (isCliInvocation()) {
     process.stderr.write(
       `Generated ${result.filesWritten.length} agent files under ${outputRoot}\n`,
     );
-    if (result.pluginJsonUpdated) {
-      process.stderr.write(`Updated ${path.join(outputRoot, '.claude-plugin', 'plugin.json')}\n`);
-    }
   } catch (err) {
     if (err instanceof GenerateAgentsError) {
       process.stderr.write(`${err.message}\n`);

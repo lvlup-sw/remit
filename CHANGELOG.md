@@ -9,10 +9,9 @@ All notable changes to Remit are documented in this file. Organized by semver re
 - `.remit.yml` takes an optional `verification.prValidation.command`: the command that validates a pull request of the repository. Settle runs it at the integration tip after the integration suite passes, and a red run fails the integration gate. `@baseCommit@` and `@headCommit@` become the base of the tasks and the tip. Without the key, nothing changes.
 - This repository runs the static suite of its pull request lane this way, through `npm run ci:pr:local`.
 
-### Plugin catalog
+### Installation
 
-- The Remit repository now holds the public plugin catalog for Claude Code (`.claude-plugin/marketplace.json`) and Codex (`.agents/plugins/marketplace.json`). Each release commit pins the plugin to its own tag.
-- The installers and `remit plugin install` add the `lvlup-sw` catalog from `lvlup-sw/remit`, not from the private `lvlup-sw/.github`. Before, a user outside the organization could not add the catalog, so the plugin step failed. An existing `lvlup-sw` catalog from `lvlup-sw/.github` stays in use.
+- The signed installers install the native CLI. Run `remit skills list` to see the bundled workflow guides.
 
 ### v3.0.0 — Design-intent verification (SOTA pipeline)
 
@@ -31,7 +30,6 @@ All notable changes to Remit are documented in this file. Organized by semver re
 - The `artifacts.legacy-design-dir` key of `.remit.yml`. Remove it from the file.
 - The startup finding `executable-configuration-retired` is now `executable-configuration-ignored`. It names only executable configuration files.
 - 16 `.remit.yml` keys that nothing read: `agents.default-model`, `agents.models`, `tools.default-branch`, `tools.commit-style`, `tools.pr-template`, `tools.auto-merge`, `tools.pr-strategy`, `plugins.impeccable`, `workflow.max-fix-cycles`, `workflow.phases`, `review.routing`, `prune`, `checkpoint`, `handoffLint`, `cli.followPollIntervalMs` and `hooks.on`. A config that sets one is refused with "`<key>` is not a recognised key, so remove it". Remove them from your `.remit.yml`. Use `agents.tier-models` to select models by task tier.
-- The plugin package no longer ships `settings.json`. The file had no effect.
 - The repository drops its unused Renovate, Impeccable (`.impeccable.md`) and installer wizard (`manifest.json`) configuration.
 
 ### Capsule revision diff
@@ -61,8 +59,8 @@ v3 reads only v3 state directories. It refuses any other store with one message:
 ### v3.0.0-rc.1 upgrade
 
 - Close all older Remit processes and back up the state directory. Use the signed v3.0.0-rc.1 installer for your platform.
-- For an old plugin-managed store, run `remit doctor --migrate-store`. For a custom store, set `WORKFLOW_STATE_DIR` to that directory before using the CLI. The v3 store upgrade is one-way. Use the backup in a separate directory to return to v2.15.0.
-- Run `remit doctor --fix` in each affected project to remove old Remit and Testgen MCP registrations and old Remit hooks. Update the Remit plugin to get the shared skill stubs.
+- For an old store in `~/.claude/workflow-state`, run `remit doctor --migrate-store`. For a custom store, set `WORKFLOW_STATE_DIR` to that directory before using the CLI. The v3 store upgrade is one-way. Use the backup in a separate directory to return to v2.15.0.
+- Run `remit doctor --fix` in each affected project to remove old Remit and Testgen MCP registrations and old Remit hooks.
 - Catalog check rules use the Strategos Contracts 0.17.0 key `file-glob`. Rename each old key in your catalog to `file-glob`.
 - Historical prepare and settle receipts replay unchanged. `remit export` includes the original bundles. To resume an old workflow with new work, approve a typed plan and its verification profile, run `remit prepare` again, and settle a new batch.
 - An independent check needs the exact approved rule, evaluator version, Git subject, and input that the receipt records. Use the saved result for older receipts that lack those inputs. Record new judgments separately from the original receipt.
@@ -95,10 +93,10 @@ v3 reads only v3 state directories. It refuses any other store with one message:
   - `settle` and every check gate run the approved checks in the local check executor. A provisioning file of the old host under `~/.remit/verifier` is ignored.
   - The CLI has no harness verb, so a call such as `remit claude-code` is an unknown command. Start the agent runtime directly.
 - **`settle` observes the integration locally** ([#1928](https://github.com/lvlup-sw/remit/issues/1928)). After the harness lands a task branch on the integration ref, `settle` observes the landing by ancestry and runs the integration suite in its local executor at the integration tip. A settle refuses an integration checkout that does not hold the integration ref.
-- **Onboard copies the skills from a local source only.** It runs no project install command and no `npx skills add`. When no local source exists, onboard refuses and names the plugin and `remit skills get`.
+- **Onboard copies the skills from a local source only.** It downloads nothing and leaves project dependencies untouched. When no local source exists, onboard refuses and names `remit skills get`.
 
 - **An MCP session is read-only unless its server starts with `remit mcp --operator`.** This is a change of behavior (#2249).
-  - The plugin manifest, `~/.claude.json` registration, the Claude writer and the Cursor and Copilot project writers start the orchestrator entry with `--operator`.
+  - The `~/.claude.json` registration, the Claude writer and the Cursor and Copilot project writers start the orchestrator entry with `--operator`.
   - Read-only agents, such as the reviewer, name a separate `remit-readonly` server. On Claude it is inline in the agent file.
   - A hand-registered `remit mcp` entry for the orchestrator needs `--operator`. An older binary rejects the flag, so set `minBinaryVersion` to the first release that has it.
   - The Cursor and Copilot project writers also register `remit-readonly` as `remit mcp`. An onboarded project file that has `remit` and no `remit-readonly` makes `doctor` warn, and a re-run of onboard or `doctor --fix` adds the entry. Onboard writes no MCP config for Codex or OpenCode, so a reviewer there that needs Remit reads must register `remit-readonly` by hand.
@@ -280,12 +278,6 @@ v3 reads only v3 state directories. It refuses any other store with one message:
   - The store version moves in a later release, with a step that only stamps the version, after the freshness gate is repaired ([#2106](https://github.com/lvlup-sw/remit/issues/2106)).
   - `tools/audit/registered-actions-snapshot.json` holds a digest of each stored settlement shape and the version decision for it. `tests/architecture/identifier-stability.test.ts` fails when a shape changes and no decision records it.
 
-- **The skills install of a release build is pinned to its version.** When no local skills tree is found, `remit onboard` runs `npx skills@1 add github:lvlup-sw/remit#v<version>`, so a release binary installs the skills of its own release with major version 1 of the `skills` CLI. A release build is a binary that the build made with HEAD at the tag `v<version>`, as the release workflow does. The install fails when that tag is not published.
-  - A binary built from another commit carries the version of the last release. It is not a release build, so it installs the default branch, and the installer says so.
-  - The npm package ships the binaries that the release job builds at the tag. They are release builds, so they install the skills of their tag.
-  - Only a run from source has no build version. There a version of release form installs its tag. A version that is not of release form installs the default branch, and the installer says so.
-  - A 2.12.1 binary has no ref in that command, and it installs the skills of the default branch until a 3.x binary replaces it.
-
 - **`task_complete` refuses a task that a later design revision names.** This is a change of behavior. When a design revision after the capsule of the task names the task, the call refuses with `TASK_SUPERSEDED_BY_REVISION` and writes no row.
   - `task_complete` takes an optional `capsuleVersion`. The check reads the revisions after the prepared record of that capsule. With no `capsuleVersion`, it reads the revisions after the latest prepared record. A stream with no prepared record holds no revision, so there the check passes.
   - A `capsuleVersion` with no prepared record refuses with `CAPSULE_NOT_PREPARED`. The refusal tells the caller to pass the `capsuleVersion` that `prepare` returned.
@@ -353,7 +345,7 @@ v3 reads only v3 state directories. It refuses any other store with one message:
   - The workflow `describe` data keys each action entry by the action name. It holds `topology`, `playbook` or `config` only on request, and an empty object fails the parse.
   - The vacuity allowlist now holds no waiver that expires on 2026-12-06.
 
-- **The session line of each Remit call now records its action, its workflow, a failure mark and its `tool_use` id.** The `remit session-end` command writes one line for each tool call to `<sessionId>.events.jsonl`. The Claude Code plugin binds no SessionEnd hook, so these lines appear only where a harness wires that command. The first `remit onboard` on a fresh home writes such a binding into `~/.claude/settings.json`, and the next `remit doctor` run removes it as a retired hook. A line of the category `mcp_remit` gains four optional fields: `action`, `featureId`, `failed` and `toolUseId`.
+- **The session line of each Remit call now records its action, its workflow, a failure mark and its `tool_use` id.** The `remit session-end` command writes one line for each tool call to `<sessionId>.events.jsonl`. These lines appear only where a harness wires that command. The first `remit onboard` on a fresh home writes such a binding into `~/.claude/settings.json`, and the next `remit doctor` run removes it as a retired hook. A line of the category `mcp_remit` gains four optional fields: `action`, `featureId`, `failed` and `toolUseId`.
   - `featureId` is the first string among the input fields `featureId`, `streamId`, `stream` and `workflowId`.
   - `failed` is `true` when the tool result has `is_error: true`, or when its content is an envelope with `success: false`. A call with no result is not failed.
   - A native call and a call to another MCP server carry none of the four fields, and the summary line keeps its shape. No event row changes.
@@ -367,11 +359,7 @@ v3 reads only v3 state directories. It refuses any other store with one message:
 
 ### Fixed
 
-- `remit onboard` and `remit doctor --fix` register the Claude Code MCP server in `~/.claude.json` as `remit mcp`, the command of the plugin manifest. Before this change, they wrote an entry that started `node ~/.claude/mcp-servers/remit-mcp.js`, and no install step creates that file.
-  - The `agent-mcp-registered` doctor check now gives Warning for that stale entry, also when the remit plugin serves the project. Onboard and `doctor --fix` replace the entry without `--force`. When the plugin serves the project, they remove the entry and add none.
-  - They add no entry when the remit plugin already starts the server in this project. This needs an install record for this project and a settings file that turns the plugin on. A `user` or `managed` install serves each project, and a `project` or `local` install serves its own project. The doctor check uses the same rule.
-  - A plugin that no settings file names in `enabledPlugins` does not count, because Claude Code does not load it. Onboard then writes the `~/.claude.json` entry.
-  - Each other existing `remit` entry stays unless `--force` is given. When the plugin serves the project, it stays also with `--force`.
+- `remit onboard` and `remit doctor --fix` repaired a stale Claude Code entry pointing to a missing `remit-mcp.js` file.
   - The doctor fix text now names `remit onboard`, not the `remit init` rename stub.
 - `remit_workflow cancel` writes its trail events (`workflow.transition` and `workflow.cancel`) with `correlationId` set to the feature id and `source` set to `workflow`, as `init`, `set` and `cleanup` do. Before this change, the events had no `source`, and outside a dispatch they had no `correlationId`. Under a dispatch, they carried the correlation id of the dispatch.
 
@@ -382,9 +370,9 @@ v3 reads only v3 state directories. It refuses any other store with one message:
 
 ## [3.0.0-rc.3]
 
-### Migrate the CLI and plugin together
+### Migrate the CLI
 
-Upgrade the CLI and the Remit plugin to `3.0.0-rc.3`. New workflows start with
+Upgrade the CLI to `3.0.0-rc.3`. New workflows start with
 `decompose`: record open decisions and approve the typed plan. Use
 `execute-capsule` to prepare that plan or resume an existing capsule by feature
 and version. Give the fresh builder its pinned task packet. For a bound decision
@@ -727,11 +715,11 @@ Closes #1327 (Tier 2 JSONL rip), #1326 (idempotency-claims bypass — subsumed),
 - **Malformed arguments now uniformly emit `INVALID_INPUT`** from the dispatch layer (DR-5). Previously divergent across adapters: CLI hard-exited via Commander's `requiredOption`; MCP returned `UNKNOWN_ACTION` (unknown action) or surfaced downstream `EVENT_APPEND_FAILED` (wrong type, no schema validation in dispatch path). External consumers pattern-matching on the old codes for malformed-argument scenarios should switch to `INVALID_INPUT`. Handler-reported errors that pass schema validation (e.g. genuine event-append failures) continue to use their domain-specific codes.
 
 ### Removed
-- **`create-remit` interactive installer deleted.** Prior versions vendored serena, context7, and microsoft-learn as extras installed alongside Remit by `npx create-remit`. Remit no longer ships or configures those MCP servers for you; install them yourself if you want them. The primary install paths are now the Claude Code plugin (`/plugin install remit@lvlup-sw`) and the standalone single-file binary, fetched via the bootstrap scripts at `tools/release/get-remit.sh` (Unix) and `tools/release/get-remit.ps1` (Windows). Marketplace docs have been updated to drop the stale "Integrations" table rows.
+- Retired the interactive installer. Use the signed native CLI installers for Unix and Windows.
 
 ### Breaking (behavior) — Rehydration machinery refactor
 - **Auto-resume hooks removed.** `SessionStart` and `PreCompact` no longer run automatically — the corresponding entries are gone from `hooks/hooks.json`, `hooks/session-start.sh` is deleted, and the `pre-compact` / `session-start` dispatch branches are removed from `adapters/hooks.ts`. The implementations (`cli-commands/session-start.ts` ~798 LoC, `cli-commands/pre-compact.ts` ~148 LoC, plus their tests and the `assemble-context.ts` helper) are deleted entirely (~5,500 LoC removed across P5).
-- **Two-verb resume model.** Resume is now an explicit user action via `/remit:rehydrate <featureId>` (returns the canonical rehydration document — workflow state, phase playbook, recent handoffs, blockers, next actions). Checkpoints are an explicit user action via `/remit:checkpoint` (writes a structured handoff into the event store). Migration: anywhere docs previously said "the SessionStart hook handles X automatically", the recipe is now "run `/remit:rehydrate <featureId>` and read X from the returned envelope".
+- **Two-verb resume model.** Resume is now an explicit user action via `rehydrate <featureId>` (returns the canonical rehydration document — workflow state, phase playbook, recent handoffs, blockers, next actions). Checkpoints are an explicit user action via `/remit:checkpoint` (writes a structured handoff into the event store). Migration: anywhere docs previously said "the SessionStart hook handles X automatically", the recipe is now "run `rehydrate <featureId>` and read X from the returned envelope".
 - **Rehydration envelope schema bumped v:2 → v:3.** `behavioralGuidance` (vestigial, never populated by any event) is dropped from the stable section; `phasePlaybook` is composed at handler time and carried in the volatile section. The v:2 read-back path still upgrades legacy snapshots in memory (see `upgrade.ts`); writers always emit v:3. `BehavioralGuidanceSchema` is no longer exported.
 - **On-disk side-channel files orphaned.** The pre-compact path used to write `<featureId>.checkpoint.json` and assemble context to `<featureId>.context.md`; both behaviors are gone. Pre-existing files on disk are harmless but no longer read or written by any code path. The `commands/reload.md` slash command is also removed (its only flow was the now-deleted hook reload cycle).
 
@@ -743,12 +731,11 @@ Closes #1327 (Tier 2 JSONL rip), #1326 (idempotency-claims bypass — subsumed),
 - `request_synthesize` + `finalize_oneshot` orchestrate actions for oneshot choice state (#1010)
 - `synthesize.requested` + `workflow.pruned` event types (#1010)
 - `synthesisPolicy` optional init arg (`always` / `never` / `on-request`) for oneshot workflows, persisted in `workflow.started` event (#1010)
-- `/remit:oneshot` and `/remit:prune` slash command skills with `references/` subdirectories (#1010)
 - `OneshotPhaseSchema` enum for type-safe phase validation (#1010)
 - Skill layer extensions threading oneshot through workflow-state, cleanup, shepherd, delegation skills (#1010)
 - HSM topology introspection via `remit_workflow describe` with `topology` parameter (#979)
 - Event emission catalog via `remit_event describe` with `emissionGuide` parameter (#979)
-- CLI `topology [type]` and `emissions` commands for plugin-free introspection (#979)
+- CLI `topology [type]` and `emissions` commands for introspection (#979)
 - Cross-runtime skill rendering pipeline: single-source `skills-src/` → 6 runtime variants under `skills/<runtime>/` (Claude Code, Codex, Copilot CLI, Cursor, OpenCode, generic LCD fallback) (#1071)
 - `remit install-skills [--agent <runtime>]` CLI with runtime auto-detection from PATH and environment variables (#1071)
 - Cursor sequential-fallback mode for runtimes without an in-session subagent primitive (#1071)
@@ -803,7 +790,6 @@ Closes #1327 (Tier 2 JSONL rip), #1326 (idempotency-claims bypass — subsumed),
 - Restore missing `overhaul-plan-review` transition in docs (#978)
 - Add `describe` fallback to runbook annotations, clarify platform tiers
 - Sync MCP server version, remove build-time agent generation
-- Remove invalid `agents` field from plugin manifest
 
 ### Documentation
 - VitePress documentation site with 38 pages across 5 sections (#974)
@@ -854,10 +840,8 @@ Closes #1327 (Tier 2 JSONL rip), #1326 (idempotency-claims bypass — subsumed),
 
 ### Refactoring
 - Remove project-specific sync-schemas skill
-- Reduce plugin token footprint by 57%
 
 ### Chores
-- Prune plugins and claude/memory files
 
 ## [2.3.8] - 2026-03-02
 
@@ -903,7 +887,6 @@ Closes #1327 (Tier 2 JSONL rip), #1326 (idempotency-claims bypass — subsumed),
 ## [2.3.2] - 2026-03-02
 
 ### Bug Fixes
-- Sync plugin manifest versions to 2.3.1, add version:sync to rebuild
 - Sync backend version counter with state._version on seed (#948)
 
 ## [2.3.1] - 2026-03-01
@@ -915,9 +898,6 @@ Closes #1327 (Tier 2 JSONL rip), #1326 (idempotency-claims bypass — subsumed),
 
 ### Bug Fixes
 - Sequence corruption auto-repair, guard diagnostics, shepherd DX (#947)
-
-### Refactoring
-- Make plugin self-contained for marketplace install (#946)
 
 ## [2.2.2] - 2026-03-01
 
@@ -1051,7 +1031,6 @@ This was a large release spanning the v2.1.0 milestone, covering session provena
 Jules (Google's autonomous coding agent) integration has been removed. It was never used in production and is superseded by the Task tool subagent pattern.
 
 **Removed:**
-- `plugins/jules/` — entire MCP server and plugin directory
 - `julesSessions` field from workflow state schema and initial state
 - `julesSessionId` and `jules` assignee from JSON schema
 - Jules permissions, labels, and auto-triage scope detection
@@ -1163,7 +1142,6 @@ Reduced confirmation prompts in the workflow pipeline:
 - **Skills (7)**: brainstorming, implementation-planning, git-worktrees, delegation, spec-review, quality-review, synthesis
 - **Commands (6)**: ideate, plan, delegate, review, synthesize, tdd
 - **Rules (4)**: tdd-typescript, tdd-csharp, coding-standards-csharp, coding-standards-typescript
-- **Plugins (1)**: jules (symlinked from workflow/jules-plugin)
 - **Settings**: Global permissions for WebSearch, Jules API, GitHub
 
 ### Update Policy

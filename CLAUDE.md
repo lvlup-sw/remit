@@ -74,8 +74,7 @@ them locally.
 - **Stages** — a fixed table keyed by workflow type, track and synthesis policy gives each stage
   path (`src/workflow/stages/`). Settle walks the pinned path by index or by rework.
 - **Installer** — `tools/release/get-remit.{sh,ps1}` download the single-file binary from GitHub
-  Releases. The plugin packaging (`.claude-plugin/`, `.codex-plugin/`) carries skills and commands
-  and registers no MCP server.
+  Releases. Read the embedded workflow guides with `remit skills list` and `remit skills get <name>`.
 - **Content layers** — Author skills, commands and rules as structured Markdown under
   `content/<domain>/`. The build puts the shared skill catalog and host integration artifacts in
   `rendered/`.

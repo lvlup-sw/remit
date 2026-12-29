@@ -255,7 +255,7 @@ describe('release gate on the unpinned trust root', () => {
         ),
       )
       .map(([id]) => id);
-    expect(publishing).toEqual(expect.arrayContaining(['publish-release', 'release']));
+    expect(publishing).toEqual(['publish-release']);
 
     for (const id of publishing) {
       const seen = new Set<string>();

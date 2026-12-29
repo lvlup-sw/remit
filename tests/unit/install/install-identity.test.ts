@@ -65,7 +65,6 @@ describe('install-identity digest primitives', () => {
 const BASE_RAW: RawInstallInputs = {
   binaryVersion: '2.12.0',
   binaryEntries: [{ path: 'bin/remit', content: 'BINARY-BYTES' }],
-  pluginManifest: '{"name":"remit","version":"2.12.0"}',
   skillEntries: [{ path: 'skills/claude/a/SKILL.md', content: 'skill a\n' }],
   schemaVersion: 6,
   cacheLocation: '/home/u/.remit/cache',
@@ -73,6 +72,13 @@ const BASE_RAW: RawInstallInputs = {
 };
 
 describe('buildInstallIdentity', () => {
+  it('keeps older signed fields intact without adding them to new releases', () => {
+    const current = buildInstallIdentity(BASE_RAW);
+    expect(Object.keys(current).sort()).toEqual(['binary', 'cache', 'schema', 'skill']);
+    const prior = { ...current, legacy: { manifestDigest: digestText('prior release') } };
+    expect(InstallIdentitySchema.parse(prior)).toEqual(prior);
+  });
+
   it('produces a schema-valid, fully-populated record', () => {
     const id = buildInstallIdentity(BASE_RAW);
     expect(() => InstallIdentitySchema.parse(id)).not.toThrow();
@@ -80,7 +86,6 @@ describe('buildInstallIdentity', () => {
     expect(id.schema.version).toBe(6);
     expect(id.cache.location).toBe('/home/u/.remit/cache');
     expect(id.binary.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(id.plugin.manifestDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(id.skill.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(id.cache.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
@@ -88,17 +93,14 @@ describe('buildInstallIdentity', () => {
   it('is deterministic across CRLF/LF and separator variations of the same content', () => {
     const windowsAuthored = buildInstallIdentity({
       ...BASE_RAW,
-      pluginManifest: '{"name":"remit"}\r\n',
       skillEntries: [{ path: 'skills\\claude\\a\\SKILL.md', content: 'skill a\r\n' }],
       cacheLocation: 'C:/home/u/.remit/cache',
     });
     const linuxRendered = buildInstallIdentity({
       ...BASE_RAW,
-      pluginManifest: '{"name":"remit"}\n',
       skillEntries: [{ path: 'skills/claude/a/SKILL.md', content: 'skill a\n' }],
       cacheLocation: 'C:/home/u/.remit/cache',
     });
-    expect(windowsAuthored.plugin.manifestDigest).toBe(linuxRendered.plugin.manifestDigest);
     expect(windowsAuthored.skill.digest).toBe(linuxRendered.skill.digest);
   });
 

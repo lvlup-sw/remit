@@ -39,7 +39,7 @@ Fresh builders read only their pinned task slice. If a builder hits an unaddress
 
 <!-- homepage:install -->
 
-The installer verifies the signed release, installs the Remit CLI, and offers the workflow plugin for Codex, Claude Code, or both (including Local Code in Claude Desktop). Requires Node.js 20+.
+The installer verifies the signed release and installs the native Remit CLI. It requires Node.js 20 or later.
 
 **macOS and Linux**
 
@@ -55,11 +55,11 @@ irm https://remit.lvlup.software/get-remit.ps1 | iex
 
 <!-- /homepage:install -->
 
-Pass `--cli-only` / `-CliOnly` for the CLI alone, or `remit plugin install --targets codex|claude-code` to add a host later. Verify with `remit --version` and `remit doctor`; see [upgrade instructions](CHANGELOG.md#upgrade-to-v3) for existing stores.
+Verify with `remit --version` and `remit doctor`; see [upgrade instructions](CHANGELOG.md#upgrade-to-v3) for existing stores.
 
 ## Agent-driven workflow
 
-With the plugin installed, your agent runs the skills and CLI — you only make the design calls:
+Ask your agent to run `remit skills get decompose` and follow the instructions. The CLI includes the workflow guides. Run `remit skills list` to see them all.
 
 1. **Point your agent at a design** (`.md`, `.html`, or spec). `analyze-design` and `decompose` inspect nearby code and precedent, then ask only the open behavioral forks.
 2. **Approve once.** Your agent validates the plan (`validate-plan`), compiles the capsule (`remit prepare`), and runs `execute-capsule` + `test-campaign` with fail-closed `verify-claim` preflight.

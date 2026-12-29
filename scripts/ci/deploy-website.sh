@@ -29,7 +29,7 @@ case "$stage" in
   build)
     install
     target=$(mktemp -d)
-    REMIT_INSTALL_DIR="$target" bash tools/release/get-remit.sh --cli-only
+    REMIT_INSTALL_DIR="$target" bash tools/release/get-remit.sh
     "$target/remit" --version
     ASTRO_TELEMETRY_DISABLED=1 REMIT_SITE_RELEASE=verified npm run docs:build
     npm run website:deploy -- --dry-run

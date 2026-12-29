@@ -33,7 +33,7 @@ const FIXTURE = [
   'Fetch the chain: `fixture_gates({ action: "runbook", id: "fixture-chain" })`',
   '',
   '```typescript',
-  'mcp__plugin_remit_remit__fixture_gates({',
+  'mcp__remit__fixture_gates({',
   '  action: "check_gate",',
   '  target: "one"',
   '})',
@@ -211,7 +211,7 @@ describe('call-shape census', () => {
 
   it('CallShapeCensus_RemovedCall_FailsToResolveRatherThanCountingZero', () => {
     const removed = CENSUS_FIXTURE.replace(
-      '```typescript\nmcp__plugin_remit_remit__fixture_gates({\n  action: "check_gate",\n  target: "one"\n})\n```\n',
+      '```typescript\nmcp__remit__fixture_gates({\n  action: "check_gate",\n  target: "one"\n})\n```\n',
       '',
     );
     const { errors } = buildCallShapeCensus(inputsFor(removed), modelWith(WORKFLOW));
