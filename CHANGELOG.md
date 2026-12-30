@@ -9,6 +9,7 @@ All notable changes to Remit are documented in this file. Organized by semver re
 - When the integration suite fails, `remit settle` keeps the tasks that passed. It reports the failure once as `integration-failed`, and the workflow completes after a batch settles on a green tip.
 - In agent mode, `remit settle` records a changed file that no task plans as `unplannedFiles` on the receipt and does not refuse the batch. Invariants that cover such a file still apply, because `remit prepare` now pins the catalog rules that no planned file reaches.
 - Human mode still refuses these files. Each mode refuses an unplanned change to an invariant catalog. A capsule from an earlier build keeps its refusal.
+- In agent mode, a deviation can carry `accepted: { actor, rationale }`. Settlement then verifies the batch in the same call, with no decision round.
 - `remit onboard --dry-run` exits 0 when it finds changes to make. Onboard writes to the directory of the caller.
 
 ### Pull-request validation

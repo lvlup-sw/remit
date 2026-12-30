@@ -217,12 +217,14 @@ export interface SettlementEvidence {
  * A deviation the worker proposes because a capsule assumption did not hold.
  * `affectedTasks` names the unfinished tasks that the deviation changes. The handler sorts the list, makes it unique, and drops an empty list.
  * `proposedChange` is the change that the worker proposes, in its words.
+ * `accepted` is the decision of the coordinator, when the submission carries it. Only agent approval mode admits it.
  */
 export interface ProposedDeviation {
   readonly deviationKind: string;
   readonly statement: string;
   readonly affectedTasks?: readonly string[];
   readonly proposedChange?: string;
+  readonly accepted?: { readonly actor: string; readonly rationale: string };
 }
 
 /**
@@ -515,7 +517,7 @@ export interface AdjudicationContext {
   /**
    * The decision for a proposed deviation on the round that decides a held batch.
    * `accepted` admits the deviation, and `rejected` refuses the batch.
-   * It returns undefined for an undecided deviation. The round that proposes the deviations has no `decided` function.
+   * It returns undefined for an undecided deviation. A submission has this function only when it accepts its own deviations.
    * With this function, the loop reads the decision of a deviation before the standing of its tasks.
    */
   readonly decided?: (deviation: ProposedDeviation) => 'accepted' | 'rejected' | undefined;
@@ -1038,8 +1040,8 @@ export function adjudicateSettlement(
     }));
     const standingOf = context.taskStanding;
     const decidedOf = context.decided;
-    if (decidedOf !== undefined) {
-      if (!capsule.contracts.deviationEnvelope.requiresApproval) return;
+    const { requiresApproval } = capsule.contracts.deviationEnvelope;
+    if (decidedOf !== undefined && requiresApproval) {
       const decision = decidedOf(deviation);
       if (decision === undefined) {
         findings.push(deviationAwaitingApproval(deviation, at));
@@ -1050,13 +1052,6 @@ export function adjudicateSettlement(
         findings.push(deviationRejected(deviation, at));
         return;
       }
-      if (standingOf === undefined) return;
-      for (const { taskId, taskAt } of affected) {
-        const standing = standingOf(taskId);
-        if (standing.kind === 'unknown') findings.push(unknownAffectedTask(named, taskId, taskAt, standing.unreadable));
-        if (standing.kind === 'finished') findings.push(namesFinishedTask(named, taskId, taskAt));
-      }
-      return;
     }
     if (standingOf !== undefined) {
       const before = findings.length;
@@ -1078,7 +1073,7 @@ export function adjudicateSettlement(
       }
       if (findings.length !== before) return;
     }
-    if (!capsule.contracts.deviationEnvelope.requiresApproval) return;
+    if (!requiresApproval || decidedOf !== undefined) return;
     findings.push(deviationAwaitingApproval(deviation, at));
   });
 

@@ -145,6 +145,21 @@ describe('settle — the design revision a decision round records', () => {
     expect(bundle.decisions).toEqual(decisions);
   });
 
+  /** A submission that accepts its own material deviation records the revision in the same call. */
+  it('Settle_AMaterialDeviationAcceptedInTheSubmission_RevisesTheDesignInOneCall', async () => {
+    const accepted = { actor: 'agent:coordinator', rationale: RATIONALE };
+    const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: MATERIAL_VERSION, batchId: 'batch-inline-revised',
+      claims: [passingClaim()], deviations: [{ ...MATERIAL, accepted }] }));
+    expect(receipt).toMatchObject({ outcome: 'settled', round: 0, designRevision: { priorDesignVersion: 1, nextDesignVersion: 2 } });
+    const [revision] = await revisions();
+    expect(revision?.data.deviationIds).toEqual([receipt.decisions?.[0]?.deviationId]);
+    const digest = revision?.data.bundleRefs[0]?.digest;
+    if (digest === undefined) throw new Error('the revision row references no bundle');
+    const bundle = decodeSettlementBundle(await store.bundleStore.resolve(digest));
+    expect(bundle.decisions).toEqual(receipt.decisions);
+    expect(bundle.deviations).toEqual([{ ...MATERIAL, accepted }]);
+  });
+
   /**
    * The receipt carries the two versions and the deviation ids of the row. The held receipt carries
    * no revision. The registered output schema declares the field, so it refuses a malformed one.

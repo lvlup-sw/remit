@@ -155,11 +155,12 @@ async function fixture(ids: readonly string[], options: FixtureOptions = {}) {
     const tree = await repo.worktreeFor(id); trees.set(id, tree);
     await repo.commitIn(id, { [`src/${id}.cjs`]: options.source ?? 'module.exports = 1;\n', [`tests/${id}.test.cjs`]: `require('../src/${id}.cjs');\n` });
   }
+  const claimOf = (taskId: string) => ({ taskId, fields: { worktreePath: trees.get(taskId), branch: `task/${taskId}` }, evidence: [] });
   const settle = (claimed: readonly string[], batchId: string, critic?: Record<string, unknown>, capsuleVersion = record.capsuleVersion) => {
     calls.settle += 1;
     return runAsTrustedCaller(stateDir, () => handleSettle({ featureId: stream, capsuleVersion, batchId,
       ...(critic === undefined ? {} : { critic }),
-      ...(claimed.length === 0 ? {} : { claims: claimed.map(taskId => ({ taskId, fields: { worktreePath: trees.get(taskId), branch: `task/${taskId}` }, evidence: [] })) }) },
+      ...(claimed.length === 0 ? {} : { claims: claimed.map(claimOf) }) },
     stateDir, fixtureWiring(stateDir, events), { execute: productionExecuteDeps(ACTION_HANDLERS, 'verb') }));
   };
   const land = async (...landed: string[]) => {
@@ -205,7 +206,7 @@ async function fixture(ids: readonly string[], options: FixtureOptions = {}) {
   const deviationRound = (input: Record<string, unknown>) => runAsTrustedCaller(stateDir, () => handleSettle({
     featureId: stream, capsuleVersion: record.capsuleVersion, batchId: 'deviation', ...input,
   }, stateDir, fixtureWiring(stateDir, events), { execute: productionExecuteDeps(ACTION_HANDLERS, 'verb') }));
-  return { deviationRound, calls, capsule, scope, stream, settle, critic, land, commitOnIntegration, rows, phase, suiteTips, queue, bundleOf, tasks, reprepare, events };
+  return { deviationRound, claimOf, calls, capsule, scope, stream, settle, critic, land, commitOnIntegration, rows, phase, suiteTips, queue, bundleOf, tasks, reprepare, events };
 }
 
 /** The phase rows of the stream that settle appended, in order, as `from->to`. */
@@ -255,6 +256,37 @@ describe('the two-call feature workflow', () => {
     const actor = mode === 'human' ? 'human:reviewer' : 'agent:coordinator';
     expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'rejected', decisions: [{ actor }] });
     expect((await f.rows()).filter(row => row.type === 'deviation.decided')).toMatchObject([{ data: { actor } }]);
+  }, 120000);
+
+  /** Agent mode accepts a deviation in the submission. Human mode refuses that acceptance, and the batch without it is held for the person. */
+  it.each(['agent', 'human'])('handles a deviation accepted in the submission in %s mode', async mode => {
+    const config = JSON.parse(CONFIG);
+    if (mode === 'human') config.verification.approvalMode = mode;
+    const f = await fixture(['alpha'], { config: JSON.stringify(config) });
+    const tip = await f.land('alpha');
+    const deviation = { deviationKind: 'missing-context', statement: 'The plan did not name the port.' };
+    const accepted = { actor: 'agent:coordinator', rationale: 'The change is local.' };
+    const result = await f.deviationRound({ claims: [f.claimOf('alpha')], critic: f.critic(tip),
+      deviations: [{ ...deviation, accepted }] });
+    if (mode === 'human') {
+      expect(result.error?.code).toBe('HUMAN_DECISION_REQUIRED');
+      expect((await f.rows()).filter(row => row.type === 'execution.settled')).toEqual([]);
+      return;
+    }
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled', decisions: [accepted], phaseMove: { to: 'completed' } });
+  }, 120000);
+
+  /** A blocked critic holds the batch, so the acceptance decides nothing. The receipt names no pending deviation, and a new batch proposes again. */
+  it('records no decision when a blocked critic holds an accepted deviation', async () => {
+    const f = await fixture(['alpha']);
+    const tip = await f.land('alpha');
+    const accepted = { actor: 'agent:coordinator', rationale: 'The change is local.' };
+    const held = await f.deviationRound({ claims: [f.claimOf('alpha')], critic: f.critic(tip, { blockedReason: 'No access to the design.' }),
+      deviations: [{ deviationKind: 'missing-context', statement: 'The plan did not name the port.', accepted }] });
+    expect(held.data, JSON.stringify(held)).toMatchObject({ outcome: 'deviation-pending' });
+    expect(held.data).not.toHaveProperty('pendingDeviations');
+    expect(held.data).not.toHaveProperty('decisions');
+    expect((await f.rows()).filter(row => row.type.startsWith('deviation.'))).toEqual([]);
   }, 120000);
 
   it('delegates audit judgments by default and keeps the independent verdict', async () => {

@@ -61,7 +61,9 @@ A claim with one of these three values needs a `reason` of at most 280 character
 
 **A choice inside the delegated freedom goes on the claim as a rationale.** A completed claim can record at most 32 choices, each `{ "delegatedDecision": "<id>", "statement": "<the choice>" }`, with a `statement` of at most 280 characters. For a delegated plan point, include its ID in `decision` and use `implementation-approach` in `delegatedDecision`. Write one entry per point. A rationale changes no gate. An id that the capsule does not list gives the finding `rationale-not-delegated`, and the batch is rejected. A choice outside the delegated decisions is a deviation.
 
-**A deviation says what changes, and for which tasks.** A deviation is `{ deviationKind, statement, affectedTasks?, proposedChange? }`. The worker supplies `proposedChange`. The coordinator fills `affectedTasks`, because only it holds the plan. A batch carries at most sixteen deviations, and one deviation names at most thirty-two tasks. Settlement rejects a deviation that names a finished task (`deviation-names-finished-task`), a task that this batch claims as completed (`deviation-names-claimed-task`) or an unknown task (`deviation-unknown-task`). A worker whose own task rests on a wrong assumption reports the task as `blocked`, and the deviation names that task.
+**A deviation says what changes, and for which tasks.** A deviation is `{ deviationKind, statement, affectedTasks?, proposedChange?, accepted? }`. The worker supplies `proposedChange`. The coordinator fills `affectedTasks`, because only it holds the plan. A batch carries at most sixteen deviations, and one deviation names at most thirty-two tasks. Settlement rejects a deviation that names a finished task (`deviation-names-finished-task`), a task that this batch claims as completed (`deviation-names-claimed-task`) or an unknown task (`deviation-unknown-task`). A worker whose own task rests on a wrong assumption reports the task as `blocked`, and the deviation names that task.
+
+**In agent mode, decide the deviation in the same call.** Review each deviation on the user's behalf before you settle. To accept it, add `"accepted": { "actor": "agent:<coordinator>", "rationale": "<why>" }` to the deviation. Settlement then verifies the batch at once, and no decision round follows. Accept each deviation of the batch, or none. If you do not accept a deviation, correct the work and do not submit it. In human mode, omit `accepted`, because only the person decides (`HUMAN_DECISION_REQUIRED`).
 
 ### Submit the batch
 
@@ -151,7 +153,7 @@ A capped receipt keeps the round, each pending deviation, each decision, the cou
 
 Then settle the corrected request under a **new** `batchId` on the same capsule.
 
-**`deviation-pending`.** A deviation waits for its decision, and settlement verified nothing. `pendingDeviations` names each deviation by its `deviationId`. In agent mode, review each proposal on the user's behalf. Accept or reject each one and record the agent name and rationale. In human mode, ask the person to decide and use `human:<name>` for their decision. Never attribute an agent decision to a person. Then settle the **same** `batchId` with `decisions` only, and no claims:
+**`deviation-pending`.** A deviation with no `accepted` waits for its decision, and settlement verified nothing. `pendingDeviations` names each deviation by its `deviationId`. In agent mode, review each proposal on the user's behalf. Accept or reject each one and record the agent name and rationale. In human mode, ask the person to decide and use `human:<name>` for their decision. Never attribute an agent decision to a person. Then settle the **same** `batchId` with `decisions` only, and no claims:
 
 ```json
 {

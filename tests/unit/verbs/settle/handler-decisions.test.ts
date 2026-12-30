@@ -197,6 +197,59 @@ describe('settle — the decision round', () => {
     expect(await settledRows()).toHaveLength(2);
   });
 
+  /** A submission that accepts its own deviation needs no second round. It leaves the same rows as the two rounds, and a retry replays it. */
+  it('Settle_ADeviationAcceptedInTheSubmission_SettlesInOneCall', async () => {
+    const accepted = { actor: 'agent:coordinator', rationale: RATIONALE };
+    const batch = { featureId: STREAM, capsuleVersion: 7, batchId: 'batch-inline', claims: [passingClaim()], deviations: [{ ...DEVIATION, accepted }] };
+    const receipt = receiptOf(await settle(batch));
+    expect(receipt).toMatchObject({ outcome: 'settled', round: 0, acceptedTasks: ['task-verify'], adjudicated: { decisions: 1 } });
+    expect(receipt.pendingDeviations).toBeUndefined();
+    const [proposed] = await rowsOf('deviation.proposed');
+    const { deviationId } = DeviationProposedData.parse(proposed?.data);
+    expect(deviationId).toBe(deviationIdOf(receipt.capsule, DEVIATION));
+    expect(receipt.decisions).toEqual([{ deviationId, decision: 'accepted', ...accepted }]);
+    const [decided] = await rowsOf('deviation.decided');
+    expect(decided?.data).toMatchObject({ deviationId, batchId: 'batch-inline', decision: 'accepted', ...accepted });
+    expect(await settledRows()).toHaveLength(1);
+
+    expect(receiptOf(await settle(batch))).toEqual(receipt);
+    expect(await rowsOf('deviation.decided')).toHaveLength(1);
+    const other = await settle({ ...batch, deviations: [{ ...DEVIATION, accepted: { ...accepted, rationale: 'another reason' } }] });
+    expect(other.error?.code).toBe('OPERATION_DIGEST_MISMATCH');
+    const late = await decide('batch-inline', [{ deviationId, decision: 'accepted', ...accepted }]);
+    expect(late.error?.code).toBe('BATCH_NOT_HELD');
+  });
+
+  /** An acceptance does not relax a check. A batch that names its own completed task is rejected, and it leaves no proposal and no decision. */
+  it('Settle_AnAcceptedDeviationThatNamesAClaimedTask_IsRejectedWithNoDecisionRow', async () => {
+    await seedPlan();
+    const receipt = receiptOf(await settle({ featureId: STREAM, capsuleVersion: 7, batchId: 'batch-inline-claimed', claims: [passingClaim()],
+      deviations: [{ ...DEVIATION, affectedTasks: ['task-verify'], accepted: { actor: 'agent:coordinator', rationale: RATIONALE } }] }));
+    expect(receipt.outcome).toBe('rejected');
+    expect(receipt.findings.map(finding => finding.kind)).toEqual(['deviation-names-claimed-task']);
+    expect(receipt.decisions).toBeUndefined();
+    expect(await rowsOf('deviation.proposed')).toEqual([]);
+    expect(await rowsOf('deviation.decided')).toEqual([]);
+    expect(await completionRows()).toEqual([]);
+  });
+
+  /** A batch accepts each deviation or none. A malformed acceptance and one deviation with two acceptances are also refused. */
+  it('Settle_APartialOrMalformedAcceptance_IsRefusedWithoutAdjudicating', async () => {
+    const accepted = { actor: 'agent:coordinator', rationale: RATIONALE };
+    const other = { ...DEVIATION, statement: 'the branch was not main' };
+    const cases: readonly (readonly [readonly Record<string, unknown>[], string])[] = [
+      [[{ ...DEVIATION, accepted }, other], 'accepts 1 of 2'],
+      [[{ ...DEVIATION, accepted: { actor: 'agent:coordinator' } }], 'accepted must be'],
+      [[{ ...DEVIATION, accepted }, DEVIATION], 'another acceptance'],
+    ];
+    for (const [deviations, message] of cases) {
+      const refused = await settle({ featureId: STREAM, capsuleVersion: 7, batchId: 'batch-inline-partial', claims: [passingClaim()], deviations });
+      expect(refused.error?.code).toBe('INVALID_INPUT');
+      expect(refused.error?.message).toContain(message);
+    }
+    expect(await settledRows()).toEqual([]);
+  });
+
   it('Settle_ARejectedDecision_RecordsIt_AndRejectsTheBatchWithNothingRun', async () => {
     const held = await hold('batch-refused');
     const decided = receiptOf(await decide('batch-refused', decisionsFor(held, 'rejected')));

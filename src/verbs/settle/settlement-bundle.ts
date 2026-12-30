@@ -47,6 +47,7 @@ const DeviationSchema = z
     statement: z.string().min(1),
     affectedTasks: z.array(z.string().min(1)).optional(),
     proposedChange: z.string().min(1).optional(),
+    accepted: z.object({ actor: z.string().min(1), rationale: z.string().min(1) }).strict().optional(),
   })
   .strict();
 
