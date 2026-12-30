@@ -142,7 +142,7 @@ const ReceiptPhaseMoveSchema = z
       .passthrough(),
   ])
   .describe(
-    'Phase move outcome. Call any next step required by the outcome first (e.g. `settle` with decisions on `deviation-pending`); use `transition` only as a fallback after required calls.',
+    'First make the call that `outcome` needs. Use `transition` only as a fallback.',
   );
 
 /** The call after one outcome, from the rule of the outcome, as the start of a sentence. */
@@ -261,6 +261,7 @@ export const SettlementReceiptData = z
       commits: z.array(z.string()).max(4),
       commitCount: z.number(),
     }).strict().optional(),
+    unplannedFiles: z.object({ fileCount: z.number(), files: z.array(z.string()) }).optional(),
   })
   .passthrough();
 

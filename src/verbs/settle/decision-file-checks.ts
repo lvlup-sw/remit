@@ -112,6 +112,22 @@ async function verifyPerturbations(params: {
   return summary;
 }
 
+/**
+ * The named tasks that need a decision check at the integration tip.
+ * Such a task has a bound check, or an earlier verified decision names its files.
+ * A settlement that ran no such check holds these tasks, because a later batch checks only the tasks that it claims.
+ */
+export function tasksWithDecisionChecks(
+  eventStore: EventStore, capsule: RemitCapsuleV1, streamId: string, taskIds: readonly string[],
+): string[] {
+  return capsule.graph.tasks.filter(({ taskId, taskContext }) => {
+    if (!taskIds.includes(taskId)) return false;
+    if (boundFileChecksOf(capsule, taskId).length > 0 || boundTestgenChecksOf(capsule, taskId).length > 0) return true;
+    const paths = [...(taskContext?.files ?? []), ...(taskContext?.testFiles ?? [])];
+    return paths.length > 0 && earlierCheckedDecisions(eventStore, streamId, paths).length > 0;
+  }).map(({ taskId }) => taskId);
+}
+
 /** Execute all bound decision and requirement checks against the integration tip. */
 export async function decisionFileFailure(
   eventStore: EventStore, capsule: RemitCapsuleV1, streamId: string, operationId: string,

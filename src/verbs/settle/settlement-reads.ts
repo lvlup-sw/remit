@@ -319,6 +319,7 @@ function acceptedTaskIds(inputs: SettlementInputs, verdict: SettlementVerdict): 
 /**
  * The single-agent, verify and document stages that a final verdict judged, in stage order.
  * A verdict whose outcome does not move the phase judges no stage, unless each unresolved entry of a corrective verdict names a stage.
+ * A failed integration tip judges no stage.
  * This is the rule of the phase decision. Thus a refused, held or task-corrective batch sets no stage fact in the workflow-state fold.
  *
  * A single-agent stage holds when its one task is accepted. A verify stage holds when each capsule task is accepted,
@@ -327,7 +328,7 @@ function acceptedTaskIds(inputs: SettlementInputs, verdict: SettlementVerdict): 
  */
 function judgedStagesOf(inputs: SettlementInputs, verdict: SettlementVerdict): SettledStage[] {
   const stageIds = new Set((inputs.capsule.graph.stages ?? []).map(stage => stage.stageId));
-  const stagesOnly = verdict.outcome === 'corrective-capsule' && verdict.unresolved.length > 0
+  const stagesOnly = inputs.integrationFailure === undefined && verdict.outcome === 'corrective-capsule' && verdict.unresolved.length > 0
     && verdict.unresolved.every(entry => stageIds.has(entry.taskId));
   if (!SETTLEMENT_OUTCOME_RULES[verdict.outcome].movesPhase && !stagesOnly) return [];
   const accepted = acceptedTaskIds(inputs, verdict);
@@ -495,7 +496,7 @@ export function judgeSettlement(
       const cited = facts.cited.get(evidenceKey(evidence));
       return cited !== undefined && checkedIntact(cited) === true;
     },
-    ...(inputs.round === 0 ? {} : { decided }),
+    ...(inputs.round === 0 && !deviations.some(deviation => deviation.accepted !== undefined) ? {} : { decided }),
     ...(inputs.critic === undefined ? {} : { critic: inputs.critic }),
     ...(inputs.documents === undefined ? {} : { documents: inputs.documents }),
     supersedingDesignVersion: (taskId) => facts.revisions.get(taskId),
@@ -530,7 +531,7 @@ export function judgeSettlement(
       alreadyComplete: [...ran.alreadyComplete].sort(),
       needsSegment: [],
       needsEvidenceCheck,
-      revising,
+      revising: inputs.round === 0 ? [] : revising,
       ...refused,
     };
   }
@@ -560,7 +561,7 @@ export function judgeSettlement(
     alreadyComplete: [...alreadyComplete].sort(),
     needsSegment,
     needsEvidenceCheck,
-    revising,
+    revising: inputs.round === 0 && !outcomeVerifies(verdict.outcome) ? [] : revising,
     ...refused,
   };
 }

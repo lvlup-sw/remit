@@ -25,7 +25,7 @@ import { runLocalSuite } from '../gates/check-integration-suite.js';
 import { runDrift } from '../gates/contract-drift-handler.js';
 import { runProfiledAnalysis } from '../gates/static-analysis.js';
 import { resolveVerificationPolicy } from '../../workflow/verification-policy-resolver.js';
-import { outsideScope, evaluatePinnedPolicy, unevaluatedPolicy } from './evaluate-policy.js';
+import { outsideScope, evaluatePinnedPolicy, refusedOutside, unevaluatedPolicy, unplannedFilesOf } from './evaluate-policy.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
@@ -90,6 +90,7 @@ import { currentStandingProofs, loadPreparedCustody, recheckPreparedAuthority, s
 import { SettlementReceiptData } from './schemas.js';
 import { resolveWorkflowState } from '../resolve-state.js';
 import {
+  outcomeVerifies,
   adjudicateSettlement,
   type IntegrationFailure,
   type ProposedDeviation,
@@ -149,7 +150,7 @@ import {
   type SettlementVerificationTrace,
 } from './types.js';
 import { HostedAdequacyPending, hostedPendingResult } from '../gates/gate-runner.js';
-import { decisionFileFailure } from './decision-file-checks.js';
+import { decisionFileFailure, tasksWithDecisionChecks } from './decision-file-checks.js';
 import { auditLocations, diagnosticTail } from './diagnostics.js';
 import { integrationAttemptIntact, integrationRefusal, runIntegrationAttempt, unresolvedIntegrationMessage } from './integration-attempts.js';
 import { observeDocumentTrees, observeIntegration, observeIntegrationDiff } from './integration-observation.js';
@@ -235,6 +236,7 @@ function normalDeviation(
   statement: string,
   affectedTasks: readonly string[] | undefined,
   proposedChange: string | undefined,
+  accepted?: ProposedDeviation['accepted'],
 ): ProposedDeviation {
   const affected = [...new Set(affectedTasks ?? [])].sort();
   return {
@@ -242,6 +244,7 @@ function normalDeviation(
     statement,
     ...(affected.length > 0 ? { affectedTasks: affected } : {}),
     ...(proposedChange !== undefined ? { proposedChange } : {}),
+    ...(accepted !== undefined ? { accepted: { actor: accepted.actor, rationale: accepted.rationale } } : {}),
   };
 }
 
@@ -253,6 +256,7 @@ function normalDeviation(
  * The affected tasks and the proposed change are part of the content only when
  * the deviation carries them. A deviation with neither keeps the id that the
  * earlier build gave it, so a batch held by that build is still decided.
+ * The acceptance is not part of the content, because it is the decision and not the proposal.
  */
 export function deviationIdOf(identity: SettledCapsuleIdentity, deviation: ProposedDeviation): string {
   const key = canonicalJson({
@@ -267,11 +271,29 @@ export function deviationIdOf(identity: SettledCapsuleIdentity, deviation: Propo
   return `dev:${createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 24)}`;
 }
 
+/** The decisions that a submission carries on its own deviations. */
+function acceptedInSubmission(
+  identity: SettledCapsuleIdentity,
+  deviations: readonly ProposedDeviation[],
+): SettlementDecision[] {
+  return deviations.flatMap((deviation) => deviation.accepted === undefined ? []
+    : [{ deviationId: deviationIdOf(identity, deviation), decision: 'accepted' as const, ...deviation.accepted }]);
+}
+
 /**
  * What a held batch waits on, as the decision round is asked to answer it. An entry names the
  * affected tasks and never the proposed change, which stays in the settlement bundle.
+ * A deviation that its submission accepted waits on nothing.
  */
 function pendingDeviationsOf(
+  identity: SettledCapsuleIdentity,
+  deviations: readonly ProposedDeviation[],
+): PendingDeviation[] {
+  return proposalsOf(identity, deviations.filter((deviation) => deviation.accepted === undefined));
+}
+
+/** Each deviation as its proposal row and its pending entry name it. */
+function proposalsOf(
   identity: SettledCapsuleIdentity,
   deviations: readonly ProposedDeviation[],
 ): PendingDeviation[] {
@@ -422,7 +444,7 @@ async function authenticatedHeldBatch(ctx: DispatchContext, streamId: string, id
     && canonicalJson(bundle.adjudicated) === canonicalJson(receipt.adjudicated)
     && (bundle.decisions === undefined || bundle.decisions.length === 0), 'the original custody differs from its receipt');
   const claims = bundle.claims.map(claimOfTrace);
-  const deviations = bundle.deviations.map(held => normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange));
+  const deviations = bundle.deviations.map(held => normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange, held.accepted));
   const critic = bundle.criticClaim === undefined ? undefined : criticOfTrace(bundle.criticClaim);
   const documents = bundle.documentClaims === undefined ? undefined : documentsOfTraces(bundle.documentClaims);
   const taskSlice = bundle.taskSlice;
@@ -485,7 +507,7 @@ async function heldBatch(
     kind: 'held',
     claims: bundle.claims.map(claimOfTrace),
     deviations: bundle.deviations.map((held) =>
-      normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange),
+      normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange, held.accepted),
     ),
     ...(bundle.criticClaim === undefined ? {} : { critic: criticOfTrace(bundle.criticClaim) }),
     ...(bundle.documentClaims === undefined ? {} : { documents: documentsOfTraces(bundle.documentClaims) }),
@@ -1004,21 +1026,31 @@ function readAffectedTasks(raw: unknown, at: string): string[] | string {
   return taskIds;
 }
 
+/** The acceptance that one deviation carries, undefined when it carries none, or null when it is malformed. */
+function readAcceptance(raw: unknown): ProposedDeviation['accepted'] | null {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) return null;
+  const actor = readString(raw, 'actor');
+  const rationale = readString(raw, 'rationale');
+  return actor === undefined || rationale === undefined ? null : { actor, rationale };
+}
+
 /**
  * Deviations as the request carries them, refused as a whole if any is malformed. The request is
  * bounded here as in the registered schema. Each deviation is read into its normal form, and
- * identical deviations of one batch are one deviation.
+ * identical deviations of one batch are one deviation. A batch accepts each of its deviations or none,
+ * because a held batch waits on every deviation that it proposes.
  */
 function readDeviations(raw: unknown): ProposedDeviation[] | string {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
-    return 'deviations must be an array of { deviationKind, statement, affectedTasks?, proposedChange? }';
+    return 'deviations must be an array of { deviationKind, statement, affectedTasks?, proposedChange?, accepted? }';
   }
   if (raw.length > MAX_DEVIATIONS_PER_BATCH) {
     return `deviations carries ${raw.length} entries, and a batch carries at most ${MAX_DEVIATIONS_PER_BATCH}`;
   }
   const deviations: ProposedDeviation[] = [];
-  const read = new Set<string>();
+  const read = new Map<string, ProposedDeviation>();
   for (const [i, entry] of raw.entries()) {
     if (!isRecord(entry)) return `deviations[${i}] must be an object`;
     const deviationKind = readString(entry, 'deviationKind');
@@ -1032,11 +1064,21 @@ function readDeviations(raw: unknown): ProposedDeviation[] | string {
     if (proposedChange !== undefined && (typeof proposedChange !== 'string' || proposedChange.length === 0)) {
       return `deviations[${i}].proposedChange must be text that is not empty`;
     }
-    const deviation = normalDeviation(deviationKind, statement, affectedTasks, proposedChange);
-    const content = canonicalJson(deviation);
-    if (read.has(content)) continue;
-    read.add(content);
+    const accepted = readAcceptance(entry.accepted);
+    if (accepted === null) return `deviations[${i}].accepted must be { actor, rationale }`;
+    const content = canonicalJson(normalDeviation(deviationKind, statement, affectedTasks, proposedChange));
+    const deviation = normalDeviation(deviationKind, statement, affectedTasks, proposedChange, accepted);
+    const earlier = read.get(content);
+    if (earlier !== undefined && canonicalJson(earlier) !== canonicalJson(deviation)) {
+      return `deviations[${i}] repeats an earlier deviation with another acceptance`;
+    }
+    if (earlier !== undefined) continue;
+    read.set(content, deviation);
     deviations.push(deviation);
+  }
+  const undecided = deviations.filter((deviation) => deviation.accepted === undefined).length;
+  if (undecided > 0 && undecided < deviations.length) {
+    return `deviations accepts ${deviations.length - undecided} of ${deviations.length} entries. Give 'accepted' on each deviation of the batch, or on none`;
   }
   return deviations;
 }
@@ -1159,6 +1201,8 @@ interface SettlementCall {
   readonly executor?: SettlementExecutor;
   /** The trailer gap that does not block. The receipt names it and the verdict stays. */
   trailerAdvisory?: TrailerAdvisory;
+  /** The changed files at the integration tip that no task plans. The receipt names them and the verdict stays. */
+  unplannedFiles?: SettlementReceipt['unplannedFiles'] | undefined;
   inherited?: string | undefined;
   flaky?: string | undefined;
 }
@@ -1693,6 +1737,7 @@ async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
   call.integration = undefined;
   call.integrationRun = undefined;
   call.checkedDecisions = undefined;
+  call.unplannedFiles = undefined;
   const first = await readAndJudge(call);
   if (first.judgement.revising.length > 0) checkRevisionRowsFold(first.rows);
   let judgement = first.judgement;
@@ -1780,7 +1825,7 @@ async function auditPreflight(call: SettlementCall, gitPath: string, tip: string
   const { capsule, critic } = call.inputs;
   const { scope, integration, invariantPolicy, invariantPolicyApproval } = capsule.settlementContract;
   if (!critic || critic.blockedReason !== undefined || !scope || !integration || !invariantPolicy) return;
-  const blocking = invariantPolicy.rules.filter(rule => rule.effect === 'blocking' && rule.enforcement.mode === 'audit');
+  const blocking = [...invariantPolicy.rules, ...(invariantPolicy.unplannedRules ?? [])].filter(rule => rule.effect === 'blocking' && rule.enforcement.mode === 'audit');
   const stage = criticStageOf(capsule, critic.stageId);
   const { baseCommit } = singleBaseCommit(capsule);
   if (!blocking.length || !stage || !baseCommit) return;
@@ -1806,16 +1851,21 @@ async function auditPreflight(call: SettlementCall, gitPath: string, tip: string
   } };
 }
 
+/**
+ * Refuses changed files that no task plans, when the policy is scoped, and an unplanned change to a pinned catalog in every mode.
+ * An unscoped policy lets the other files through. The receipt then names them, and each invariant that covers them applies.
+ */
 async function checkScope(call: SettlementCall, gitPath: string, tip: string): Promise<ToolResult | undefined> {
   const capsule = call.inputs.capsule;
-  const { integration, scope } = capsule.settlementContract;
+  const { integration, scope, invariantPolicy } = capsule.settlementContract;
   if (!scope || !integration) return undefined;
   const { baseCommit } = singleBaseCommit(capsule);
-  if (baseCommit && capsule.settlementContract.invariantPolicy?.scoped) {
+  if (baseCommit && invariantPolicy !== undefined
+    && (invariantPolicy.scoped || invariantPolicy.rules.concat(invariantPolicy.unplannedRules ?? []).some(rule => rule.source.kind === 'catalog'))) {
     const observer = await createGitObserver(gitPath);
     const names = await observer.nameStatus({ ...scope, branch: integration.ref }, baseCommit, tip);
     if (names.kind !== 'observed') return integrationRefusal(names.reason);
-    const outside = new Set(outsideScope(capsule, names.value));
+    const outside = new Set(refusedOutside(invariantPolicy, outsideScope(capsule, names.value)));
     const tasks: Record<string, string[]> = Object.create(null);
     for (const [taskId, claim] of call.inputs.observations ?? []) {
       const tree = claim.observed;
@@ -1823,7 +1873,7 @@ async function checkScope(call: SettlementCall, gitPath: string, tip: string): P
       const task = await observer.nameStatus({ checkout: tree.toplevel, repository: scope.repository, branch: 'refs/heads/' + tree.branch },
         baseCommit, tree.head);
       if (task.kind !== 'observed') return integrationRefusal(task.reason);
-      const paths = outsideScope(capsule, task.value);
+      const paths = refusedOutside(invariantPolicy, outsideScope(capsule, task.value));
       if (paths.length) tasks[taskId] = paths;
       for (const file of paths) outside.add(file);
     }
@@ -1832,13 +1882,20 @@ async function checkScope(call: SettlementCall, gitPath: string, tip: string): P
   return undefined;
 }
 
+/** The heads that the integration tip must contain, and the head of each task that the judgement accepts. */
+interface AcceptedHeads {
+  readonly heads: string[];
+  readonly byTask: ReadonlyMap<string, string>;
+}
+
 /**
  * The sorted unique heads that the integration tip must contain: each accepted-standing task of the capsule graph and each task that this judgement accepts.
  * It returns undefined when an accepted task has no exact head, so the gate fails closed.
  */
-function integrationHeads(call: SettlementCall, judgement: SettlementJudgement): string[] | undefined {
+function integrationHeads(call: SettlementCall, judgement: SettlementJudgement): AcceptedHeads | undefined {
   const graph = new Set(call.inputs.capsule.graph.tasks.map(task => task.taskId));
   const heads = new Set<string>();
+  const byTask = new Map<string, string>();
   for (const [taskId, proof] of call.inputs.acceptedStanding ?? []) if (graph.has(taskId)) heads.add(proof.headCommit);
   for (const taskId of judgement.verdict.acceptedTasks) {
     const run = call.runs.get(taskId);
@@ -1846,8 +1903,9 @@ function integrationHeads(call: SettlementCall, judgement: SettlementJudgement):
       ? run.coordinate?.observedHeadCommit : call.inputs.acceptedStanding?.get(taskId)?.headCommit;
     if (head === undefined) return undefined;
     heads.add(head);
+    byTask.set(taskId, head);
   }
-  return [...heads].sort();
+  return { heads: [...heads].sort(), byTask };
 }
 
 /** The outcome of the integration gate: the refusal of the call, or the judgement with the integration result of the captured tip. */
@@ -1877,6 +1935,7 @@ function singleBaseCommit(capsule: RemitCapsuleV1): { readonly baseCommit?: stri
  * Judge the integration tip of an adjudication that accepts at least one task or carries a critic claim.
  * More than 64 heads refuse before any read. Then the gate observes the tip of the pinned ref and the ancestry of each accepted head.
  * An unmerged head or an unresolved suite gives the failure from that observation, with no suite run and no binding.
+ * A failure holds only the tasks with an unmerged head and the tasks whose decision checks did not pass at the tip.
  * A resolved suite runs one integration attempt for the same tip in the local executor.
  *
  * Only the terminal observation of the attempt gives a verdict. Right before the commit, the gate observes the tip and the heads again and reads the binding again.
@@ -1896,8 +1955,9 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
   if (gitPath === undefined) {
     return { kind: 'refused', result: integrationRefusal('No usable Git executable observes the integration ref. Nothing was recorded.') };
   }
-  const heads = integrationHeads(call, judgement);
-  if (heads === undefined) return { kind: 'refused', result: integrationRefusal('An accepted task has no exact head for the integration gate. Nothing was recorded.') };
+  const acceptedHeads = integrationHeads(call, judgement);
+  if (acceptedHeads === undefined) return { kind: 'refused', result: integrationRefusal('An accepted task has no exact head for the integration gate. Nothing was recorded.') };
+  const { heads, byTask } = acceptedHeads;
   if (heads.length > 64) {
     return { kind: 'refused', result: integrationRefusal(`The integration subject binds at most 64 accepted heads, and this batch has ${heads.length}. Nothing was recorded.`) };
   }
@@ -1914,13 +1974,17 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
     call.flaky = undefined;
     let failure: IntegrationFailure | undefined;
     let checkedDecisions: SettlementCall['checkedDecisions'];
+    const claimed = judgement.verdict.acceptedTasks;
+    const unchecked = (): string[] => tasksWithDecisionChecks(call.ctx.eventStore, capsule, call.streamId, claimed);
     let bound: { readonly attemptId: string; readonly request: string; readonly evidenceDigest: string } | undefined;
     let stopped: ToolResult | undefined;
     const suite = (async () => {
       if (first.unmerged.length > 0) {
-        failure = { ref, message: `the tip ${first.tip} does not contain the accepted head(s) ${first.unmerged.join(', ')}` };
+        const missing = new Set(first.unmerged);
+        failure = { ref, message: `the tip ${first.tip} does not contain the accepted head(s) ${first.unmerged.join(', ')}`,
+          heldTasks: [...new Set([...claimed.filter(taskId => missing.has(byTask.get(taskId) ?? '')), ...unchecked()])] };
       } else if (verificationProfile.integration.command.state !== 'resolved') {
-        failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile) };
+        failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile), heldTasks: unchecked() };
       } else {
         const { outcome, binding, run } = await runIntegrationAttempt({ eventStore: call.ctx.eventStore, bundles, streamId: call.streamId,
           outerOperationId: call.operationId, ref, tip: first.tip, heads, preparedDigest: capsuleDigest(capsule), capsuleVersion: capsule.identity.capsuleVersion, scope, profile: verificationProfile,
@@ -1945,7 +2009,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
             const run = call.runs.get(taskId);
             return run?.kind === 'ran' ? run.coordinate : call.inputs.acceptedStanding?.get(taskId)?.coordinate;
           });
-        if (typeof problem === 'string') failure = { ref, message: problem };
+        if (typeof problem === 'string') failure = { ref, message: problem, heldTasks: [...claimed] };
         else checkedDecisions = problem;
       }
       return bound && { passed: failure === undefined, digest: bound.evidenceDigest };
@@ -1985,7 +2049,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       call.integrationMoved = true;
       continue;
     }
-    call.checkedDecisions = failure === undefined ? checkedDecisions : undefined;
+    call.checkedDecisions = checkedDecisions;
     call.integration = { ref, tip: final.tip, observedAt: final.observedAt,
       ...(bound === undefined ? {} : { attemptBinding: bound.attemptId, suiteEvidenceDigest: bound.evidenceDigest }) };
 
@@ -2004,6 +2068,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       }
     }
 
+    call.unplannedFiles = await unplannedFilesOf(capsule, gitPath, scope, ref, singleBaseCommit(capsule).baseCommit, final.tip);
     if (failure !== undefined) call.inputs = { ...call.inputs, integrationFailure: failure };
     return { kind: 'judged', judgement: (await readAndJudge(call)).judgement };
   }
@@ -2074,8 +2139,12 @@ function judgedStageSteps(call: SettlementCall, judgement: SettlementJudgement):
   return judged;
 }
 
-/** True when each unresolved entry of a corrective judgement names a stage of the capsule, so each task is accepted. */
+/**
+ * True when each unresolved entry of a corrective judgement names a stage of the capsule, so each task is accepted.
+ * A failed integration tip gives false, so a red suite keeps the phase.
+ */
 function onlyStagesUnresolved(call: SettlementCall, outcome: SettlementOutcome, judgement: SettlementJudgement): boolean {
+  if (call.inputs.integrationFailure !== undefined) return false;
   if (outcome !== 'corrective-capsule' || judgement.verdict.unresolved.length === 0) return false;
   const stages = new Set((call.inputs.capsule.graph.stages ?? []).map(stage => stage.stageId));
   return judgement.verdict.unresolved.every(entry => stages.has(entry.taskId));
@@ -2239,10 +2308,10 @@ async function commitJudgement(
   call: SettlementCall,
   judgement: SettlementJudgement,
 ): Promise<ToolResult> {
-  const { ctx, deps, streamId, identity, operationId, requestDigest, batchLabel, decisions, reads, runs, inputs } =
-    call;
+  const { ctx, deps, streamId, identity, operationId, requestDigest, batchLabel, reads, runs, inputs } = call;
   const { claims, deviations, round } = inputs;
   const deciding = round === DECISION_ROUND;
+  const decisions = deciding || outcomeVerifies(judgement.verdict.outcome) ? call.decisions : [];
   const key = judgementKey(judgement);
   const { verdict, traces } = judgement;
 
@@ -2274,6 +2343,7 @@ async function commitJudgement(
       statement: deviation.statement,
       ...(deviation.affectedTasks !== undefined ? { affectedTasks: [...deviation.affectedTasks] } : {}),
       ...(deviation.proposedChange !== undefined ? { proposedChange: deviation.proposedChange } : {}),
+      ...(deviation.accepted !== undefined ? { accepted: deviation.accepted } : {}),
     })),
     decisions: [...decisions],
     ...(round > 0 ? { round } : {}),
@@ -2288,6 +2358,7 @@ async function commitJudgement(
     ...(judgedStages === undefined ? {} : { judgedStages }),
     ...(call.executor === undefined ? {} : { executor: call.executor }),
     ...(inputs.taskSlice === undefined ? {} : { taskSlice: [...inputs.taskSlice] }),
+    ...(call.unplannedFiles === undefined ? {} : { unplannedFiles: { ...call.unplannedFiles, files: [...call.unplannedFiles.files] } }),
     settledAt,
   });
 
@@ -2347,7 +2418,8 @@ async function commitJudgement(
         capsuleVersion: identity.capsuleVersion,
         batchId: identity.batchId,
       };
-      const proposals = pending.map((proposal) =>
+      const proposed = !deciding && decisions.length > 0 ? proposalsOf(identity, deviations) : pending;
+      const proposals = proposed.map((proposal) =>
         stampFromAmbient({
           type: DEVIATION_PROPOSED_TYPE,
           data: DeviationProposedData.parse({
@@ -2478,6 +2550,7 @@ async function commitJudgement(
                 ...(call.inherited ? { inherited: call.inherited } : {}),
                 ...(call.flaky ? { flaky: call.flaky } : {}),
                 ...(call.trailerAdvisory === undefined ? {} : { trailerGap: call.trailerAdvisory }),
+                ...(call.unplannedFiles === undefined ? {} : { unplannedFiles: call.unplannedFiles }),
                 adjudicated: verdict.adjudicated,
                 requestDigest,
                 tailSequence: snapshot.version + events.length,
@@ -2486,7 +2559,7 @@ async function commitJudgement(
                 ...(invariantResults === undefined ? {} : { invariantResults }),
                 bundleRefs: [ref],
                 ...(pending.length > 0 ? { pendingDeviations: pending } : {}),
-                ...(deciding ? { decisions } : {}),
+                ...(decisions.length > 0 ? { decisions } : {}),
                 ...(revision !== undefined ? { designRevision: revision.receipt } : {}),
                 ...(settledCritic === undefined ? {} : { critic: settledCritic }),
                 ...(settledBoundary === undefined ? {} : { boundary: settledBoundary }),
@@ -2789,6 +2862,9 @@ export async function handleSettle(
         decisions.some(decision => !/^human:\S/.test(decision.actor)))) {
     return refused('HUMAN_DECISION_REQUIRED', 'Human approval mode requires a local operator and a human:<name> actor for each decision.');
   }
+  if (invariantPolicy?.approvalMode === 'human' && submittedDeviations.some(deviation => deviation.accepted !== undefined)) {
+    return refused('HUMAN_DECISION_REQUIRED', "Human approval mode takes no 'accepted' on a submitted deviation. Submit the batch without it, then let the person decide with decisions.");
+  }
   const expectsPolicy = capsule.graph.stages?.some(stage => stage.kind === 'critic' && stage.reviewContext.invariantIds.length > 0);
   if ((expectsPolicy && invariantPolicy === undefined)
       || (invariantPolicy !== undefined && invariantPolicy.rules.length > 0 && invariantPolicyApproval === undefined)) {
@@ -2879,7 +2955,8 @@ export async function handleSettle(
         );
       }
     }
-    const decidedOf = new Map(decisions.map((decision) => [decision.deviationId, decision.decision]));
+    const applied = deciding ? decisions : acceptedInSubmission(identity, deviations);
+    const decidedOf = new Map(applied.map((decision) => [decision.deviationId, decision.decision]));
     const decided = (deviation: ProposedDeviation): 'accepted' | 'rejected' | undefined =>
       decidedOf.get(deviationIdOf(identity, deviation));
 
@@ -2922,7 +2999,7 @@ export async function handleSettle(
       operationId,
       requestDigest,
       batchLabel,
-      decisions,
+      decisions: applied,
       verificationTerms,
       reads,
       runs: new Map(),

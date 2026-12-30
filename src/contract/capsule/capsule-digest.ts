@@ -125,7 +125,9 @@ export function changedTasksBetweenMerkle(base: CapsuleMerkle, next: CapsuleMerk
 
 /** Source bytes remain in custody. Only evaluation terms enter a policy approval. */
 export function policyApproval(policy: import('./invariant-policy.js').CapsuleInvariantPolicy): string {
-  return contentDigest({ ...policy, rules: policy.rules.map(({ source, paths, ...rule }) => ({
+  const terms = (rules: typeof policy.rules) => rules.map(({ source, paths, ...rule }) => ({
     ...rule, source: source.kind, paths: [...paths].sort(),
-  })) });
+  }));
+  return contentDigest({ ...policy, rules: terms(policy.rules),
+    ...(policy.unplannedRules === undefined ? {} : { unplannedRules: terms(policy.unplannedRules) }) });
 }

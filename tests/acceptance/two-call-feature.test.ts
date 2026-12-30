@@ -10,7 +10,7 @@
 import { contentDigest } from '../../src/contract/capsule/capsule-digest.js';
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemitCapsuleV1Schema, type RemitCapsuleV1 } from '../../src/contract/capsule/remit-capsule.js';
@@ -155,11 +155,12 @@ async function fixture(ids: readonly string[], options: FixtureOptions = {}) {
     const tree = await repo.worktreeFor(id); trees.set(id, tree);
     await repo.commitIn(id, { [`src/${id}.cjs`]: options.source ?? 'module.exports = 1;\n', [`tests/${id}.test.cjs`]: `require('../src/${id}.cjs');\n` });
   }
+  const claimOf = (taskId: string) => ({ taskId, fields: { worktreePath: trees.get(taskId), branch: `task/${taskId}` }, evidence: [] });
   const settle = (claimed: readonly string[], batchId: string, critic?: Record<string, unknown>, capsuleVersion = record.capsuleVersion) => {
     calls.settle += 1;
     return runAsTrustedCaller(stateDir, () => handleSettle({ featureId: stream, capsuleVersion, batchId,
       ...(critic === undefined ? {} : { critic }),
-      ...(claimed.length === 0 ? {} : { claims: claimed.map(taskId => ({ taskId, fields: { worktreePath: trees.get(taskId), branch: `task/${taskId}` }, evidence: [] })) }) },
+      ...(claimed.length === 0 ? {} : { claims: claimed.map(claimOf) }) },
     stateDir, fixtureWiring(stateDir, events), { execute: productionExecuteDeps(ACTION_HANDLERS, 'verb') }));
   };
   const land = async (...landed: string[]) => {
@@ -205,7 +206,7 @@ async function fixture(ids: readonly string[], options: FixtureOptions = {}) {
   const deviationRound = (input: Record<string, unknown>) => runAsTrustedCaller(stateDir, () => handleSettle({
     featureId: stream, capsuleVersion: record.capsuleVersion, batchId: 'deviation', ...input,
   }, stateDir, fixtureWiring(stateDir, events), { execute: productionExecuteDeps(ACTION_HANDLERS, 'verb') }));
-  return { deviationRound, calls, capsule, scope, stream, settle, critic, land, commitOnIntegration, rows, phase, suiteTips, queue, bundleOf, tasks, reprepare, events };
+  return { deviationRound, claimOf, calls, capsule, scope, stream, settle, critic, land, commitOnIntegration, rows, phase, suiteTips, queue, bundleOf, tasks, reprepare, events };
 }
 
 /** The phase rows of the stream that settle appended, in order, as `from->to`. */
@@ -257,6 +258,37 @@ describe('the two-call feature workflow', () => {
     expect((await f.rows()).filter(row => row.type === 'deviation.decided')).toMatchObject([{ data: { actor } }]);
   }, 120000);
 
+  /** Agent mode accepts a deviation in the submission. Human mode refuses that acceptance, and the batch without it is held for the person. */
+  it.each(['agent', 'human'])('handles a deviation accepted in the submission in %s mode', async mode => {
+    const config = JSON.parse(CONFIG);
+    if (mode === 'human') config.verification.approvalMode = mode;
+    const f = await fixture(['alpha'], { config: JSON.stringify(config) });
+    const tip = await f.land('alpha');
+    const deviation = { deviationKind: 'missing-context', statement: 'The plan did not name the port.' };
+    const accepted = { actor: 'agent:coordinator', rationale: 'The change is local.' };
+    const result = await f.deviationRound({ claims: [f.claimOf('alpha')], critic: f.critic(tip),
+      deviations: [{ ...deviation, accepted }] });
+    if (mode === 'human') {
+      expect(result.error?.code).toBe('HUMAN_DECISION_REQUIRED');
+      expect((await f.rows()).filter(row => row.type === 'execution.settled')).toEqual([]);
+      return;
+    }
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled', decisions: [accepted], phaseMove: { to: 'completed' } });
+  }, 120000);
+
+  /** A blocked critic holds the batch, so the acceptance decides nothing. The receipt names no pending deviation, and a new batch proposes again. */
+  it('records no decision when a blocked critic holds an accepted deviation', async () => {
+    const f = await fixture(['alpha']);
+    const tip = await f.land('alpha');
+    const accepted = { actor: 'agent:coordinator', rationale: 'The change is local.' };
+    const held = await f.deviationRound({ claims: [f.claimOf('alpha')], critic: f.critic(tip, { blockedReason: 'No access to the design.' }),
+      deviations: [{ deviationKind: 'missing-context', statement: 'The plan did not name the port.', accepted }] });
+    expect(held.data, JSON.stringify(held)).toMatchObject({ outcome: 'deviation-pending' });
+    expect(held.data).not.toHaveProperty('pendingDeviations');
+    expect(held.data).not.toHaveProperty('decisions');
+    expect((await f.rows()).filter(row => row.type.startsWith('deviation.'))).toEqual([]);
+  }, 120000);
+
   it('delegates audit judgments by default and keeps the independent verdict', async () => {
     const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-AUDIT', 'audit') },
       config: catalogConfig() });
@@ -299,7 +331,8 @@ describe('the two-call feature workflow', () => {
     expect(result.success, JSON.stringify(result)).toBe(true);
   }, 120000);
 
-  it('keeps a sibling merge outside feature scope and checks every new feature path before suites', async () => {
+  /** A merge of a sibling branch adds no unplanned file, because the sibling is not work of the feature. */
+  it('keeps a sibling merge outside feature scope', async () => {
     const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
     await git(f.scope.checkout, 'checkout', '-b', 'sibling');
     await f.commitOnIntegration('sibling.txt');
@@ -309,7 +342,63 @@ describe('the two-call feature workflow', () => {
     const tip = await git(f.scope.checkout, 'rev-parse', 'HEAD');
     const result = await f.settle(['alpha'], 'merge', f.critic(tip));
     expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
-    const g = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
+    expect(result.data).not.toHaveProperty('unplannedFiles');
+  }, 120000);
+
+  /** Agent mode records the files that no task plans, and the workflow completes. */
+  it('records files outside the plan and completes the workflow', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
+    await f.land('alpha');
+    await f.commitOnIntegration('extra-a');
+    const tip = await f.commitOnIntegration('extra-b');
+    const result = await f.settle(['alpha'], 'extra', f.critic(tip));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled',
+      unplannedFiles: { fileCount: 2, files: ['extra-a', 'extra-b'] }, phaseMove: { kind: 'moved', to: 'completed' } });
+    expect(await f.phase()).toBe('completed');
+  }, 120000);
+
+  /**
+   * A catalog rule that covers no planned file stays out of the review context, and it still judges work outside the plan.
+   * A file that breaks it blocks the critic stage. A file that keeps it does not.
+   */
+  it('applies a blocking invariant to files outside the plan', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-DB', 'check', 'src/db/**') }, config: catalogConfig() });
+    const policy = f.capsule.settlementContract.invariantPolicy;
+    expect(policy?.scoped).toBe(false);
+    expect(policy?.rules.map(rule => rule.id)).not.toContain('TEAM-DB');
+    expect(policy?.unplannedRules?.map(rule => rule.id)).toEqual(['TEAM-DB']);
+    await f.land('alpha');
+    await mkdir(join(f.scope.checkout, 'src/db'), { recursive: true });
+    const broken = await f.commitOnIntegration('src/db/schema.sql', 'FORBIDDEN\n');
+    const blocked = await f.settle(['alpha'], 'broken', f.critic(broken));
+    expect(blocked.data, JSON.stringify(blocked)).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha'],
+      unresolved: [{ taskId: 'review', cause: 'critic-needs-fixes' }], unplannedFiles: { fileCount: 1, files: ['src/db/schema.sql'] } });
+    expect(JSON.stringify(blocked.data)).toContain('TEAM-DB failed');
+    const kept = await f.commitOnIntegration('src/db/schema.sql', 'allowed\n');
+    const settled = await f.settle([], 'kept', f.critic(kept));
+    expect(settled.data, JSON.stringify(settled)).toMatchObject({ outcome: 'settled', phaseMove: { kind: 'moved', to: 'completed' } });
+  }, 180000);
+
+  /** An audit rule that the plan did not reach needs a judgment, and the refusal gives the critic its rubric before any suite runs. */
+  it('asks for an audit judgment when files outside the plan reach the rule', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-DB', 'audit', 'src/db/**') }, config: catalogConfig() });
+    await f.land('alpha');
+    await mkdir(join(f.scope.checkout, 'src/db'), { recursive: true });
+    const tip = await f.commitOnIntegration('src/db/schema.sql', 'table users\n');
+    const asked = await f.settle(['alpha'], 'audit', f.critic(tip));
+    expect(asked.error).toMatchObject({ code: 'AUDIT_EVIDENCE_REQUIRED', expectedShape: { ruleIds: ['TEAM-DB'] } });
+    expect(asked.error?.message).toContain('Rubric: Verify the change matches the approved design.');
+    expect(await f.suiteTips()).toEqual([]);
+    const results = [{ id: 'TEAM-DB', verdict: 'satisfied', quote: '+table users' }];
+    const settled = await f.settle(['alpha'], 'audit', f.critic(tip, { invariantAudit: { results } }));
+    expect(settled.data, JSON.stringify(settled)).toMatchObject({ outcome: 'settled', phaseMove: { kind: 'moved', to: 'completed' } });
+  }, 180000);
+
+  /** Human mode refuses files that no task plans before any suite runs. */
+  it('refuses files outside the plan in human mode before suites', async () => {
+    const config = JSON.parse(catalogConfig());
+    config.verification.approvalMode = 'human';
+    const g = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: JSON.stringify(config) });
     await g.land('alpha');
     await g.commitOnIntegration('extra-a');
     const outside = await g.commitOnIntegration('extra-b');
@@ -653,13 +742,17 @@ describe('the two-call feature workflow', () => {
     expect(await f.phase()).toBe('completed');
   }, 180000);
 
-  /** A task head that the tip does not contain, and a red suite, each leave the boundary unreached and the tasks unaccepted. */
+  /**
+   * A task head that the tip does not contain keeps that task unresolved, and its merged sibling stays accepted.
+   * A red suite holds no task. Each case leaves the boundary unreached and keeps the phase.
+   */
   it('TwoCallFeature_MissingHeadOrRedSuite_ReachesNoBoundary', async () => {
     const f = await fixture(['alpha', 'beta']);
     const tip = await f.land('alpha');
     const missing = await f.settle(['alpha', 'beta'], 'missing', f.critic(tip));
     expect(missing.success, JSON.stringify(missing)).toBe(true);
-    expect(missing.data).toMatchObject({ outcome: 'corrective-capsule' });
+    expect(missing.data).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha'],
+      unresolved: [{ taskId: 'beta', cause: 'verification-failed' }, { taskId: 'review' }] });
     expect(missing.data).not.toHaveProperty('boundary');
     expect(await f.phase()).toBe('delegate');
 
@@ -668,12 +761,56 @@ describe('the two-call feature workflow', () => {
     const red = await g.commitOnIntegration('FAIL');
     const failed = await g.settle(['alpha'], 'red', g.critic(red));
     expect(failed.success, JSON.stringify(failed)).toBe(true);
-    expect(failed.data).toMatchObject({ acceptedTasks: [], findings: [{ kind: 'verification-failed', subject: 'alpha' },
-      { kind: 'critic-integration-failed', subject: 'review' }] });
+    expect(failed.data).toMatchObject({ acceptedTasks: ['alpha'],
+      findings: [{ kind: 'critic-integration-failed', subject: 'review' }] });
     expect(failed.data).not.toHaveProperty('boundary');
     expect(failed.data).not.toHaveProperty('critic');
     expect(await g.phase()).toBe('delegate');
     expect(foldWorkflowState(await g.rows()).reviews).not.toHaveProperty('review');
+  }, 240000);
+
+  /**
+   * A red suite gives one finding for the batch, against the boundary stage, and no task fails.
+   * After the fix lands, a critic-only batch completes the workflow with no new claim and no new task segment.
+   */
+  it('TwoCallFeature_RedSuiteThenFix_KeepsTheAcceptedTasks', async () => {
+    const f = await fixture(['alpha', 'beta']);
+    await f.land('alpha');
+    await f.land('beta');
+    await f.commitOnIntegration('FAIL');
+    const red = await f.settle(['alpha', 'beta'], 'red');
+    expect(red.success, JSON.stringify(red)).toBe(true);
+    expect(red.data).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha', 'beta'],
+      unresolved: [{ taskId: 'synthesize', cause: 'integration-failed' }],
+      findings: [{ kind: 'integration-failed', subject: 'synthesize' }], phaseMove: { kind: 'not-decided' } });
+    expect(red.data).not.toHaveProperty('boundary');
+    expect(await f.phase()).toBe('delegate');
+    const rows = await f.rows();
+    expect(rows.filter(row => row.type === 'task.failed')).toEqual([]);
+
+    await git(f.scope.checkout, 'rm', '-q', 'FAIL');
+    await git(f.scope.checkout, 'commit', '-qm', 'fix the suite');
+    const tip = (await git(f.scope.checkout, 'rev-parse', 'HEAD')).trim();
+    const fixed = await f.settle([], 'fixed', f.critic(tip));
+    expect(fixed.success, JSON.stringify(fixed)).toBe(true);
+    expect(fixed.data).toMatchObject({ outcome: 'settled', critic: { verdict: 'APPROVED', tip }, boundary: { tip },
+      phaseMove: { kind: 'moved', from: 'delegate', to: 'completed' } });
+    expect(await f.phase()).toBe('completed');
+  }, 240000);
+
+  /** An accepted task with a red suite completes the workflow after the fix when a new batch claims that task again. */
+  it('TwoCallFeature_RedSuiteThenFix_AcceptsTheSameClaimAsComplete', async () => {
+    const f = await fixture(['alpha']);
+    await f.land('alpha');
+    await f.commitOnIntegration('FAIL');
+    const red = await f.settle(['alpha'], 'red');
+    expect(red.data).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha'] });
+    await git(f.scope.checkout, 'rm', '-q', 'FAIL');
+    await git(f.scope.checkout, 'commit', '-qm', 'fix the suite');
+    const again = await f.settle(['alpha'], 'again');
+    expect(again.success, JSON.stringify(again)).toBe(true);
+    expect(again.data).toMatchObject({ outcome: 'settled', acceptedTasks: ['alpha'], phaseMove: { kind: 'moved', from: 'delegate', to: 'review' },
+      verification: [{ taskId: 'alpha', outcome: 'already-complete' }] });
   }, 240000);
 
   /**

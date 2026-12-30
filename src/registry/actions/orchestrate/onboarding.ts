@@ -47,7 +47,7 @@ export const onboardingActions: readonly BuiltinToolAction[] = [
     {
       requires: none('onboard reconciles local environment drift without an admission obligation'),
       ensures: declared(
-        { source: 'event-append', when: 'always', event: 'onboard.requested' },
+        { source: 'event-append', when: 'success', event: 'onboard.requested' },
         { source: 'event-append', when: 'success', event: 'onboard.executed' },
       ),
       needs: declared('fs:read', 'fs:write'),

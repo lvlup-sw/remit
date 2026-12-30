@@ -248,6 +248,59 @@ describe('evaluatePinnedPolicy', () => {
     expect(judged.failure).toContain('Changed paths exceed the approved policy scope');
     for (const file of outside) expect(judged.failure).toContain(file);
   });
+
+  const judgeUnscoped = (policy: { rules: CapsuleInvariantRule[]; unplannedRules?: CapsuleInvariantRule[] }, lines: Readonly<Record<string, string>>,
+    critic: CriticClaim = claim) => {
+    const capsule = capsuleOf([taskOf('task-a', ['src/a.ts'])], policy.rules, false);
+    capsule.settlementContract.invariantPolicy = { evaluator: 'invariant-diff-v1', approvalMode: 'agent', scoped: false, ...policy };
+    return evaluatePinnedPolicy({
+      capsule, claim: critic, localOperator: true, gitPath: 'git', scope: SCOPE, ref: 'refs/heads/main',
+      base: 'a'.repeat(40), tip: claim.reviewedTip, phase: 'review',
+      readGit: {
+        nameStatus: async () => ({ kind: 'observed', value: namesOf(Object.keys(lines)) }),
+        policyDiff: async (_identity, _base, _tip, paths) => ({ kind: 'observed', value: paths.map(file =>
+          `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -0,0 +1 @@\n+${lines[file] ?? ''}\n`).join('') }),
+      },
+    });
+  };
+  const forbid = { kind: 'grep', pattern: 'FORBIDDEN' };
+  const outcomes = (judged: Awaited<ReturnType<typeof judgeUnscoped>>) => judged.evidence?.results.map(({ id, outcome }) => [id, outcome]);
+
+  /** The one task plans `src/a.ts`. An unplanned rule gives a result only when the work changes a file that it covers. */
+  it('EvaluatePolicy_AnUnplannedRule_JudgesOnlyTheFilesThatReachIt', async () => {
+    const policy = { rules: [rule('P-1')], unplannedRules: [rule('DB', ['src/db/**'], forbid)] };
+    expect(outcomes(await judgeUnscoped(policy, { 'src/a.ts': 'FORBIDDEN' }))).toEqual([['P-1', 'passed']]);
+    expect(outcomes(await judgeUnscoped(policy, { 'src/a.ts': 'ok', 'src/db/x.ts': 'ok' }))).toEqual([['P-1', 'passed'], ['DB', 'passed']]);
+    const broken = await judgeUnscoped(policy, { 'src/a.ts': 'ok', 'src/db/x.ts': 'FORBIDDEN' });
+    expect(outcomes(broken)).toEqual([['P-1', 'passed'], ['DB', 'failed']]);
+    expect(broken.failure).toContain('DB failed');
+  });
+
+  /** A design rule of a task also fails for a match in a file that no task plans. */
+  it('EvaluatePolicy_ADesignRule_ReadsTheFilesOutsideThePlan', async () => {
+    const design: CapsuleInvariantRule = { ...rule('T-1', ['src/a.ts'], forbid), taskId: 'task-a',
+      source: { kind: 'design', reference: 'design.md', digest: 'a'.repeat(64) } };
+    expect(outcomes(await judgeUnscoped({ rules: [design] }, { 'src/a.ts': 'ok', 'src/b.ts': 'ok' }))).toEqual([['T-1', 'passed']]);
+    expect(outcomes(await judgeUnscoped({ rules: [design] }, { 'src/a.ts': 'ok', 'src/b.ts': 'FORBIDDEN' }))).toEqual([['T-1', 'failed']]);
+  });
+
+  /** An advisory rubric outside the plan that nobody answered blocks nothing and leaves the other audit answers valid. */
+  it('EvaluatePolicy_AnUnansweredAdvisoryRubric_DoesNotBlock', async () => {
+    const audit = (id: string, paths: string[], effect: 'blocking' | 'advisory'): CapsuleInvariantRule => ({ ...rule(id, paths), effect,
+      enforcement: { mode: 'audit', rubric: `Review ${id}`, delegable: true } });
+    const judged = await judgeUnscoped({ rules: [audit('A', ['src/a.ts'], 'blocking')], unplannedRules: [audit('B', ['src/db/**'], 'advisory')] },
+      { 'src/a.ts': 'ok', 'src/db/x.ts': 'ok' }, { ...claim, invariantAudit: { results: [{ id: 'A', verdict: 'satisfied', quote: '+ok' }] } });
+    expect(judged.failure).toBeUndefined();
+    expect(outcomes(judged)).toEqual([['A', 'passed'], ['B', 'unresolved']]);
+    expect(judged.evidence?.results[1]?.detail).toContain('Review B');
+  });
+
+  /** An unscoped policy still refuses a change to the catalog that supplied one of its rules. */
+  it('EvaluatePolicy_AnUnplannedCatalogEdit_IsRefused', async () => {
+    const owned: CapsuleInvariantRule = { ...rule('C', ['src/db/**']), source: { kind: 'catalog', reference: 'team.md', digest: 'a'.repeat(64) } };
+    const judged = await judgeUnscoped({ rules: [], unplannedRules: [owned] }, { 'src/a.ts': 'ok', 'team.md': 'ok', 'src/other.ts': 'ok' });
+    expect(judged.failure).toContain('["team.md"]');
+  });
 });
 
 it('checks every quote before issuing a digest and delegates only satisfied verdicts', async () => {

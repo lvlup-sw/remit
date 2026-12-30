@@ -91,12 +91,13 @@ export const EVENT_ANNOTATIONS: Readonly<Record<string, EventRegistration>> = Ob
   },
   /**
    * When `settle` holds a batch, it appends one proposal for each deviation. A later `settle`
-   * call on that batch appends one decision for each proposal. Only `settle` reads these events.
+   * call on that batch appends one decision for each proposal. A submission that accepts its own
+   * deviations appends both rows. Only `settle` reads these events.
    */
   'deviation.proposed': { lifecycle: 'active', tier: 'substrate', rationale: 'operation-record' },
   'deviation.decided': { lifecycle: 'active', tier: 'substrate', rationale: 'operation-record' },
   /**
-   * `settle` appends one row when a decision round accepts a material deviation. It reads the rows
+   * `settle` appends one row when a round accepts a material deviation. It reads the rows
    * back to number the next revision, and no registered reducer folds them.
    */
   'design.revised': { lifecycle: 'active', tier: 'substrate', rationale: 'operation-record' },

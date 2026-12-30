@@ -169,6 +169,21 @@ describe('fleet fold', () => {
     expect(foldFleetRow('pay', 'store', [...fixed, COMPLETED])).toMatchObject({ attention: 'done', unresolvedTasks: [] });
   });
 
+  /** A later green batch clears the stage of a red integration tip, and a completed workflow keeps no unresolved stage. */
+  it('FoldFleetRow_RedIntegrationTipThenGreen_ClearsTheStage', () => {
+    const [prepared] = settledRows('pay', 'settled');
+    if (prepared === undefined) throw new Error('rows need a prepared row');
+    const settled = (outcome: string, acceptedTasks: string[], unresolvedTasks: { taskId: string; cause: string }[]): FleetEventRow => ({
+      type: 'execution.settled', timestamp: '2026-12-08T11:00:00.000Z', data: { outcome, acceptedTasks, unresolvedTasks },
+    });
+    const red = [prepared, settled('corrective-capsule', ['T-1'], [{ taskId: 'synthesize', cause: 'integration-failed' }])];
+    expect(foldFleetRow('pay', 'store', red)).toMatchObject({ attention: 'correction', acceptedTasks: ['T-1'], unresolvedTasks: ['synthesize'] });
+    const green = foldFleetRow('pay', 'store', [...red, settled('settled', ['T-2'], [])]);
+    expect(green).toMatchObject({ attention: 'not-settled', unresolvedTasks: [] });
+    const failedReview = settled('corrective-capsule', ['T-1'], [{ taskId: 'review', cause: 'critic-needs-fixes' }]);
+    expect(foldFleetRow('pay', 'store', [prepared, failedReview, COMPLETED, settled('settled', [], [])]).attention).toBe('done');
+  });
+
   /** A new capsule version counts only its own accepted tasks, and a completed transition makes the workflow done. */
   it('FoldFleetRow_RePrepare_CountsOnlyTheNewCapsule', () => {
     const prepared = (capsuleVersion: number, taskCount: number): FleetEventRow => ({

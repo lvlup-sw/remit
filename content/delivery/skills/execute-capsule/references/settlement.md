@@ -61,7 +61,9 @@ A claim with one of these three values needs a `reason` of at most 280 character
 
 **A choice inside the delegated freedom goes on the claim as a rationale.** A completed claim can record at most 32 choices, each `{ "delegatedDecision": "<id>", "statement": "<the choice>" }`, with a `statement` of at most 280 characters. For a delegated plan point, include its ID in `decision` and use `implementation-approach` in `delegatedDecision`. Write one entry per point. A rationale changes no gate. An id that the capsule does not list gives the finding `rationale-not-delegated`, and the batch is rejected. A choice outside the delegated decisions is a deviation.
 
-**A deviation says what changes, and for which tasks.** A deviation is `{ deviationKind, statement, affectedTasks?, proposedChange? }`. The worker supplies `proposedChange`. The coordinator fills `affectedTasks`, because only it holds the plan. A batch carries at most sixteen deviations, and one deviation names at most thirty-two tasks. Settlement rejects a deviation that names a finished task (`deviation-names-finished-task`), a task that this batch claims as completed (`deviation-names-claimed-task`) or an unknown task (`deviation-unknown-task`). A worker whose own task rests on a wrong assumption reports the task as `blocked`, and the deviation names that task.
+**A deviation says what changes, and for which tasks.** A deviation is `{ deviationKind, statement, affectedTasks?, proposedChange?, accepted? }`. The worker supplies `proposedChange`. The coordinator fills `affectedTasks`, because only it holds the plan. A batch carries at most sixteen deviations, and one deviation names at most thirty-two tasks. Settlement rejects a deviation that names a finished task (`deviation-names-finished-task`), a task that this batch claims as completed (`deviation-names-claimed-task`) or an unknown task (`deviation-unknown-task`). A worker whose own task rests on a wrong assumption reports the task as `blocked`, and the deviation names that task.
+
+**In agent mode, decide the deviation in the same call.** Review each deviation on the user's behalf before you settle. To accept it, add `"accepted": { "actor": "agent:<coordinator>", "rationale": "<why>" }` to the deviation. Settlement then verifies the batch at once, and no decision round follows. Accept each deviation of the batch, or none. If you do not accept a deviation, correct the work and do not submit it. In human mode, omit `accepted`, because only the person decides (`HUMAN_DECISION_REQUIRED`).
 
 ### Submit the batch
 
@@ -99,7 +101,7 @@ The receipt names one outcome:
 | `accepted-with-rationale` | Each required task is complete, and a claim records a delegated choice | None |
 | `corrective-capsule` | The tasks that passed are complete, and at least one task is unresolved | Settle a new batchId on the same capsule with only the `unresolved` tasks |
 | `rejected` | Nothing | Settle the correction under a new batchId |
-| `deviation-pending` | Nothing | Settle the same batchId with `decisions` only. Acceptance records the deviation and leaves file lists unchanged. For new paths, revise the design and run prepare to review the scope digest |
+| `deviation-pending` | Nothing | Settle the same batchId with `decisions` only |
 | `recompile-required` | Nothing | Prepare, then settle under the new capsule |
 
 `settle` compiles no capsule under any outcome. Only `prepare` compiles.
@@ -121,11 +123,20 @@ Settle records the phase move in the same commit as the receipt. Read `phaseMove
 - **`critic.verdict: "BLOCKED"`.** The batch is held (`deviation-pending`) with no pending deviation. Report the blocked reason to a person. After the block is removed, settle a new batch with a new critic claim, or prepare again.
 - **A stale critic claim.** A claim for another tip than the observed integration tip gets no verdict. Review the current tip, and settle again.
 
+**`unplannedFiles`.** The receipt names each changed file at the integration tip that no task plans. In agent mode, such a file does not block the batch. Settlement applies each pinned invariant that covers it, also one that the planned files did not reach. Settlement refuses these files in three cases:
+
+- `verification.approvalMode` is `human`.
+- The file is an invariant catalog that supplied a rule of the capsule.
+- The capsule could not hold each catalog rule, so its policy is `scoped`.
+
+Then revert the file, or add it to the plan and run `prepare` to review the scope digest.
+
 **`corrective-capsule`.** The tasks that passed are complete (`acceptedTasks`). Read `unresolved`. It has one entry for each task or stage to correct, with the `taskId` and the `cause`:
 
 | `cause` | What it says | Before the correction |
 |---------|--------------|-----------------------|
-| `verification-failed` | A gate of the task halted. The entry also has the `failedLeaf` | Dispatch a fixer to the worktree of the task (Corrections, below) |
+| `verification-failed` | A gate of the task halted, and the entry has the `failedLeaf`. Or the integration tip lacks the head of the task, or its approved decision checks did not pass at the tip | Dispatch a fixer to the worktree of the task (Corrections, below). For a missing head, land it, then claim the task again |
+| `integration-failed` | The integration suite failed at the tip. The entry names the boundary stage, and the verified tasks stay accepted | Land the fix on the integration ref. Then settle a critic-only batch at the new tip. When the capsule has no critic stage, claim one accepted task again |
 | `worktree-out-of-scope` | The claimed worktree fails a scope rule of the capsule, so no gate ran. The finding message names the rule and the recovery | Do what the message says: fork a worktree of its own from `baseRef` at `baseCommit`, or commit the listed files of the task and remove each file that a test run left |
 | `task-failed` | The claim reported the task as `failed` | Dispatch a fixer, or dispatch the task again |
 | `task-blocked` | The claim reported the task as `blocked` | Remove the block. If a deviation named the task, the receipt can carry `designRevision` (below) |
@@ -142,7 +153,7 @@ A capped receipt keeps the round, each pending deviation, each decision, the cou
 
 Then settle the corrected request under a **new** `batchId` on the same capsule.
 
-**`deviation-pending`.** A deviation waits for its decision, and settlement verified nothing. `pendingDeviations` names each deviation by its `deviationId`. In agent mode, review each proposal on the user's behalf. Accept or reject each one and record the agent name and rationale. In human mode, ask the person to decide and use `human:<name>` for their decision. Never attribute an agent decision to a person. Then settle the **same** `batchId` with `decisions` only, and no claims:
+**`deviation-pending`.** A deviation with no `accepted` waits for its decision, and settlement verified nothing. `pendingDeviations` names each deviation by its `deviationId`. In agent mode, review each proposal on the user's behalf. Accept or reject each one and record the agent name and rationale. In human mode, ask the person to decide and use `human:<name>` for their decision. Never attribute an agent decision to a person. Then settle the **same** `batchId` with `decisions` only, and no claims:
 
 ```json
 {

@@ -142,10 +142,12 @@ function projectRevisedCapsule(before: RemitCapsuleV1, snapshot: DesignRecordSna
   const remaining = new Set(tasks.map((task) => task.taskId));
   const files = snapshot.tasks.flatMap((task) => [...task.files, ...task.testFiles]);
   const policy = before.settlementContract.invariantPolicy;
-  const rules = (policy?.rules ?? []).filter((rule) => {
-    if (rule.taskId !== undefined) return remaining.has(rule.taskId);
-    return rule.paths.length === 0 || appliesToIntersects(rule.paths, files);
-  });
+  const pinned = [...(policy?.rules ?? []), ...(policy?.unplannedRules ?? [])]
+    .filter((rule) => rule.taskId === undefined || remaining.has(rule.taskId));
+  const inPlan = (rule: (typeof pinned)[number]): boolean =>
+    rule.taskId !== undefined || rule.paths.length === 0 || appliesToIntersects(rule.paths, files);
+  const rules = pinned.filter(inPlan);
+  const unplannedRules = policy?.scoped === true ? [] : pinned.filter((rule) => !inPlan(rule));
   const ruleIds = new Set(rules.map((rule) => rule.id));
   const stages = before.graph.stages?.map((stage) => reviseCriticStage(stage, ruleIds));
   const verification = before.settlementContract.taskVerification;
@@ -156,7 +158,7 @@ function projectRevisedCapsule(before: RemitCapsuleV1, snapshot: DesignRecordSna
       ...before.settlementContract,
       requiredResults: before.settlementContract.requiredResults.filter((id) => remaining.has(id)),
       ...(verification === undefined ? {} : { taskVerification: revisedVerification(verification, planned, remaining) }),
-      ...(policy === undefined ? {} : { invariantPolicy: { ...policy, rules } }),
+      ...(policy === undefined ? {} : { invariantPolicy: { ...policy, rules, unplannedRules } }),
     },
   };
 }
