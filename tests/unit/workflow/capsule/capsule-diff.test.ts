@@ -146,6 +146,14 @@ describe('capsule diff', () => {
     expect(dropped(shape([], [entry]), shape([]))).toEqual(['The revision drops invariant rule SDLC-3.']);
   });
 
+  /** A policy that becomes scoped refuses more files, as in a change to human approval mode. It weakens nothing. */
+  it('PolicyThatBecomesScoped_IsNotWeakened', () => {
+    const after = withRule('blocking');
+    if (after.settlementContract.invariantPolicy === undefined) throw new Error('the fixture has no policy');
+    after.settlementContract.invariantPolicy.scoped = true;
+    expect(diffCapsules(withRule('blocking'), after, ALL_COVERED).flags).toEqual([]);
+  });
+
   /** A boundary check list that becomes empty reports a dropped boundary check. Its items have no key, so the list stays an array. */
   it('BoundaryChecksEmptied_IsADroppedCheck', () => {
     const before = profiledValidCapsule();

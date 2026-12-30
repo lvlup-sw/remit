@@ -291,9 +291,6 @@ function weakenedPolicy(section: CapsuleDiffSection, parts: readonly string[], f
     return `a risk tier went from ${from} to ${to}`;
   }
   if (last === 'boundaryTouching' && from === true && to === false) return 'a task stopped touching a boundary';
-  if (section === 'settlementContract' && parts[0] === 'invariantPolicy' && last === 'scoped' && from === false && to === true) {
-    return 'the invariant policy became scoped';
-  }
   return undefined;
 }
 
