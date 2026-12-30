@@ -8,7 +8,7 @@ import { MatchBudget } from '../../workflow/policy/check-pattern.js';
 import { CheckNodeSchema, EvidenceCheckSchema } from '../../workflow/policy/invariant-schema.js';
 import { appliesToIntersects } from '../../workflow/policy/project-catalog.js';
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
-import type { CapsuleInvariantRule, InvariantEvidence } from '../../contract/capsule/invariant-policy.js';
+import type { CapsuleInvariantPolicy, CapsuleInvariantRule, InvariantEvidence } from '../../contract/capsule/invariant-policy.js';
 import type { CapsuleScope, RemitCapsuleV1 } from '../../contract/capsule/remit-capsule.js';
 import { createGitObserver } from '../../utils/git-observer.js';
 import type { CriticClaim } from './critic.js';
@@ -116,6 +116,7 @@ function observedPaths(text: string): string[] {
   return [...paths].sort();
 }
 
+/** The sorted changed files that no task plans. */
 export function outsideScope(capsule: RemitCapsuleV1, names: string): string[] {
   const envelope = new Set(capsule.graph.tasks.flatMap(task => [
     ...(task.taskContext?.files ?? []), ...(task.taskContext?.testFiles ?? []),
@@ -123,8 +124,56 @@ export function outsideScope(capsule: RemitCapsuleV1, names: string): string[] {
   return observedPaths(names).filter(file => !envelope.has(file));
 }
 
+/**
+ * The files outside the plan that settlement refuses.
+ * A scoped policy refuses each one. Every policy refuses a change to a catalog that supplied one of its rules.
+ * Thus a workflow cannot change its own invariants with no approval.
+ */
+export function refusedOutside(policy: CapsuleInvariantPolicy, outside: readonly string[]): string[] {
+  if (policy.scoped) return [...outside];
+  const catalogs = new Set([...policy.rules, ...(policy.unplannedRules ?? [])]
+    .flatMap(({ source }) => source.kind === 'catalog' ? [source.reference] : []));
+  return outside.filter(file => catalogs.has(file));
+}
+
+/** The most unplanned files that a receipt names. The count covers the rest. */
+export const MAX_RECEIPT_UNPLANNED_FILES = 32;
+
+/**
+ * The changed files at the integration tip that no task plans, for the receipt, or undefined when there is none.
+ * It is a record and no gate, so a diff that Git cannot list gives undefined.
+ */
+export async function unplannedFilesOf(
+  capsule: RemitCapsuleV1, gitPath: string, scope: CapsuleScope, ref: string, base: string | undefined, tip: string,
+): Promise<{ readonly fileCount: number; readonly files: readonly string[] } | undefined> {
+  if (base === undefined) return undefined;
+  const observer = await createGitObserver(gitPath);
+  const names = await observer.nameStatus({ checkout: scope.checkout, repository: scope.repository, branch: ref }, base, tip);
+  if (names.kind !== 'observed') return undefined;
+  let files: string[];
+  try {
+    files = outsideScope(capsule, names.value);
+  } catch {
+    return undefined;
+  }
+  return files.length === 0 ? undefined : { fileCount: files.length, files: files.slice(0, MAX_RECEIPT_UNPLANNED_FILES) };
+}
+
+/** The unplanned rules of a policy that cover one or more of the changed paths. */
+export function reachedRules(policy: CapsuleInvariantPolicy, paths: readonly string[]): CapsuleInvariantRule[] {
+  return (policy.unplannedRules ?? []).filter(rule => appliesToIntersects(rule.paths, paths));
+}
+
 function unresolved(rule: CapsuleInvariantRule, detail: string): RuleResult {
   return { id: rule.id, outcome: 'unresolved', detail: detail.slice(0, 4096) };
+}
+
+/** An advisory rubric outside the plan that the critic did not answer. It leaves the other audit answers valid. */
+class UnansweredAdvisory extends Error {}
+
+/** The rubric of an audit rule, or empty text for a check. */
+function rubricOf(rule: CapsuleInvariantRule): string {
+  return rule.enforcement.mode === 'audit' ? rule.enforcement.rubric : '';
 }
 
 /** Preserve all pinned rule IDs in settlements where the policy cannot run. */
@@ -143,6 +192,11 @@ export function unevaluatedPolicy(
   };
 }
 
+/**
+ * Judges the pinned rules, and each unplanned rule that covers a changed file.
+ * A design rule reads the files of its task first. When it passes, it reads them again with the files that no task plans,
+ * so work outside the plan cannot avoid the rule.
+ */
 export async function evaluatePinnedPolicy(input: {
   capsule: RemitCapsuleV1;
   claim: CriticClaim;
@@ -159,7 +213,8 @@ export async function evaluatePinnedPolicy(input: {
 }): Promise<Evaluation> {
   const { capsule, scope, ref, base, tip, phase, claim } = input;
   const { invariantPolicy: policy, invariantPolicyApproval: policyDigest } = capsule.settlementContract;
-  if (policy === undefined || policyDigest === undefined || policy.rules.length === 0) return {};
+  if (policy === undefined || policyDigest === undefined
+    || (policy.rules.length === 0 && policy.unplannedRules === undefined)) return {};
   const failBeforeChecks = (failure: string, paths?: string[]): Evaluation => {
     const evidence = unevaluatedPolicy(capsule, failure, base, tip, paths);
     return { failure, ...(evidence === undefined ? {} : { evidence }) };
@@ -170,10 +225,15 @@ export async function evaluatePinnedPolicy(input: {
     const names = await observer.nameStatus(identity, base, tip, input.heads);
     if (names.kind !== 'observed') return failBeforeChecks(names.reason);
     const paths = observedPaths(names.value);
-    const outside = policy.scoped ? outsideScope(capsule, names.value) : [];
-    if (outside.length) {
-      return failBeforeChecks(`Changed paths exceed the approved policy scope: ${JSON.stringify(outside)}. Reconcile scope and prepare again.`, paths);
+    const outside = outsideScope(capsule, names.value);
+    const reached = reachedRules(policy, paths);
+    const unplanned = new Set(reached.map(rule => rule.id));
+    const rules = [...policy.rules, ...reached];
+    const refusedFiles = refusedOutside(policy, outside);
+    if (refusedFiles.length) {
+      return failBeforeChecks(`Changed paths exceed the approved policy scope: ${JSON.stringify(refusedFiles)}. Reconcile scope and prepare again.`, paths);
     }
+    if (rules.length === 0) return {};
     const evidence: InvariantEvidence = { policyDigest, base, tip, paths, inputs: [], results: [] };
     const grouped = new Map<string, InvariantEvidence['inputs']>();
     const budget = new MatchBudget();
@@ -183,7 +243,23 @@ export async function evaluatePinnedPolicy(input: {
     const applicable = new Set<string>();
     let invalidAudit = false;
     const suiteRules: RuleResult[] = [];
-    for (const rule of policy.rules) {
+    const recordsOf = async (matched: readonly string[]): Promise<InvariantEvidence['inputs']> => {
+      const key = JSON.stringify(matched);
+      const known = grouped.get(key);
+      if (known !== undefined) return known;
+      const pieces = matched.length === 0
+        ? ['']
+        : packedDiffs((await Promise.all(pathsByTask(capsule, matched).map((group) =>
+          boundedPolicyDiffs(observer, identity, base, tip, group)))).flat());
+      if (evidence.inputs.length + pieces.length > MAX_EVIDENCE_INPUTS) {
+        throw new Error(`The retained policy input needs more than ${MAX_EVIDENCE_INPUTS} diffs of at most 512 KiB each.`);
+      }
+      const records = pieces.map((diff) => ({ ids: [], diff }));
+      evidence.inputs.push(...records);
+      grouped.set(key, records);
+      return records;
+    };
+    for (const rule of rules) {
       let result: RuleResult;
       try {
         const check: unknown = rule.enforcement.mode === 'check' ? JSON.parse(rule.enforcement.tree) : undefined;
@@ -195,23 +271,15 @@ export async function evaluatePinnedPolicy(input: {
         } else if (matched.length === 0 && rule.source.kind !== 'design') {
           result = { id: rule.id, outcome: 'not_applicable' };
         } else {
-          const key = JSON.stringify(matched);
-          let records = grouped.get(key);
-          if (records === undefined) {
-            const pieces = matched.length === 0
-              ? ['']
-              : packedDiffs((await Promise.all(pathsByTask(capsule, matched).map((group) =>
-                boundedPolicyDiffs(observer, identity, base, tip, group)))).flat());
-            if (evidence.inputs.length + pieces.length > MAX_EVIDENCE_INPUTS) {
-              throw new Error(`The retained policy input needs more than ${MAX_EVIDENCE_INPUTS} diffs of at most 512 KiB each.`);
-            }
-            records = pieces.map((diff) => ({ ids: [], diff }));
-            for (const record of records) evidence.inputs.push(record);
-            grouped.set(key, records);
-          }
+          const widened = rule.source.kind === 'design' && outside.length > 0 ? [...matched, ...outside].sort() : matched;
+          const audits = rule.enforcement.mode === 'audit';
+          const records = await recordsOf(audits ? widened : matched);
           for (const record of records) record.ids.push(rule.id);
           result = { id: rule.id, outcome: 'passed' };
-          if (rule.enforcement.mode === 'audit') {
+          if (audits) {
+            if (unplanned.has(rule.id) && rule.effect === 'advisory' && !audit?.results.some(candidate => candidate.id === rule.id)) {
+              throw new UnansweredAdvisory(`The work changed files outside the plan that this rule covers. Rubric: ${rubricOf(rule)}`);
+            }
             applicable.add(rule.id);
             const answer = audit?.results.find(candidate => candidate.id === rule.id);
             const cited = answer?.quote !== undefined
@@ -220,11 +288,18 @@ export async function evaluatePinnedPolicy(input: {
                 || !/^[+ -]\s*\S/u.test(answer.quote) || /^(?:\+\+\+|---) /.test(answer.quote)
                 || !cited) {
               invalidAudit = true;
-              throw new Error('This rubric needs a judgment with an exact line from the reviewed diff, including its prefix.');
+              throw new Error('This rubric needs a judgment with an exact line from the reviewed diff, including its prefix.'
+                + (unplanned.has(rule.id) ? ` The work changed files outside the plan that this rule covers. Rubric: ${rubricOf(rule)}` : ''));
             }
             pending.push(result);
           } else {
-            const findings = evaluatePolicyTree(CheckNodeSchema.parse(check), wholeDiff(records), phase, budget);
+            const tree = CheckNodeSchema.parse(check);
+            let findings = evaluatePolicyTree(tree, wholeDiff(records), phase, budget);
+            if (findings?.length === 0 && widened !== matched) {
+              const wider = await recordsOf(widened);
+              for (const record of wider) record.ids.push(rule.id);
+              findings = evaluatePolicyTree(tree, wholeDiff(wider), phase, budget);
+            }
             if (findings === undefined) {
               result.outcome = 'not_applicable';
             } else if (findings.length !== 0) {
@@ -234,7 +309,7 @@ export async function evaluatePinnedPolicy(input: {
           }
         }
       } catch (error) {
-        if (rule.enforcement.mode === 'audit') invalidAudit = true;
+        if (rule.enforcement.mode === 'audit' && !(error instanceof UnansweredAdvisory)) invalidAudit = true;
         result = unresolved(rule, error instanceof Error ? error.message : String(error));
       }
       evidence.results.push(result);
@@ -247,7 +322,7 @@ export async function evaluatePinnedPolicy(input: {
       const digest = valid ? contentDigest({ policyDigest, tip, results: audit.results }) : undefined;
       const delegated = valid && policy.approvalMode !== 'human'
         && audit.results.every(answer => (answer.verdict === 'satisfied' || policy.approvalMode === 'agent')
-          && policy.rules.some(rule => rule.id === answer.id && rule.enforcement.mode === 'audit' && rule.enforcement.delegable));
+          && rules.some(rule => rule.id === answer.id && rule.enforcement.mode === 'audit' && rule.enforcement.delegable));
       for (const result of pending) {
         if (delegated && policy.approvalMode === 'agent' && audit.approvalDigest !== undefined && digest !== audit.approvalDigest) {
           result.outcome = 'unresolved';
@@ -269,7 +344,7 @@ export async function evaluatePinnedPolicy(input: {
       result.detail = `Integration suite evidence ${suite.digest}`;
     }
     for (const [index, result] of evidence.results.entries()) {
-      const rule = policy.rules[index];
+      const rule = rules[index];
       if (rule?.effect === 'blocking' && (result.outcome === 'failed' || result.outcome === 'unresolved')) {
         blocking.push(`${rule.id} ${result.outcome}${result.detail === undefined ? '' : `: ${result.detail}`}`);
       }

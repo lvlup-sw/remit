@@ -1567,7 +1567,11 @@ decisions:
     decision: >-
       A red integration suite keeps the accepted tasks. The batch is corrective-capsule with one integration-failed finding on the boundary stage, and the workflow does not complete until the suite passes.
       A task whose head is not on the tip, or whose approved check did not run or failed, is not accepted.
-    status: "Built. Tests: tests/acceptance/two-call-feature.test.ts and tests/integration/decision-check-at-settle.test.ts."
+      In agent mode, settle records a changed file that no task plans (unplannedFiles on the receipt and in the bundle), and it does not refuse the batch.
+      prepare pins each catalog rule that reaches no planned file as invariantPolicy.unplannedRules. settle applies such a rule when the work changes a file that it covers. A design rule also reads the files that no task plans.
+      The policy stays scoped, and settle refuses these files, in human mode and when the policy cannot hold each catalog rule (64 rules, 64 KiB, unique ids). Every mode refuses a change that no task plans to a catalog that supplied a rule.
+      The compiler version stays remit-prepare-10. An earlier capsule keeps its scoped flag, so its refusal does not change.
+    status: "Built. Tests: tests/acceptance/two-call-feature.test.ts, tests/unit/verbs/settle/evaluate-policy.test.ts and tests/unit/verbs/prepare/bind-policy.test.ts."
 build_order:
   original: "kernel -> capsule contract -> prepare/settle -> one runtime adapter -> divergence loop -> #1249 laws -> second adapter"
   legs:
@@ -1946,7 +1950,7 @@ issue_map:
   registration_events: "1252 (a line of #1927). Moot: the cut leaves a closed command set, so no registration event has a writer or a reader."
   plan_gate_parsers: "1657 and 1999 (closed; lines of #1927). Slice 5 of the two-verb stack deletes the markdown plan-gate handlers (plan-coverage, spec-coverage-check, provenance-chain, generate-traceability, check-exploration-depth, task-decomposition). Prepare keeps the typed plan checks of bootstrap-plan.ts."
   cross_machine_delivery: "2425 (push and pull through refs/remit). The 2026-12-10 revision adds automatic push, the trailer check and a leased delete. readiness 2426; epic lvlup-sw/.github#347"
-  execution_friction: "2447 (onboard --dry-run, fixed 2026-12-30). 2452 (in part: one finding for one shared suite failure, since 2026-12-30)"
+  execution_friction: "2447 (onboard --dry-run, fixed 2026-12-30). 2443 (in part: agent mode records files outside the plan, since 2026-12-30). 2452 (in part: one finding for one shared suite failure, since 2026-12-30)"
   vcs_demotion: 1928                   # widened 2026-10-01 to every Git/PR write: merge_orchestrate, merge_pr, add_pr_comment, create_issue
   verification_scope_leg: 1929
   knowledge_binding_leg: 1930

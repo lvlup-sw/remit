@@ -10,7 +10,7 @@
 import { contentDigest } from '../../src/contract/capsule/capsule-digest.js';
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemitCapsuleV1Schema, type RemitCapsuleV1 } from '../../src/contract/capsule/remit-capsule.js';
@@ -299,7 +299,8 @@ describe('the two-call feature workflow', () => {
     expect(result.success, JSON.stringify(result)).toBe(true);
   }, 120000);
 
-  it('keeps a sibling merge outside feature scope and checks every new feature path before suites', async () => {
+  /** A merge of a sibling branch adds no unplanned file, because the sibling is not work of the feature. */
+  it('keeps a sibling merge outside feature scope', async () => {
     const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
     await git(f.scope.checkout, 'checkout', '-b', 'sibling');
     await f.commitOnIntegration('sibling.txt');
@@ -309,7 +310,63 @@ describe('the two-call feature workflow', () => {
     const tip = await git(f.scope.checkout, 'rev-parse', 'HEAD');
     const result = await f.settle(['alpha'], 'merge', f.critic(tip));
     expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled' });
-    const g = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
+    expect(result.data).not.toHaveProperty('unplannedFiles');
+  }, 120000);
+
+  /** Agent mode records the files that no task plans, and the workflow completes. */
+  it('records files outside the plan and completes the workflow', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: catalogConfig() });
+    await f.land('alpha');
+    await f.commitOnIntegration('extra-a');
+    const tip = await f.commitOnIntegration('extra-b');
+    const result = await f.settle(['alpha'], 'extra', f.critic(tip));
+    expect(result.data, JSON.stringify(result)).toMatchObject({ outcome: 'settled',
+      unplannedFiles: { fileCount: 2, files: ['extra-a', 'extra-b'] }, phaseMove: { kind: 'moved', to: 'completed' } });
+    expect(await f.phase()).toBe('completed');
+  }, 120000);
+
+  /**
+   * A catalog rule that covers no planned file stays out of the review context, and it still judges work outside the plan.
+   * A file that breaks it blocks the critic stage. A file that keeps it does not.
+   */
+  it('applies a blocking invariant to files outside the plan', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-DB', 'check', 'src/db/**') }, config: catalogConfig() });
+    const policy = f.capsule.settlementContract.invariantPolicy;
+    expect(policy?.scoped).toBe(false);
+    expect(policy?.rules.map(rule => rule.id)).not.toContain('TEAM-DB');
+    expect(policy?.unplannedRules?.map(rule => rule.id)).toEqual(['TEAM-DB']);
+    await f.land('alpha');
+    await mkdir(join(f.scope.checkout, 'src/db'), { recursive: true });
+    const broken = await f.commitOnIntegration('src/db/schema.sql', 'FORBIDDEN\n');
+    const blocked = await f.settle(['alpha'], 'broken', f.critic(broken));
+    expect(blocked.data, JSON.stringify(blocked)).toMatchObject({ outcome: 'corrective-capsule', acceptedTasks: ['alpha'],
+      unresolved: [{ taskId: 'review', cause: 'critic-needs-fixes' }], unplannedFiles: { fileCount: 1, files: ['src/db/schema.sql'] } });
+    expect(JSON.stringify(blocked.data)).toContain('TEAM-DB failed');
+    const kept = await f.commitOnIntegration('src/db/schema.sql', 'allowed\n');
+    const settled = await f.settle([], 'kept', f.critic(kept));
+    expect(settled.data, JSON.stringify(settled)).toMatchObject({ outcome: 'settled', phaseMove: { kind: 'moved', to: 'completed' } });
+  }, 180000);
+
+  /** An audit rule that the plan did not reach needs a judgment, and the refusal gives the critic its rubric before any suite runs. */
+  it('asks for an audit judgment when files outside the plan reach the rule', async () => {
+    const f = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-DB', 'audit', 'src/db/**') }, config: catalogConfig() });
+    await f.land('alpha');
+    await mkdir(join(f.scope.checkout, 'src/db'), { recursive: true });
+    const tip = await f.commitOnIntegration('src/db/schema.sql', 'table users\n');
+    const asked = await f.settle(['alpha'], 'audit', f.critic(tip));
+    expect(asked.error).toMatchObject({ code: 'AUDIT_EVIDENCE_REQUIRED', expectedShape: { ruleIds: ['TEAM-DB'] } });
+    expect(asked.error?.message).toContain('Rubric: Verify the change matches the approved design.');
+    expect(await f.suiteTips()).toEqual([]);
+    const results = [{ id: 'TEAM-DB', verdict: 'satisfied', quote: '+table users' }];
+    const settled = await f.settle(['alpha'], 'audit', f.critic(tip, { invariantAudit: { results } }));
+    expect(settled.data, JSON.stringify(settled)).toMatchObject({ outcome: 'settled', phaseMove: { kind: 'moved', to: 'completed' } });
+  }, 180000);
+
+  /** Human mode refuses files that no task plans before any suite runs. */
+  it('refuses files outside the plan in human mode before suites', async () => {
+    const config = JSON.parse(catalogConfig());
+    config.verification.approvalMode = 'human';
+    const g = await fixture(['alpha'], { files: { 'team-invariants.md': reviewCatalog('TEAM-1') }, config: JSON.stringify(config) });
     await g.land('alpha');
     await g.commitOnIntegration('extra-a');
     const outside = await g.commitOnIntegration('extra-b');

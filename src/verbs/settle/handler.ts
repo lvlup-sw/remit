@@ -25,7 +25,7 @@ import { runLocalSuite } from '../gates/check-integration-suite.js';
 import { runDrift } from '../gates/contract-drift-handler.js';
 import { runProfiledAnalysis } from '../gates/static-analysis.js';
 import { resolveVerificationPolicy } from '../../workflow/verification-policy-resolver.js';
-import { outsideScope, evaluatePinnedPolicy, unevaluatedPolicy } from './evaluate-policy.js';
+import { outsideScope, evaluatePinnedPolicy, refusedOutside, unevaluatedPolicy, unplannedFilesOf } from './evaluate-policy.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { WorkflowDefinitionV1 } from '@lvlup-sw/bifrost-contracts/workflow';
@@ -1159,6 +1159,8 @@ interface SettlementCall {
   readonly executor?: SettlementExecutor;
   /** The trailer gap that does not block. The receipt names it and the verdict stays. */
   trailerAdvisory?: TrailerAdvisory;
+  /** The changed files at the integration tip that no task plans. The receipt names them and the verdict stays. */
+  unplannedFiles?: SettlementReceipt['unplannedFiles'] | undefined;
   inherited?: string | undefined;
   flaky?: string | undefined;
 }
@@ -1693,6 +1695,7 @@ async function settleAttempt(call: SettlementCall): Promise<ToolResult> {
   call.integration = undefined;
   call.integrationRun = undefined;
   call.checkedDecisions = undefined;
+  call.unplannedFiles = undefined;
   const first = await readAndJudge(call);
   if (first.judgement.revising.length > 0) checkRevisionRowsFold(first.rows);
   let judgement = first.judgement;
@@ -1780,7 +1783,7 @@ async function auditPreflight(call: SettlementCall, gitPath: string, tip: string
   const { capsule, critic } = call.inputs;
   const { scope, integration, invariantPolicy, invariantPolicyApproval } = capsule.settlementContract;
   if (!critic || critic.blockedReason !== undefined || !scope || !integration || !invariantPolicy) return;
-  const blocking = invariantPolicy.rules.filter(rule => rule.effect === 'blocking' && rule.enforcement.mode === 'audit');
+  const blocking = [...invariantPolicy.rules, ...(invariantPolicy.unplannedRules ?? [])].filter(rule => rule.effect === 'blocking' && rule.enforcement.mode === 'audit');
   const stage = criticStageOf(capsule, critic.stageId);
   const { baseCommit } = singleBaseCommit(capsule);
   if (!blocking.length || !stage || !baseCommit) return;
@@ -1806,16 +1809,21 @@ async function auditPreflight(call: SettlementCall, gitPath: string, tip: string
   } };
 }
 
+/**
+ * Refuses changed files that no task plans, when the policy is scoped, and an unplanned change to a pinned catalog in every mode.
+ * An unscoped policy lets the other files through. The receipt then names them, and each invariant that covers them applies.
+ */
 async function checkScope(call: SettlementCall, gitPath: string, tip: string): Promise<ToolResult | undefined> {
   const capsule = call.inputs.capsule;
-  const { integration, scope } = capsule.settlementContract;
+  const { integration, scope, invariantPolicy } = capsule.settlementContract;
   if (!scope || !integration) return undefined;
   const { baseCommit } = singleBaseCommit(capsule);
-  if (baseCommit && capsule.settlementContract.invariantPolicy?.scoped) {
+  if (baseCommit && invariantPolicy !== undefined
+    && (invariantPolicy.scoped || invariantPolicy.rules.concat(invariantPolicy.unplannedRules ?? []).some(rule => rule.source.kind === 'catalog'))) {
     const observer = await createGitObserver(gitPath);
     const names = await observer.nameStatus({ ...scope, branch: integration.ref }, baseCommit, tip);
     if (names.kind !== 'observed') return integrationRefusal(names.reason);
-    const outside = new Set(outsideScope(capsule, names.value));
+    const outside = new Set(refusedOutside(invariantPolicy, outsideScope(capsule, names.value)));
     const tasks: Record<string, string[]> = Object.create(null);
     for (const [taskId, claim] of call.inputs.observations ?? []) {
       const tree = claim.observed;
@@ -1823,7 +1831,7 @@ async function checkScope(call: SettlementCall, gitPath: string, tip: string): P
       const task = await observer.nameStatus({ checkout: tree.toplevel, repository: scope.repository, branch: 'refs/heads/' + tree.branch },
         baseCommit, tree.head);
       if (task.kind !== 'observed') return integrationRefusal(task.reason);
-      const paths = outsideScope(capsule, task.value);
+      const paths = refusedOutside(invariantPolicy, outsideScope(capsule, task.value));
       if (paths.length) tasks[taskId] = paths;
       for (const file of paths) outside.add(file);
     }
@@ -2018,6 +2026,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       }
     }
 
+    call.unplannedFiles = await unplannedFilesOf(capsule, gitPath, scope, ref, singleBaseCommit(capsule).baseCommit, final.tip);
     if (failure !== undefined) call.inputs = { ...call.inputs, integrationFailure: failure };
     return { kind: 'judged', judgement: (await readAndJudge(call)).judgement };
   }
@@ -2306,6 +2315,7 @@ async function commitJudgement(
     ...(judgedStages === undefined ? {} : { judgedStages }),
     ...(call.executor === undefined ? {} : { executor: call.executor }),
     ...(inputs.taskSlice === undefined ? {} : { taskSlice: [...inputs.taskSlice] }),
+    ...(call.unplannedFiles === undefined ? {} : { unplannedFiles: { ...call.unplannedFiles, files: [...call.unplannedFiles.files] } }),
     settledAt,
   });
 
@@ -2496,6 +2506,7 @@ async function commitJudgement(
                 ...(call.inherited ? { inherited: call.inherited } : {}),
                 ...(call.flaky ? { flaky: call.flaky } : {}),
                 ...(call.trailerAdvisory === undefined ? {} : { trailerGap: call.trailerAdvisory }),
+                ...(call.unplannedFiles === undefined ? {} : { unplannedFiles: call.unplannedFiles }),
                 adjudicated: verdict.adjudicated,
                 requestDigest,
                 tailSequence: snapshot.version + events.length,

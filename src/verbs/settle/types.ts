@@ -269,6 +269,11 @@ export interface SettlementReceipt {
    * Present when a claimed commit lacks the capsule trailer and delivery.requireTrailers is not set.
    */
   readonly trailerGap?: TrailerAdvisory;
+  /**
+   * The changed files at the integration tip that no task plans, as a count and the first files in path order.
+   * They do not block the batch. Settle applied each pinned invariant that covers them.
+   */
+  readonly unplannedFiles?: { readonly fileCount: number; readonly files: readonly string[] };
   readonly inherited?: string;
   /** The legs that failed once and passed on a rerun. They do not block the batch. */
   readonly flaky?: string;

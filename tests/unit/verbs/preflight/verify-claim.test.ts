@@ -309,7 +309,7 @@ describe('worker-callable local claim preflight (verify-claim, P4b)', () => {
     expect(out.checks.baseRunsOk).toBe(false);
     const codes = new Set(out.issues.map((i) => i.code));
     expect(codes.has('WORKTREE_IS_COORDINATOR_CHECKOUT')).toBe(true);
-    expect(codes.has('FILE_OUT_OF_SCOPE')).toBe(true);
+    expect(out.issues.find((issue) => issue.code === 'FILE_OUT_OF_SCOPE')?.severity).toBe('warning');
     expect(codes.has('CHECK_TABLE_MISMATCH')).toBe(true);
     expect(codes.has('BASE_RUN_COMMIT_MISMATCH')).toBe(true);
     expect(codes.has('BASE_RUN_BLOB_MISMATCH')).toBe(true);

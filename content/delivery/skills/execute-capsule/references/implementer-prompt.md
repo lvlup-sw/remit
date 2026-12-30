@@ -25,7 +25,7 @@ For each generated check, copy `entry.request` from its wrapper. Add `framework`
 
 ## Build and return evidence
 
-Implement the pinned instructions. Run the scoped tests and the verification steps supplied for the task. For a bound check, preserve its declared test file and production binding. Exercise the same bytes against the pinned base and the implementation. Return the `baseRuns` evidence specified in the approved-check procedure, including the command, exit code, output and test blob. Report a missing probe or infrastructure failure explicitly.
+Implement the pinned instructions. When the task needs a file outside its list, make the smallest change that it needs and name the file in `files`. `verify-claim` gives a `FILE_OUT_OF_SCOPE` warning for it. When the entry is an error, settlement refuses the file, so revert it and report the need to the coordinator. Run the scoped tests and the verification steps supplied for the task. For a bound check, preserve its declared test file and production binding. Exercise the same bytes against the pinned base and the implementation. Return the `baseRuns` evidence specified in the approved-check procedure, including the command, exit code, output and test blob. Report a missing probe or infrastructure failure explicitly.
 
 Commit all intended work on the assigned branch first so the checkout is clean and committed bytes match what `verify-claim` checks. Then build the claim payload placing result fields (`worktreePath`, `branch`, `implements`, `tests`, `files`, and `forkCommit` when required) inside `claim.fields`, with `evidence`, `baseRuns`, and `rationale` alongside `fields`, and run the stateless local claim preflight (~200ms, zero ledger writes):
 

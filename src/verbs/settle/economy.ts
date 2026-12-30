@@ -25,6 +25,9 @@ export const SETTLE_DETAIL_READ =
 /** The most verification outcomes that a summary lists. */
 const SUMMARY_VERIFICATION_OUTCOMES = 4;
 
+/** The most unplanned files that a summary names. */
+const SUMMARY_UNPLANNED_FILES = 4;
+
 /** One finding on the first page, without its message. */
 interface SummaryFinding {
   readonly kind: unknown;
@@ -58,6 +61,8 @@ interface SettlementSummaryCore {
   readonly round: unknown;
   /** The bounded advisory trailer gap, kept whole because the settle result is the one place it shows. */
   readonly trailerGap?: unknown;
+  /** The count of the changed files that no task plans, and the first files in path order. */
+  readonly unplannedFiles?: { readonly fileCount: unknown; readonly files: readonly unknown[] };
   /** Each deviation that a held batch waits on, as its id and its kind. */
   readonly pendingDeviations?: ReadonlyArray<{
     readonly deviationId: unknown;
@@ -131,6 +136,7 @@ export interface SettlementReceiptSummary extends SettlementSummaryCore {
  */
 interface CappableReceipt {
   readonly trailerGap?: unknown;
+  readonly unplannedFiles?: { readonly fileCount: unknown; readonly files: readonly unknown[] };
   readonly operationId?: unknown;
   readonly outcome?: unknown;
   readonly streamId?: unknown;
@@ -231,6 +237,9 @@ function summaryCoreOf(receipt: CappableReceipt): SettlementSummaryCore {
       : {}),
     ...(phaseMove !== undefined ? { phaseMove } : {}),
     ...(receipt.trailerGap !== undefined ? { trailerGap: receipt.trailerGap } : {}),
+    ...(receipt.unplannedFiles !== undefined
+      ? { unplannedFiles: { fileCount: receipt.unplannedFiles.fileCount, files: receipt.unplannedFiles.files.slice(0, SUMMARY_UNPLANNED_FILES) } }
+      : {}),
   };
 }
 
