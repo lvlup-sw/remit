@@ -1,6 +1,6 @@
 {
   "name": "@lvlup-sw/remit",
-  "version": "3.0.6",
+  "version": "3.0.7",
   "description": "Verify coding agents’ work against the requirements and checks in an approved design.",
   "type": "module",
   "private": true,
