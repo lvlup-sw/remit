@@ -236,6 +236,10 @@ const CASES: readonly AdjudicationCase[] = [
   bend('a critic claim at an integration tip whose suite failed', 'critic-integration-failed', 'unresolved', 'settlementContract.integration.ref',
     [passingClaim()], withCriticStage, undefined,
     { ...criticAtTip(approving()), integrationFailure: { ref: 'refs/heads/integration', message: 'the integration suite failed' } }),
+  bend('a verified claim at an integration tip whose suite failed', 'integration-failed', 'unresolved', 'settlementContract.integration.ref',
+    [passingClaim()], withCriticStage, undefined, { evidenceResolves: () => true,
+      verification: new Map([['task-verify', { kind: 'verified' }]]),
+      integrationFailure: { ref: 'refs/heads/integration', message: 'the integration suite failed' } }),
   bend('a claim for a task the graph does not declare', 'unknown-task', 'refuse', 'claims[1].taskId', [
     passingClaim(),
     { taskId: 'task-ghost', fields: {}, evidence: [] },
@@ -483,10 +487,10 @@ describe('settlement adjudication', () => {
   /**
    * The class table holds each declared kind and no other key.
    * One kind is stale and two kinds hold.
-   * Fourteen kinds do not refuse the batch.
-   * Eleven of those leave a task or a stage unresolved.
+   * Fifteen kinds do not refuse the batch.
+   * Twelve of those leave a task or a stage unresolved.
    */
-  it('Adjudicate_TheClassTable_CoversEachKindAndNamesTheFourteenThatDoNotRefuse', () => {
+  it('Adjudicate_TheClassTable_CoversEachKindAndNamesTheFifteenThatDoNotRefuse', () => {
     expect(Object.keys(SETTLEMENT_FINDING_CLASSES).sort()).toEqual([...SETTLEMENT_FINDING_KINDS].sort());
     const kindsOf = (findingClass: SettlementFindingClass): SettlementFindingKind[] =>
       SETTLEMENT_FINDING_KINDS.filter((kind) => SETTLEMENT_FINDING_CLASSES[kind] === findingClass);
@@ -494,6 +498,7 @@ describe('settlement adjudication', () => {
     expect(kindsOf('hold')).toEqual(['deviation-awaiting-approval', 'critic-blocked']);
     expect(kindsOf('unresolved')).toEqual([
       'verification-failed',
+      'integration-failed',
       'task-failed',
       'task-blocked',
       'task-skipped',
@@ -505,7 +510,7 @@ describe('settlement adjudication', () => {
       'document-unverified',
       'trailer-missing',
     ]);
-    expect(kindsOf('refuse')).toHaveLength(SETTLEMENT_FINDING_KINDS.length - 14);
+    expect(kindsOf('refuse')).toHaveLength(SETTLEMENT_FINDING_KINDS.length - 15);
   });
 
   /** The six outcome names. The first three are the names that stored rows, bundles and claims carry. */
@@ -1695,6 +1700,7 @@ describe('the findings that stop verification', () => {
     const letsItRun = SETTLEMENT_FINDING_KINDS.filter((kind) => verificationRuns([finding(kind)]));
     expect(letsItRun).toEqual([
       'verification-failed',
+      'integration-failed',
       'task-failed',
       'task-blocked',
       'task-skipped',

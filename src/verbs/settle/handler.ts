@@ -149,7 +149,7 @@ import {
   type SettlementVerificationTrace,
 } from './types.js';
 import { HostedAdequacyPending, hostedPendingResult } from '../gates/gate-runner.js';
-import { decisionFileFailure } from './decision-file-checks.js';
+import { decisionFileFailure, tasksWithDecisionChecks } from './decision-file-checks.js';
 import { auditLocations, diagnosticTail } from './diagnostics.js';
 import { integrationAttemptIntact, integrationRefusal, runIntegrationAttempt, unresolvedIntegrationMessage } from './integration-attempts.js';
 import { observeDocumentTrees, observeIntegration, observeIntegrationDiff } from './integration-observation.js';
@@ -1832,13 +1832,20 @@ async function checkScope(call: SettlementCall, gitPath: string, tip: string): P
   return undefined;
 }
 
+/** The heads that the integration tip must contain, and the head of each task that the judgement accepts. */
+interface AcceptedHeads {
+  readonly heads: string[];
+  readonly byTask: ReadonlyMap<string, string>;
+}
+
 /**
  * The sorted unique heads that the integration tip must contain: each accepted-standing task of the capsule graph and each task that this judgement accepts.
  * It returns undefined when an accepted task has no exact head, so the gate fails closed.
  */
-function integrationHeads(call: SettlementCall, judgement: SettlementJudgement): string[] | undefined {
+function integrationHeads(call: SettlementCall, judgement: SettlementJudgement): AcceptedHeads | undefined {
   const graph = new Set(call.inputs.capsule.graph.tasks.map(task => task.taskId));
   const heads = new Set<string>();
+  const byTask = new Map<string, string>();
   for (const [taskId, proof] of call.inputs.acceptedStanding ?? []) if (graph.has(taskId)) heads.add(proof.headCommit);
   for (const taskId of judgement.verdict.acceptedTasks) {
     const run = call.runs.get(taskId);
@@ -1846,8 +1853,9 @@ function integrationHeads(call: SettlementCall, judgement: SettlementJudgement):
       ? run.coordinate?.observedHeadCommit : call.inputs.acceptedStanding?.get(taskId)?.headCommit;
     if (head === undefined) return undefined;
     heads.add(head);
+    byTask.set(taskId, head);
   }
-  return [...heads].sort();
+  return { heads: [...heads].sort(), byTask };
 }
 
 /** The outcome of the integration gate: the refusal of the call, or the judgement with the integration result of the captured tip. */
@@ -1877,6 +1885,7 @@ function singleBaseCommit(capsule: RemitCapsuleV1): { readonly baseCommit?: stri
  * Judge the integration tip of an adjudication that accepts at least one task or carries a critic claim.
  * More than 64 heads refuse before any read. Then the gate observes the tip of the pinned ref and the ancestry of each accepted head.
  * An unmerged head or an unresolved suite gives the failure from that observation, with no suite run and no binding.
+ * A failure holds only the tasks with an unmerged head and the tasks whose decision checks did not pass at the tip.
  * A resolved suite runs one integration attempt for the same tip in the local executor.
  *
  * Only the terminal observation of the attempt gives a verdict. Right before the commit, the gate observes the tip and the heads again and reads the binding again.
@@ -1896,8 +1905,9 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
   if (gitPath === undefined) {
     return { kind: 'refused', result: integrationRefusal('No usable Git executable observes the integration ref. Nothing was recorded.') };
   }
-  const heads = integrationHeads(call, judgement);
-  if (heads === undefined) return { kind: 'refused', result: integrationRefusal('An accepted task has no exact head for the integration gate. Nothing was recorded.') };
+  const acceptedHeads = integrationHeads(call, judgement);
+  if (acceptedHeads === undefined) return { kind: 'refused', result: integrationRefusal('An accepted task has no exact head for the integration gate. Nothing was recorded.') };
+  const { heads, byTask } = acceptedHeads;
   if (heads.length > 64) {
     return { kind: 'refused', result: integrationRefusal(`The integration subject binds at most 64 accepted heads, and this batch has ${heads.length}. Nothing was recorded.`) };
   }
@@ -1914,13 +1924,17 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
     call.flaky = undefined;
     let failure: IntegrationFailure | undefined;
     let checkedDecisions: SettlementCall['checkedDecisions'];
+    const claimed = judgement.verdict.acceptedTasks;
+    const unchecked = (): string[] => tasksWithDecisionChecks(call.ctx.eventStore, capsule, call.streamId, claimed);
     let bound: { readonly attemptId: string; readonly request: string; readonly evidenceDigest: string } | undefined;
     let stopped: ToolResult | undefined;
     const suite = (async () => {
       if (first.unmerged.length > 0) {
-        failure = { ref, message: `the tip ${first.tip} does not contain the accepted head(s) ${first.unmerged.join(', ')}` };
+        const missing = new Set(first.unmerged);
+        failure = { ref, message: `the tip ${first.tip} does not contain the accepted head(s) ${first.unmerged.join(', ')}`,
+          heldTasks: [...new Set([...claimed.filter(taskId => missing.has(byTask.get(taskId) ?? '')), ...unchecked()])] };
       } else if (verificationProfile.integration.command.state !== 'resolved') {
-        failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile) };
+        failure = { ref, message: unresolvedIntegrationMessage(scope, verificationProfile), heldTasks: unchecked() };
       } else {
         const { outcome, binding, run } = await runIntegrationAttempt({ eventStore: call.ctx.eventStore, bundles, streamId: call.streamId,
           outerOperationId: call.operationId, ref, tip: first.tip, heads, preparedDigest: capsuleDigest(capsule), capsuleVersion: capsule.identity.capsuleVersion, scope, profile: verificationProfile,
@@ -1945,7 +1959,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
             const run = call.runs.get(taskId);
             return run?.kind === 'ran' ? run.coordinate : call.inputs.acceptedStanding?.get(taskId)?.coordinate;
           });
-        if (typeof problem === 'string') failure = { ref, message: problem };
+        if (typeof problem === 'string') failure = { ref, message: problem, heldTasks: [...claimed] };
         else checkedDecisions = problem;
       }
       return bound && { passed: failure === undefined, digest: bound.evidenceDigest };
@@ -1985,7 +1999,7 @@ async function integrationGate(call: SettlementCall, judgement: SettlementJudgem
       call.integrationMoved = true;
       continue;
     }
-    call.checkedDecisions = failure === undefined ? checkedDecisions : undefined;
+    call.checkedDecisions = checkedDecisions;
     call.integration = { ref, tip: final.tip, observedAt: final.observedAt,
       ...(bound === undefined ? {} : { attemptBinding: bound.attemptId, suiteEvidenceDigest: bound.evidenceDigest }) };
 
@@ -2074,8 +2088,12 @@ function judgedStageSteps(call: SettlementCall, judgement: SettlementJudgement):
   return judged;
 }
 
-/** True when each unresolved entry of a corrective judgement names a stage of the capsule, so each task is accepted. */
+/**
+ * True when each unresolved entry of a corrective judgement names a stage of the capsule, so each task is accepted.
+ * A failed integration tip gives false, so a red suite keeps the phase.
+ */
 function onlyStagesUnresolved(call: SettlementCall, outcome: SettlementOutcome, judgement: SettlementJudgement): boolean {
+  if (call.inputs.integrationFailure !== undefined) return false;
   if (outcome !== 'corrective-capsule' || judgement.verdict.unresolved.length === 0) return false;
   const stages = new Set((call.inputs.capsule.graph.stages ?? []).map(stage => stage.stageId));
   return judgement.verdict.unresolved.every(entry => stages.has(entry.taskId));

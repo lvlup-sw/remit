@@ -6,6 +6,7 @@ All notable changes to Remit are documented in this file. Organized by semver re
 
 ### Fewer stops during execution
 
+- When the integration suite fails, `remit settle` keeps the tasks that passed. It reports the failure once as `integration-failed`, and the workflow completes after a batch settles on a green tip.
 - `remit onboard --dry-run` exits 0 when it finds changes to make. Onboard writes to the directory of the caller.
 
 ### Pull-request validation
