@@ -4,6 +4,10 @@ All notable changes to Remit are documented in this file. Organized by semver re
 
 ## [Unreleased]
 
+### Fewer stops during execution
+
+- `remit onboard --dry-run` exits 0 when it finds changes to make. Onboard writes to the directory of the caller.
+
 ### Pull-request validation
 
 - `.remit.yml` takes an optional `verification.prValidation.command`: the command that validates a pull request of the repository. Settle runs it at the integration tip after the integration suite passes, and a red run fails the integration gate. `@baseCommit@` and `@headCommit@` become the base of the tasks and the tip. Without the key, nothing changes.

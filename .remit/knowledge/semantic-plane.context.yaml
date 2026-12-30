@@ -17,7 +17,7 @@
 packet:
   id: remit-semantic-plane
   version: 2
-  as_of: 2026-12-11
+  as_of: 2026-12-30
   main_at: 605bfac8
   owner_issue: 1875            # the decision record and build-order log
   roadmap_issue: 1599
@@ -1940,6 +1940,7 @@ issue_map:
   registration_events: "1252 (a line of #1927). Moot: the cut leaves a closed command set, so no registration event has a writer or a reader."
   plan_gate_parsers: "1657 and 1999 (closed; lines of #1927). Slice 5 of the two-verb stack deletes the markdown plan-gate handlers (plan-coverage, spec-coverage-check, provenance-chain, generate-traceability, check-exploration-depth, task-decomposition). Prepare keeps the typed plan checks of bootstrap-plan.ts."
   cross_machine_delivery: "2425 (push and pull through refs/remit). The 2026-12-10 revision adds automatic push, the trailer check and a leased delete. readiness 2426; epic lvlup-sw/.github#347"
+  execution_friction: "2447 (onboard --dry-run, fixed 2026-12-30)."
   vcs_demotion: 1928                   # widened 2026-10-01 to every Git/PR write: merge_orchestrate, merge_pr, add_pr_comment, create_issue
   verification_scope_leg: 1929
   knowledge_binding_leg: 1930

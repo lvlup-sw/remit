@@ -237,6 +237,7 @@ export async function handleOnboard(
     const output: OnboardOutput = {
       greenfield,
       dryRun: true,
+      idempotent: true,
       plan: outcome.plan,
       durationMs: Date.now() - startedAt,
     };
@@ -290,9 +291,10 @@ export function defaultOnboardDeps(
     ...(args.runtime ? { runtimes: args.runtime } : {}),
     ...(args.vcs ? { vcs: args.vcs } : {}),
   };
+  const repoRoot = ctx.cwd ?? process.cwd();
   return {
-    repoRoot: ctx.cwd ?? process.cwd(),
-    writerDeps: buildWriterDeps(),
+    repoRoot,
+    writerDeps: { ...buildWriterDeps(), cwd: () => repoRoot },
     writers: getAllWriters(),
     runDoctorChecks: defaultRunDoctorChecks(ctx),
     installStep: defaultInstallStep,
