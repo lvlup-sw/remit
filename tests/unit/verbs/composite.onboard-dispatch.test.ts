@@ -6,6 +6,8 @@
  *
  * This file runs the real `handleOnboard` through the real composite router, so no mock can
  * hide a missing branch. It uses an isolated on-disk EventStore and `dryRun: true`.
+ *
+ * @oracle-sources: ../../../src/verbs/onboard/index.ts, the directory listing that Node reads before and after each run
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

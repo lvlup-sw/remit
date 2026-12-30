@@ -1,3 +1,8 @@
+/**
+ * Tests of the invariant policy that prepare binds from the design checks and the catalogs of a checkout.
+ *
+ * @oracle-sources: ../../../../src/verbs/prepare/bind-policy.ts, the design and catalog text that this file writes, and the limit of 64 rules for one policy
+ */
 import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
