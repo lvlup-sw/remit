@@ -10,7 +10,7 @@ import { resolveEffectiveCatalog } from '../../workflow/policy/resolve-effective
 import { loadSdlcCatalog } from '../../workflow/policy/sdlc-catalog.js';
 import { contentDigest } from '../../contract/capsule/capsule-digest.js';
 import {
-  CapsuleInvariantPolicySchema, type CapsuleInvariantPolicy, type CapsuleInvariantRule,
+  CapsuleInvariantPolicySchema, MAX_POLICY_RULES, type CapsuleInvariantPolicy, type CapsuleInvariantRule,
 } from '../../contract/capsule/invariant-policy.js';
 import { canonicalJson } from '../../contract/request-context.js';
 import { createGitObserver } from '../../utils/git-observer.js';
@@ -68,9 +68,14 @@ function namedEnforcement(term: CatalogEnforcement): CapsuleInvariantRule['enfor
     : { mode: 'audit', rubric: term['audit-prompt'] };
 }
 
+const MAX_POLICY_BYTES = 64 * 1024;
+
 /**
  * Selects review rules that can apply to this batch.
  * Exact opposite predicates at the same scope are decidable without a general solver.
+ *
+ * A catalog rule whose paths meet no planned file goes to `unplannedRules`, so settlement can apply it to work outside the plan.
+ * The policy is scoped in human mode, or when it cannot hold each unplanned rule. Settlement then refuses a file outside the plan.
  */
 export function bindInvariantPolicy(input: {
   checkout: string;
@@ -85,6 +90,8 @@ export function bindInvariantPolicy(input: {
 }): CapsuleInvariantPolicy {
   const { checkout, config, workflowType, phase, captured, snapshot } = input;
   const rules: CapsuleInvariantRule[] = [];
+  const unplanned: CapsuleInvariantRule[] = [];
+  let complete = true;
   const ids = new Set(input.authorityIds);
   const effective = phase === undefined ? [] : resolveEffectiveCatalog({
     repoRoot: checkout, config: config.catalogConfig, workflowType, phase, capturedCatalogs: captured.entries,
@@ -96,13 +103,17 @@ export function bindInvariantPolicy(input: {
       kind: 'shipped' as const, reference: 'remit:shipped-sdlc', digest: contentDigest(entry.raw),
     };
     const paths = source.kind === 'shipped' ? [] : entry.appliesTo;
-    if (paths.length !== 0 && !appliesToIntersects(paths, input.envelope)) continue;
+    const planned = paths.length === 0 || appliesToIntersects(paths, input.envelope);
+    if (!planned && ids.has(entry.id)) {
+      complete = false;
+      continue;
+    }
     if (ids.has(entry.id)) throw new Error(`Invariant '${entry.id}' also names a workflow authority term.`);
     ids.add(entry.id);
     const severity = entry.severity;
     const effect = config.catalogConfig?.invariants?.enforcement?.review === 'advisory'
       ? 'advisory' : severity?.['by-phase']?.[phase ?? ''] ?? severity?.['by-workflow']?.[workflowType] ?? severity?.default ?? 'advisory';
-    rules.push({ id: entry.id, summary: entry.summary, source, paths: [...paths], effect,
+    (planned ? rules : unplanned).push({ id: entry.id, summary: entry.summary, source, paths: [...paths], effect,
       enforcement: namedEnforcement(entry.enforcement) });
   }
   for (const task of input.includeDesignTasks ? snapshot.tasks : []) {
@@ -119,12 +130,12 @@ export function bindInvariantPolicy(input: {
   const verification = config.catalogConfig?.verification;
   const approvalMode = verification?.approvalMode ?? 'agent';
   const allowed = verification?.delegableAudits;
-  for (const rule of rules) {
+  for (const rule of [...rules, ...unplanned]) {
     if (rule.enforcement.mode === 'audit' && approvalMode === 'agent' && (!allowed || allowed.includes(rule.id))) {
       rule.enforcement.delegable = true;
     }
   }
-  rules.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const list of [rules, unplanned]) list.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
   const predicates = new Map<string, string>();
   for (const rule of rules) {
@@ -137,7 +148,11 @@ export function bindInvariantPolicy(input: {
     if (conflict !== undefined) throw new Error(`Mandatory invariants '${conflict}' and '${rule.id}' contradict each other.`);
     predicates.set(canonicalJson([target, tree]), rule.id);
   }
-  if (Buffer.byteLength(canonicalJson(rules), 'utf8') > 64 * 1024) throw new Error('The invariant policy exceeds 64 KiB.');
-  return CapsuleInvariantPolicySchema.parse({ evaluator: 'invariant-diff-v1', approvalMode,
-    scoped: captured.entries.size !== 0 || rules.some(rule => rule.source.kind === 'design'), rules });
+  if (Buffer.byteLength(canonicalJson(rules), 'utf8') > MAX_POLICY_BYTES) throw new Error('The invariant policy exceeds 64 KiB.');
+  const all = [...rules, ...unplanned];
+  const holdsAll = complete && all.length <= MAX_POLICY_RULES && Buffer.byteLength(canonicalJson(all), 'utf8') <= MAX_POLICY_BYTES;
+  const governed = captured.entries.size !== 0 || rules.some(rule => rule.source.kind === 'design');
+  const scoped = governed && (approvalMode === 'human' || !holdsAll);
+  return CapsuleInvariantPolicySchema.parse({ evaluator: 'invariant-diff-v1', approvalMode, scoped, rules,
+    ...(scoped || unplanned.length === 0 ? {} : { unplannedRules: unplanned }) });
 }

@@ -4,6 +4,7 @@
  * Verifies allowed file scope and emitted or structured test tables for bound decision and requirement checks.
  * Also verifies `baseRuns` coordinates, blobs, and argv, and runs positive and counterfactual perturbation checks locally.
  */
+import { refusedOutside } from '../settle/evaluate-policy.js';
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
@@ -579,16 +580,20 @@ export async function verifyClaimAgainstCapsule(
 
   const effectiveChangedFiles = input.changedFiles ?? observedTreePaths ?? [];
   const allowedFiles = new Set([...taskContext.files, ...taskContext.testFiles].map(normalizeRepoRelativePath));
+  const policy = capsule.settlementContract.invariantPolicy;
   for (const file of effectiveChangedFiles) {
     const norm = normalizeRepoRelativePath(file);
     if (!allowedFiles.has(norm)) {
-      scopeOk = false;
+      const refusedAtSettle = policy !== undefined && refusedOutside(policy, [norm]).length > 0;
+      if (refusedAtSettle) scopeOk = false;
       issues.push({
         code: 'FILE_OUT_OF_SCOPE',
-        severity: 'error',
+        severity: refusedAtSettle ? 'error' : 'warning',
         path: norm,
         message: `Changed file '${norm}' is outside task '${input.taskId}' allowed scope (${[...allowedFiles].join(', ')}).`,
-        fix: `Revert '${norm}' or call propose-decision if task '${input.taskId}' legitimately requires modifying it.`,
+        fix: refusedAtSettle
+          ? `Revert '${norm}' or call propose-decision if task '${input.taskId}' legitimately requires modifying it.`
+          : `Keep '${norm}' only when the task needs it, and name it in the report. Settle records it and applies each invariant that covers it.`,
       });
     }
   }

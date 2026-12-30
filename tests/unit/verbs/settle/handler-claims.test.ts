@@ -1031,6 +1031,7 @@ describe('settle — a claim that records a delegated choice', () => {
         'streamId',
         'tailSequence',
         'trailerGap',
+        'unplannedFiles',
         'verification',
       ].sort(),
     );

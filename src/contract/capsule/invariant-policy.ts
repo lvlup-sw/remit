@@ -20,6 +20,9 @@ export const AuthoredPolicyCheckSchema = z.object({
   ]),
 }).strict();
 
+/** The most rules that one policy holds. Its planned and unplanned rules together stay at or under this count. */
+export const MAX_POLICY_RULES = 64;
+
 const CheckSchema = z.object({ mode: z.literal('check'), tree: z.string().min(1).max(32_768) }).strict();
 const AuditSchema = z.object({ mode: z.literal('audit'), delegable: z.boolean().optional(), rubric: z.string().min(1).max(8_192) }).strict();
 export const CapsuleInvariantRuleSchema = z.object({
@@ -36,8 +39,14 @@ export const CapsuleInvariantPolicySchema = z.object({
   evaluator: z.literal('invariant-diff-v1'),
   /** Absence identifies a historical capsule. Replay keeps its original grants. */
   approvalMode: z.enum(['agent', 'human']).optional(),
+  /** True when settlement refuses a changed file that no task plans. False records the file and applies `unplannedRules` to it. */
   scoped: z.boolean(),
-  rules: z.array(CapsuleInvariantRuleSchema).max(64),
+  rules: z.array(CapsuleInvariantRuleSchema).max(MAX_POLICY_RULES),
+  /**
+   * The catalog rules whose paths meet no planned file. Settlement applies one when the work changes a file that it covers.
+   * The review context does not name them, because most work never meets them.
+   */
+  unplannedRules: z.array(CapsuleInvariantRuleSchema).max(MAX_POLICY_RULES).optional(),
 }).strict();
 
 export type CapsuleInvariantPolicy = z.infer<typeof CapsuleInvariantPolicySchema>;

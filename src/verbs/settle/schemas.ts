@@ -261,6 +261,7 @@ export const SettlementReceiptData = z
       commits: z.array(z.string()).max(4),
       commitCount: z.number(),
     }).strict().optional(),
+    unplannedFiles: z.object({ fileCount: z.number(), files: z.array(z.string()) }).optional(),
   })
   .passthrough();
 

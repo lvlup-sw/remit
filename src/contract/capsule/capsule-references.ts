@@ -293,7 +293,8 @@ function compilerSemantics(capsule: RemitCapsuleV1): CapsuleReferenceViolation[]
         fail(stage.stageId, 'graph.stages', 'Review ids must name the complete bound policy exactly once in canonical order.');
       }
     }
-    if (new Set(ids).size !== ids.length) fail(expected, 'settlementContract.invariantPolicy', 'Rule ids must be unique.');
+    const every = [...ids, ...(terms.invariantPolicy?.unplannedRules ?? []).map(rule => rule.id)];
+    if (new Set(every).size !== every.length) fail(expected, 'settlementContract.invariantPolicy', 'Rule ids must be unique.');
   }
   const taskless = capsule.graph.tasks.length === 0;
   violations.push(...stageSemantics(capsule));

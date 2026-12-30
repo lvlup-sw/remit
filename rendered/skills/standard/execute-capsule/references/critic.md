@@ -25,6 +25,8 @@ Settlement runs the static analysis of each task, the integration suite and the 
 
 `reviewContext.invariantIds` lists all pinned invariants. `reviewContext.auditInvariantIds` lists the subset that requires your judgment. Settlement evaluates the check-mode invariants. If the capsule omits `auditInvariantIds`, treat the list as empty.
 
+`invariantPolicy.unplannedRules` in the settlement contract lists the invariants that no planned file reaches. When the diff changes a file that the `paths` of one of them cover, that invariant applies. If it is an audit, answer it too. Settlement returns `AUDIT_EVIDENCE_REQUIRED` with the rubric when a blocking answer is missing.
+
 **Answer every ID in `reviewContext.auditInvariantIds`.** For each one, read its statement, judge the diff against it, and:
 
 - **Violated**: report a finding with `category` set to the invariant id, and `severity` from the severity of the invariant (`blocking` gives `HIGH`, `advisory` gives `MEDIUM`). For a `blocking` invariant, record `{ "passed": false, "findingCount": <n> }` under the invariant id in `dimensionResults`. For an `advisory` invariant, record `{ "passed": true, "findingCount": <n> }`, so the MEDIUM finding is counted but does not block.

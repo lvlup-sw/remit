@@ -128,6 +128,24 @@ describe('capsule diff', () => {
     expect(diff.flags).toEqual([expect.objectContaining({ code: 'CHECK_DROPPED', message: 'The revision drops invariant rule SDLC-3.' })]);
   });
 
+  /** A rule that moves between the planned and the unplanned list stays in force. A rule that leaves both lists is dropped. */
+  it('RuleMovedBetweenPlannedAndUnplanned_IsNotDropped', () => {
+    const [entry] = withRule('blocking').settlementContract.invariantPolicy?.rules ?? [];
+    if (entry === undefined) throw new Error('the fixture has no rule');
+    const shape = (rules: (typeof entry)[], unplannedRules?: (typeof entry)[], scoped = false): RemitCapsuleV1 => {
+      const capsule = baseValidCapsule();
+      capsule.settlementContract.invariantPolicy = { evaluator: 'invariant-diff-v1', scoped, rules,
+        ...(unplannedRules === undefined ? {} : { unplannedRules }) };
+      return capsule;
+    };
+    const dropped = (before: RemitCapsuleV1, after: RemitCapsuleV1) =>
+      diffCapsules(before, after, ALL_COVERED).flags.filter((flag) => flag.code === 'CHECK_DROPPED').map((flag) => flag.message);
+    expect(dropped(shape([entry]), shape([], [entry]))).toEqual([]);
+    expect(dropped(shape([], [entry]), shape([entry]))).toEqual([]);
+    expect(dropped(shape([], [entry]), shape([], undefined, true))).toEqual([]);
+    expect(dropped(shape([], [entry]), shape([]))).toEqual(['The revision drops invariant rule SDLC-3.']);
+  });
+
   /** A boundary check list that becomes empty reports a dropped boundary check. Its items have no key, so the list stays an array. */
   it('BoundaryChecksEmptied_IsADroppedCheck', () => {
     const before = profiledValidCapsule();

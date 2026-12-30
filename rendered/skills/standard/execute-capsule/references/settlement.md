@@ -99,7 +99,7 @@ The receipt names one outcome:
 | `accepted-with-rationale` | Each required task is complete, and a claim records a delegated choice | None |
 | `corrective-capsule` | The tasks that passed are complete, and at least one task is unresolved | Settle a new batchId on the same capsule with only the `unresolved` tasks |
 | `rejected` | Nothing | Settle the correction under a new batchId |
-| `deviation-pending` | Nothing | Settle the same batchId with `decisions` only. Acceptance records the deviation and leaves file lists unchanged. For new paths, revise the design and run prepare to review the scope digest |
+| `deviation-pending` | Nothing | Settle the same batchId with `decisions` only |
 | `recompile-required` | Nothing | Prepare, then settle under the new capsule |
 
 `settle` compiles no capsule under any outcome. Only `prepare` compiles.
@@ -120,6 +120,14 @@ Settle records the phase move in the same commit as the receipt. Read `phaseMove
 - **`critic.verdict: "NEEDS_FIXES"`.** The outcome is `corrective-capsule` with an unresolved entry for the critic stage (cause `critic-needs-fixes`). The phase stays at review. Fix the findings (Corrections, below).
 - **`critic.verdict: "BLOCKED"`.** The batch is held (`deviation-pending`) with no pending deviation. Report the blocked reason to a person. After the block is removed, settle a new batch with a new critic claim, or prepare again.
 - **A stale critic claim.** A claim for another tip than the observed integration tip gets no verdict. Review the current tip, and settle again.
+
+**`unplannedFiles`.** The receipt names each changed file at the integration tip that no task plans. In agent mode, such a file does not block the batch. Settlement applies each pinned invariant that covers it, also one that the planned files did not reach. Settlement refuses these files in three cases:
+
+- `verification.approvalMode` is `human`.
+- The file is an invariant catalog that supplied a rule of the capsule.
+- The capsule could not hold each catalog rule, so its policy is `scoped`.
+
+Then revert the file, or add it to the plan and run `prepare` to review the scope digest.
 
 **`corrective-capsule`.** The tasks that passed are complete (`acceptedTasks`). Read `unresolved`. It has one entry for each task or stage to correct, with the `taskId` and the `cause`:
 

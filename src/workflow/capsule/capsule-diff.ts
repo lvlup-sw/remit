@@ -201,16 +201,33 @@ function filesOf(tasks: RemitCapsuleV1['graph']['tasks']): string[] {
 }
 
 /**
+ * The rules that a revision moves between the planned and the unplanned list, so each one stays in force.
+ * A scoped policy refuses each file outside the plan, so it also covers a rule that leaves the unplanned list.
+ */
+function heldElsewhere(before: RemitCapsuleV1, after: RemitCapsuleV1): Set<string> {
+  const earlier = before.settlementContract.invariantPolicy;
+  const later = after.settlementContract.invariantPolicy;
+  const unplanned = (earlier?.unplannedRules ?? []).map((rule) => rule.id);
+  const planned = (earlier?.rules ?? []).map((rule) => rule.id);
+  const inPlan = new Set((later?.rules ?? []).map((rule) => rule.id));
+  const outOfPlan = new Set((later?.unplannedRules ?? []).map((rule) => rule.id));
+  return new Set([
+    ...planned.filter((id) => outOfPlan.has(id)),
+    ...unplanned.filter((id) => later?.scoped === true || inPlan.has(id)),
+  ]);
+}
+
+/**
  * The invariant rules that leave with the tasks that a revision removes.
  * A rule of a removed task leaves. A path-scoped rule leaves when a removed task touched its paths and no remaining task does.
  */
 function departedRules(before: RemitCapsuleV1, after: RemitCapsuleV1): ReadonlySet<string> {
   const remaining = new Set(after.graph.tasks.map((task) => task.taskId));
   const removed = before.graph.tasks.filter((task) => !remaining.has(task.taskId));
-  if (removed.length === 0) return new Set();
+  const departed = heldElsewhere(before, after);
+  if (removed.length === 0) return departed;
   const removedFiles = filesOf(removed);
   const remainingFiles = filesOf(after.graph.tasks);
-  const departed = new Set<string>();
   for (const rule of before.settlementContract.invariantPolicy?.rules ?? []) {
     if (rule.taskId !== undefined ? !remaining.has(rule.taskId)
       : rule.paths.length > 0 && appliesToIntersects(rule.paths, removedFiles) && !appliesToIntersects(rule.paths, remainingFiles)) {
@@ -238,6 +255,11 @@ function droppedCheck(
     if (parts[0] === 'taskVerification' && parts[1] !== undefined && taskStillPresent(parts[1])) return `the verification terms of task ${parts[1]}`;
     if (parts[0] === 'requiredResults' && parts[1] !== undefined && taskStillPresent(parts[1])) return `the required result of task ${parts[1]}`;
     if (parts[0] === 'invariantPolicy' && parts[1] === 'rules' && parts.length === 3 && departed.has(ruleIdAt(before, parts))) return undefined;
+    if (parts[0] === 'invariantPolicy' && parts[1] === 'unplannedRules' && parts.length <= 3) {
+      const removedIds = parts[2] === undefined ? Object.keys(asRecord(resolve(keyed(before), parts))) : [ruleIdAt(before, parts)];
+      const lost = removedIds.filter((id) => !departed.has(id));
+      return lost.length === 0 ? undefined : `invariant rule ${lost.join(', ')}`;
+    }
     if (parts[0] === 'invariantPolicy' && (parts.length === 1 || parts[1] === 'rules')) return parts[2] === undefined ? 'the invariant policy' : `invariant rule ${parts[2]}`;
     if (parts[0] === 'verificationProfile' && parts[1] === 'boundaryChecks') return 'a boundary check';
     if (parts[0] === 'verificationProfile' && parts.length <= 2) return `the verification profile term ${parts[1] ?? ''}`.trim();
