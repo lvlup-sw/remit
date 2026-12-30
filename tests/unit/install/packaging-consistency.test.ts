@@ -6,7 +6,7 @@ import { load as yamlLoad } from 'js-yaml';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-const PREVIEW_VERSION = '3.0.6';
+const PREVIEW_VERSION = '3.0.7';
 
 const readJson = (rel: string): Record<string, unknown> =>
   JSON.parse(readFileSync(join(repoRoot, rel), 'utf-8')) as Record<string, unknown>;
