@@ -242,7 +242,7 @@ export interface SettlementReceipt {
   readonly round?: number;
   /** On a held batch: what the decision round has to decide, by id. */
   readonly pendingDeviations?: readonly PendingDeviation[];
-  /** On a decision round: the decisions it recorded. */
+  /** The decisions that the round recorded, from a decision round or from the submission itself. */
   readonly decisions?: readonly SettlementDecision[];
   /**
    * On a decision round that accepted a material deviation: the design revision it recorded. It is

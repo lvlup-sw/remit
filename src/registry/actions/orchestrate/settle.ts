@@ -205,8 +205,10 @@ export const settleActions: readonly BuiltinToolAction[] = [
                   .array(z.string().min(1))
                   .max(MAX_AFFECTED_TASKS_PER_DEVIATION)
                   .optional()
-                  .describe('Unfinished current-plan tasks that the deviation changes, none claimed completed'),
+                  .describe('Unfinished plan tasks that it changes, none claimed completed'),
                 proposedChange: z.string().min(1).optional(),
+                accepted: z.object({ actor: z.string().min(1), rationale: z.string().min(1) }).strict().optional()
+                  .describe('Agent mode only, on all or none'),
               })
               .strict(),
           )
@@ -226,7 +228,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
           )
           .optional()
           .describe(
-            'One decision per pending deviation of a held batch. Omit claims. ' +
+            'One per pending deviation of a held batch. Omit claims. ' +
               'Answer propose-decision with prepare --overlay-of.',
           ),
         executor: SettlementExecutorSchema.optional(),
@@ -268,7 +270,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
     annotations: LOCAL_MUTATION,
   }, {
     requires: none(
-      'Settlement consumes no prior gate or approval floor. The verdict does read three facts of the current stream: ' +
+      'It needs no prior gate or approval floor. The verdict does read three facts of the current stream: ' +
         'the plan standing of a task a deviation names, each design revision recorded after the capsule, ' +
         'and the completion row of a required task the batch does not claim.',
     ),
@@ -313,7 +315,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
         owner: 'orchestrate',
         role: 'primary',
         description:
-          'each held deviation',
+          'each deviation',
       },
       {
         event: 'deviation.decided',
@@ -321,7 +323,7 @@ export const settleActions: readonly BuiltinToolAction[] = [
         owner: 'orchestrate',
         role: 'primary',
         description:
-          'each decision on a held batch',
+          'each decision',
       },
       {
         event: 'design.revised',

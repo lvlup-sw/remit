@@ -496,7 +496,7 @@ export function judgeSettlement(
       const cited = facts.cited.get(evidenceKey(evidence));
       return cited !== undefined && checkedIntact(cited) === true;
     },
-    ...(inputs.round === 0 ? {} : { decided }),
+    ...(inputs.round === 0 && !deviations.some(deviation => deviation.accepted !== undefined) ? {} : { decided }),
     ...(inputs.critic === undefined ? {} : { critic: inputs.critic }),
     ...(inputs.documents === undefined ? {} : { documents: inputs.documents }),
     supersedingDesignVersion: (taskId) => facts.revisions.get(taskId),
@@ -531,7 +531,7 @@ export function judgeSettlement(
       alreadyComplete: [...ran.alreadyComplete].sort(),
       needsSegment: [],
       needsEvidenceCheck,
-      revising,
+      revising: inputs.round === 0 ? [] : revising,
       ...refused,
     };
   }
@@ -561,7 +561,7 @@ export function judgeSettlement(
     alreadyComplete: [...alreadyComplete].sort(),
     needsSegment,
     needsEvidenceCheck,
-    revising,
+    revising: inputs.round === 0 && !outcomeVerifies(verdict.outcome) ? [] : revising,
     ...refused,
   };
 }

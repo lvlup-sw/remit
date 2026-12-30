@@ -90,6 +90,7 @@ import { currentStandingProofs, loadPreparedCustody, recheckPreparedAuthority, s
 import { SettlementReceiptData } from './schemas.js';
 import { resolveWorkflowState } from '../resolve-state.js';
 import {
+  outcomeVerifies,
   adjudicateSettlement,
   type IntegrationFailure,
   type ProposedDeviation,
@@ -235,6 +236,7 @@ function normalDeviation(
   statement: string,
   affectedTasks: readonly string[] | undefined,
   proposedChange: string | undefined,
+  accepted?: ProposedDeviation['accepted'],
 ): ProposedDeviation {
   const affected = [...new Set(affectedTasks ?? [])].sort();
   return {
@@ -242,6 +244,7 @@ function normalDeviation(
     statement,
     ...(affected.length > 0 ? { affectedTasks: affected } : {}),
     ...(proposedChange !== undefined ? { proposedChange } : {}),
+    ...(accepted !== undefined ? { accepted: { actor: accepted.actor, rationale: accepted.rationale } } : {}),
   };
 }
 
@@ -253,6 +256,7 @@ function normalDeviation(
  * The affected tasks and the proposed change are part of the content only when
  * the deviation carries them. A deviation with neither keeps the id that the
  * earlier build gave it, so a batch held by that build is still decided.
+ * The acceptance is not part of the content, because it is the decision and not the proposal.
  */
 export function deviationIdOf(identity: SettledCapsuleIdentity, deviation: ProposedDeviation): string {
   const key = canonicalJson({
@@ -267,11 +271,29 @@ export function deviationIdOf(identity: SettledCapsuleIdentity, deviation: Propo
   return `dev:${createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 24)}`;
 }
 
+/** The decisions that a submission carries on its own deviations. */
+function acceptedInSubmission(
+  identity: SettledCapsuleIdentity,
+  deviations: readonly ProposedDeviation[],
+): SettlementDecision[] {
+  return deviations.flatMap((deviation) => deviation.accepted === undefined ? []
+    : [{ deviationId: deviationIdOf(identity, deviation), decision: 'accepted' as const, ...deviation.accepted }]);
+}
+
 /**
  * What a held batch waits on, as the decision round is asked to answer it. An entry names the
  * affected tasks and never the proposed change, which stays in the settlement bundle.
+ * A deviation that its submission accepted waits on nothing.
  */
 function pendingDeviationsOf(
+  identity: SettledCapsuleIdentity,
+  deviations: readonly ProposedDeviation[],
+): PendingDeviation[] {
+  return proposalsOf(identity, deviations.filter((deviation) => deviation.accepted === undefined));
+}
+
+/** Each deviation as its proposal row and its pending entry name it. */
+function proposalsOf(
   identity: SettledCapsuleIdentity,
   deviations: readonly ProposedDeviation[],
 ): PendingDeviation[] {
@@ -422,7 +444,7 @@ async function authenticatedHeldBatch(ctx: DispatchContext, streamId: string, id
     && canonicalJson(bundle.adjudicated) === canonicalJson(receipt.adjudicated)
     && (bundle.decisions === undefined || bundle.decisions.length === 0), 'the original custody differs from its receipt');
   const claims = bundle.claims.map(claimOfTrace);
-  const deviations = bundle.deviations.map(held => normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange));
+  const deviations = bundle.deviations.map(held => normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange, held.accepted));
   const critic = bundle.criticClaim === undefined ? undefined : criticOfTrace(bundle.criticClaim);
   const documents = bundle.documentClaims === undefined ? undefined : documentsOfTraces(bundle.documentClaims);
   const taskSlice = bundle.taskSlice;
@@ -485,7 +507,7 @@ async function heldBatch(
     kind: 'held',
     claims: bundle.claims.map(claimOfTrace),
     deviations: bundle.deviations.map((held) =>
-      normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange),
+      normalDeviation(held.deviationKind, held.statement, held.affectedTasks, held.proposedChange, held.accepted),
     ),
     ...(bundle.criticClaim === undefined ? {} : { critic: criticOfTrace(bundle.criticClaim) }),
     ...(bundle.documentClaims === undefined ? {} : { documents: documentsOfTraces(bundle.documentClaims) }),
@@ -1004,21 +1026,31 @@ function readAffectedTasks(raw: unknown, at: string): string[] | string {
   return taskIds;
 }
 
+/** The acceptance that one deviation carries, undefined when it carries none, or null when it is malformed. */
+function readAcceptance(raw: unknown): ProposedDeviation['accepted'] | null {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) return null;
+  const actor = readString(raw, 'actor');
+  const rationale = readString(raw, 'rationale');
+  return actor === undefined || rationale === undefined ? null : { actor, rationale };
+}
+
 /**
  * Deviations as the request carries them, refused as a whole if any is malformed. The request is
  * bounded here as in the registered schema. Each deviation is read into its normal form, and
- * identical deviations of one batch are one deviation.
+ * identical deviations of one batch are one deviation. A batch accepts each of its deviations or none,
+ * because a held batch waits on every deviation that it proposes.
  */
 function readDeviations(raw: unknown): ProposedDeviation[] | string {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
-    return 'deviations must be an array of { deviationKind, statement, affectedTasks?, proposedChange? }';
+    return 'deviations must be an array of { deviationKind, statement, affectedTasks?, proposedChange?, accepted? }';
   }
   if (raw.length > MAX_DEVIATIONS_PER_BATCH) {
     return `deviations carries ${raw.length} entries, and a batch carries at most ${MAX_DEVIATIONS_PER_BATCH}`;
   }
   const deviations: ProposedDeviation[] = [];
-  const read = new Set<string>();
+  const read = new Map<string, ProposedDeviation>();
   for (const [i, entry] of raw.entries()) {
     if (!isRecord(entry)) return `deviations[${i}] must be an object`;
     const deviationKind = readString(entry, 'deviationKind');
@@ -1032,11 +1064,21 @@ function readDeviations(raw: unknown): ProposedDeviation[] | string {
     if (proposedChange !== undefined && (typeof proposedChange !== 'string' || proposedChange.length === 0)) {
       return `deviations[${i}].proposedChange must be text that is not empty`;
     }
-    const deviation = normalDeviation(deviationKind, statement, affectedTasks, proposedChange);
-    const content = canonicalJson(deviation);
-    if (read.has(content)) continue;
-    read.add(content);
+    const accepted = readAcceptance(entry.accepted);
+    if (accepted === null) return `deviations[${i}].accepted must be { actor, rationale }`;
+    const content = canonicalJson(normalDeviation(deviationKind, statement, affectedTasks, proposedChange));
+    const deviation = normalDeviation(deviationKind, statement, affectedTasks, proposedChange, accepted);
+    const earlier = read.get(content);
+    if (earlier !== undefined && canonicalJson(earlier) !== canonicalJson(deviation)) {
+      return `deviations[${i}] repeats an earlier deviation with another acceptance`;
+    }
+    if (earlier !== undefined) continue;
+    read.set(content, deviation);
     deviations.push(deviation);
+  }
+  const undecided = deviations.filter((deviation) => deviation.accepted === undefined).length;
+  if (undecided > 0 && undecided < deviations.length) {
+    return `deviations accepts ${deviations.length - undecided} of ${deviations.length} entries. Give 'accepted' on each deviation of the batch, or on none`;
   }
   return deviations;
 }
@@ -2266,10 +2308,10 @@ async function commitJudgement(
   call: SettlementCall,
   judgement: SettlementJudgement,
 ): Promise<ToolResult> {
-  const { ctx, deps, streamId, identity, operationId, requestDigest, batchLabel, decisions, reads, runs, inputs } =
-    call;
+  const { ctx, deps, streamId, identity, operationId, requestDigest, batchLabel, reads, runs, inputs } = call;
   const { claims, deviations, round } = inputs;
   const deciding = round === DECISION_ROUND;
+  const decisions = deciding || outcomeVerifies(judgement.verdict.outcome) ? call.decisions : [];
   const key = judgementKey(judgement);
   const { verdict, traces } = judgement;
 
@@ -2301,6 +2343,7 @@ async function commitJudgement(
       statement: deviation.statement,
       ...(deviation.affectedTasks !== undefined ? { affectedTasks: [...deviation.affectedTasks] } : {}),
       ...(deviation.proposedChange !== undefined ? { proposedChange: deviation.proposedChange } : {}),
+      ...(deviation.accepted !== undefined ? { accepted: deviation.accepted } : {}),
     })),
     decisions: [...decisions],
     ...(round > 0 ? { round } : {}),
@@ -2375,7 +2418,8 @@ async function commitJudgement(
         capsuleVersion: identity.capsuleVersion,
         batchId: identity.batchId,
       };
-      const proposals = pending.map((proposal) =>
+      const proposed = !deciding && decisions.length > 0 ? proposalsOf(identity, deviations) : pending;
+      const proposals = proposed.map((proposal) =>
         stampFromAmbient({
           type: DEVIATION_PROPOSED_TYPE,
           data: DeviationProposedData.parse({
@@ -2515,7 +2559,7 @@ async function commitJudgement(
                 ...(invariantResults === undefined ? {} : { invariantResults }),
                 bundleRefs: [ref],
                 ...(pending.length > 0 ? { pendingDeviations: pending } : {}),
-                ...(deciding ? { decisions } : {}),
+                ...(decisions.length > 0 ? { decisions } : {}),
                 ...(revision !== undefined ? { designRevision: revision.receipt } : {}),
                 ...(settledCritic === undefined ? {} : { critic: settledCritic }),
                 ...(settledBoundary === undefined ? {} : { boundary: settledBoundary }),
@@ -2818,6 +2862,9 @@ export async function handleSettle(
         decisions.some(decision => !/^human:\S/.test(decision.actor)))) {
     return refused('HUMAN_DECISION_REQUIRED', 'Human approval mode requires a local operator and a human:<name> actor for each decision.');
   }
+  if (invariantPolicy?.approvalMode === 'human' && submittedDeviations.some(deviation => deviation.accepted !== undefined)) {
+    return refused('HUMAN_DECISION_REQUIRED', "Human approval mode takes no 'accepted' on a submitted deviation. Submit the batch without it, then let the person decide with decisions.");
+  }
   const expectsPolicy = capsule.graph.stages?.some(stage => stage.kind === 'critic' && stage.reviewContext.invariantIds.length > 0);
   if ((expectsPolicy && invariantPolicy === undefined)
       || (invariantPolicy !== undefined && invariantPolicy.rules.length > 0 && invariantPolicyApproval === undefined)) {
@@ -2908,7 +2955,8 @@ export async function handleSettle(
         );
       }
     }
-    const decidedOf = new Map(decisions.map((decision) => [decision.deviationId, decision.decision]));
+    const applied = deciding ? decisions : acceptedInSubmission(identity, deviations);
+    const decidedOf = new Map(applied.map((decision) => [decision.deviationId, decision.decision]));
     const decided = (deviation: ProposedDeviation): 'accepted' | 'rejected' | undefined =>
       decidedOf.get(deviationIdOf(identity, deviation));
 
@@ -2951,7 +2999,7 @@ export async function handleSettle(
       operationId,
       requestDigest,
       batchLabel,
-      decisions,
+      decisions: applied,
       verificationTerms,
       reads,
       runs: new Map(),
